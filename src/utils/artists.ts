@@ -33,7 +33,14 @@ class ArtistsUtil {
     return this.artists
   }
   getCover(coverName) {
-    return createReadStream(path.join(ARTISTS_DIR, encodeURIComponent(coverName)))
+    if (!coverName) {
+      return null
+    }
+    const coverPath = path.join(ARTISTS_DIR, encodeURIComponent(coverName))
+    if (!existsSync(coverPath)) {
+      return null
+    }
+    return createReadStream(coverPath)
   }
   insertArtist({name}) {
     if (this.artists.some(artist => artist.name === name)) {

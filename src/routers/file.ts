@@ -51,6 +51,16 @@ const parseByteRange = (rangeHeader: string, totalSize: number): { start: number
     return { start, end }
 }
 
+const bindStreamCleanup = (ctx: any, stream: ReturnType<typeof createReadStream>) => {
+    const cleanup = () => {
+        if (!stream.destroyed) stream.destroy()
+    }
+    // Use ctx.res 'close' (not ctx.req 'close', which fires immediately after GET headers in Node 16+)
+    ctx.res.once('close', cleanup)
+    ctx.res.once('error', cleanup)
+    stream.once('error', cleanup)
+}
+
 const musicFileHandler = async ctx => {
     const { id } = ctx.params
     const { music, size } = await library.getMusic(id, { needStream: false }) || {}
@@ -84,11 +94,7 @@ const musicFileHandler = async ctx => {
         const { start, end } = parsed
         const chunkSize = end - start + 1
         const stream = createReadStream(music.path, { start, end })
-        const cleanup = () => {
-            if (!stream.destroyed) stream.destroy()
-        }
-        ctx.req.once('close', cleanup)
-        stream.once('error', cleanup)
+        bindStreamCleanup(ctx, stream)
 
         ctx.status = 206
         ctx.set('Content-Range', `bytes ${start}-${end}/${totalSize}`)
@@ -98,11 +104,7 @@ const musicFileHandler = async ctx => {
     }
 
     const stream = createReadStream(music.path)
-    const cleanup = () => {
-        if (!stream.destroyed) stream.destroy()
-    }
-    ctx.req.once('close', cleanup)
-    stream.once('error', cleanup)
+    bindStreamCleanup(ctx, stream)
 
     ctx.status = 200
     ctx.set('Content-Length', String(totalSize))
@@ -111,9 +113,15 @@ const musicFileHandler = async ctx => {
 
 const albumCoverFileHandler = async ctx => {
     const { albumId } = ctx.params
+    const stream = await album.getCover(albumId)
+    if (!stream) {
+        ctx.status = 404
+        return
+    }
+    bindStreamCleanup(ctx, stream)
     ctx.set('content-type', 'image/jpeg')
     ctx.set('Cache-Control', `max-age=${7 * 24 * 60 * 60}`) // sec
-    ctx.body = await album.getCover(albumId)
+    ctx.body = stream
 }
 
 fileRoute
@@ -121,9 +129,15 @@ fileRoute
 .get('/album_cover/:albumId', albumCoverFileHandler)
 .get('/artist_cover/:name', async ctx => {
     const { name } = ctx.params
+    const stream = artistUtil.getCover(name)
+    if (!stream) {
+        ctx.status = 404
+        return
+    }
+    bindStreamCleanup(ctx, stream)
     ctx.set('content-type', 'image/jpeg')
     ctx.set('Cache-Control', `max-age=${7 * 24 * 60 * 60}`) // sec
-    ctx.body = artistUtil.getCover(name)
+    ctx.body = stream
 })
 .post('/cover', async ctx => {
     let result

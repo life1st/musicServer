@@ -1,4 +1,4 @@
-import { createReadStream } from 'fs'
+import { createReadStream, existsSync } from 'fs'
 import fs from 'fs/promises'
 import { DEFAULT_LIMIT } from '../shareCommon/consts'
 import { albumModel } from '../model/albumModel'
@@ -22,7 +22,7 @@ class Album {
         if (album2Cover.size > 300) {
             album2Cover.clear()
         }
-        if (coverUrl) {
+        if (coverUrl && existsSync(coverUrl)) {
             return createReadStream(coverUrl)
         }
         return null

@@ -25,6 +25,12 @@ app
 .use(route.routes())
 
 const PORT = Number(process.env.PORT) || 3000
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
     console.log(`app run@http://localhost:${PORT}`)
 })
+
+// Avoid premature 5s keep-alive resets behind reverse proxies (e.g. Nginx 60s)
+// and prevent Node 18+/20 default requestTimeout from cutting off long audio streams.
+server.keepAliveTimeout = 65_000
+server.headersTimeout = 66_000
+server.requestTimeout = 0
