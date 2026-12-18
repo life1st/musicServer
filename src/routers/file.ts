@@ -1,3 +1,5 @@
+import { createReadStream, statSync } from 'fs'
+import path from 'path'
 import Router from 'koa-router'
 import { library } from '../controller/library'
 import { album } from '../controller/album'
@@ -7,18 +9,104 @@ import { artistUtil } from '../utils/artists'
 
 const fileRoute = new Router()
 
+const MIME_BY_EXT: Record<string, string> = {
+    '.mp3': 'audio/mpeg',
+    '.flac': 'audio/flac',
+    '.m4a': 'audio/mp4',
+    '.mp4': 'audio/mp4',
+    '.aac': 'audio/aac',
+    '.ogg': 'audio/ogg',
+    '.wav': 'audio/wav',
+    '.opus': 'audio/opus',
+}
+
+const getAudioContentType = (filePath?: string) => {
+    const ext = filePath ? path.extname(filePath).toLowerCase() : ''
+    return MIME_BY_EXT[ext] || 'audio/mpeg'
+}
+
+const parseByteRange = (rangeHeader: string, totalSize: number): { start: number; end: number } | null => {
+    const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim())
+    if (!match) return null
+
+    const [, startStr, endStr] = match
+    let start: number
+    let end: number
+
+    if (startStr === '' && endStr === '') {
+        return null
+    } else if (startStr === '') {
+        const suffixLength = Number.parseInt(endStr, 10)
+        if (Number.isNaN(suffixLength) || suffixLength <= 0) return null
+        start = Math.max(totalSize - suffixLength, 0)
+        end = totalSize - 1
+    } else {
+        start = Number.parseInt(startStr, 10)
+        end = endStr === '' ? totalSize - 1 : Math.min(Number.parseInt(endStr, 10), totalSize - 1)
+    }
+
+    if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || start >= totalSize || start > end) {
+        return null
+    }
+    return { start, end }
+}
+
 const musicFileHandler = async ctx => {
     const { id } = ctx.params
-    const { music, stream, size} = await library.getMusic(id) || {}
-    if (music) {
-        console.log('resp music file', music)
-        ctx.set('content-type', 'audio/mpeg')
-        ctx.set('Accept-Ranges', 'bytes')
-        ctx.set('Content-Length', size)
-        ctx.body = stream
-    } else {
+    const { music, size } = await library.getMusic(id, { needStream: false }) || {}
+    if (!music?.path) {
         ctx.throw(404, 'music not found')
+        return
     }
+
+    let totalSize = Number(size) || 0
+    try {
+        totalSize = statSync(music.path).size
+    } catch {
+        ctx.throw(404, 'music file missing on disk')
+        return
+    }
+
+    const contentType = getAudioContentType(music.path)
+    const rangeHeader = ctx.headers.range as string | undefined
+
+    ctx.set('Content-Type', contentType)
+    ctx.set('Accept-Ranges', 'bytes')
+
+    if (rangeHeader) {
+        const parsed = parseByteRange(rangeHeader, totalSize)
+        if (!parsed) {
+            ctx.status = 416
+            ctx.set('Content-Range', `bytes */${totalSize}`)
+            return
+        }
+
+        const { start, end } = parsed
+        const chunkSize = end - start + 1
+        const stream = createReadStream(music.path, { start, end })
+        const cleanup = () => {
+            if (!stream.destroyed) stream.destroy()
+        }
+        ctx.req.once('close', cleanup)
+        stream.once('error', cleanup)
+
+        ctx.status = 206
+        ctx.set('Content-Range', `bytes ${start}-${end}/${totalSize}`)
+        ctx.set('Content-Length', String(chunkSize))
+        ctx.body = stream
+        return
+    }
+
+    const stream = createReadStream(music.path)
+    const cleanup = () => {
+        if (!stream.destroyed) stream.destroy()
+    }
+    ctx.req.once('close', cleanup)
+    stream.once('error', cleanup)
+
+    ctx.status = 200
+    ctx.set('Content-Length', String(totalSize))
+    ctx.body = stream
 }
 
 const albumCoverFileHandler = async ctx => {

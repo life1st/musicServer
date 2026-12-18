@@ -4,8 +4,12 @@ import { env } from './env'
 
 const HOME_DIR = os.homedir()
 
-export const CONFIG_DIR = env.isDev ? path.join(HOME_DIR, 'Documents/musicServer/config') : path.resolve('/config')
-export const MUSIC_DIR = env.isDev ? path.join(HOME_DIR, 'Documents/music') : path.resolve('/music')
+export const CONFIG_DIR =
+    process.env.MUSIC_SERVER_CONFIG_DIR ||
+    (env.isDev ? path.join(HOME_DIR, 'Documents/musicServer/config') : path.resolve('/config'))
+export const MUSIC_DIR =
+    process.env.MUSIC_SERVER_MUSIC_DIR ||
+    (env.isDev ? path.join(HOME_DIR, 'Documents/music') : path.resolve('/music'))
 
 export const COVER_DIR = path.join(CONFIG_DIR, 'cover')
 export const LRC_DIR = path.join(CONFIG_DIR, 'lrc')
