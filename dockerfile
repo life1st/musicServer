@@ -1,7 +1,7 @@
-FROM node:18 AS builder
+FROM node:20 AS builder
 WORKDIR /usr/app
 COPY package.json pnpm-lock.yaml ./
-RUN corepack enable && corepack prepare pnpm@latest --activate && pnpm i
+RUN npm install -g pnpm@9 && pnpm i --frozen-lockfile
 COPY . .
 RUN pnpm run build && pnpm run build-fe
 
