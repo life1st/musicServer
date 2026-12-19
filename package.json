@@ -67,10 +67,5 @@
     "typescript": "^4.9.5",
     "url": "^0.11.1",
     "util": "^0.12.5"
-  },
-  "pnpm": {
-    "overrides": {
-      "@lezer/lr": "1.4.13"
-    }
   }
 }

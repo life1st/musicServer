@@ -1,7 +1,7 @@
 FROM node:20 AS builder
 WORKDIR /usr/app
-COPY package.json pnpm-lock.yaml ./
-RUN npm install -g pnpm@9 && pnpm i --frozen-lockfile
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN npm install -g pnpm@12 && pnpm i --frozen-lockfile
 COPY . .
 RUN pnpm run build && pnpm run build-fe
 
