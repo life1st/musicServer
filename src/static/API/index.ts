@@ -71,3 +71,5 @@ export const searchAlbum = (q: string, pageNum: number = 0) => {
 
     return axios.get<Album[]>(url, { params: { q, pageNum } })
 }
+
+export * from './lyricsApi'

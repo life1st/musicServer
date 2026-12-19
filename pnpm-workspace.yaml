@@ -4,3 +4,6 @@ allowBuilds:
   esbuild: true
   lmdb: true
   msgpackr-extract: true
+
+overrides:
+  '@lezer/lr': 1.4.13

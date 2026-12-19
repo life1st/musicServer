@@ -14,9 +14,11 @@ import { Music } from '../../../types/Music'
 import { deleteMusic } from '../../API'
 import { useProgress } from '../../hooks/useProgress'
 import { useShortcuts } from '../../hooks/useShortcuts'
+import { useLyrics } from '../../hooks/useLyrics'
 import { Svg } from '../Svg'
 import Cover from '../Cover'
 import PlayerInfo from './PlayerInfo'
+import LyricView from './LyricView'
 import { AudioWave, IAudioWave } from '../AudioWave'
 import { Playmode, PLAY_MODE } from './Playmode'
 import { getMusicMeta } from '../../API'
@@ -52,7 +54,16 @@ const Player = (props: IPlayer) => {
     const [ time, setTime ] = useState(0)
     const [ volume, setVolume ] = useState(1)
     const [progressPercent, setProgressPercent] = useState(0)
+    const [showLyric, setShowLyric] = useState(false)
     const curDuration = useRef(0)
+    const {
+        lyric,
+        loading: lyricLoading,
+        error: lyricError,
+        activeIndex: activeLyricIndex,
+        activeLine: activeLyricLine,
+        refresh: refreshLyric,
+    } = useLyrics(music?.id, time)
     const waveFillColor = useMemo(() => {
         const color = themeColors?.[0]
         if (color) {
@@ -173,19 +184,25 @@ const Player = (props: IPlayer) => {
 
     const audioRef = useRef<HTMLAudioElement>(null)
     useEffect(() => {
-        if (music && audioRef.current) {
-            audioRef.current.currentTime = 0
+        const audio = audioRef.current
+        setTime(0)
+        setProgressPercent(0)
+        curDuration.current = 0
+        if (music && audio) {
+            if (audio.readyState > 0) {
+                audio.currentTime = 0
+            }
             setTimeout(handlePlay, 0)
         }
-        audioRef.current?.addEventListener('ended', handlePlayEnd)
+        audio?.addEventListener('ended', handlePlayEnd)
         return () => {
-            audioRef.current?.removeEventListener('ended', handlePlayEnd)
+            audio?.removeEventListener('ended', handlePlayEnd)
         }
     }, [music, audioRef])
 
-    const handlePlayTimeupdate = useMemoizedFn((e) => {
+    const handlePlayTimeupdate = useMemoizedFn(() => {
         const { duration, currentTime } = audioRef.current || {}
-        if (duration && currentTime) {
+        if (duration && Number.isFinite(duration) && duration > 0 && typeof currentTime === 'number') {
             curDuration.current = duration
             setTime(currentTime)
             if (!progressMoving.current) {
@@ -193,20 +210,30 @@ const Player = (props: IPlayer) => {
             }
         }
     })
-    useEffect(() => {
-        const handlePlayStatusChange = () => {
-            setIsPlaying(!audioRef.current?.paused)
+    const handleLoadedMetadata = useMemoizedFn(() => {
+        const { duration, currentTime } = audioRef.current || {}
+        if (duration && Number.isFinite(duration) && duration > 0) {
+            curDuration.current = duration
+            setTime(typeof currentTime === 'number' ? currentTime : 0)
         }
-        audioRef.current?.addEventListener('pause', handlePlayStatusChange)
-        audioRef.current?.addEventListener('play', handlePlayStatusChange)
-        audioRef.current?.addEventListener('timeupdate', handlePlayTimeupdate)
-        audioRef.current?.addEventListener('error', handlePlayError)
+    })
+    useEffect(() => {
+        const audio = audioRef.current
+        const handlePlayStatusChange = () => {
+            setIsPlaying(!audio?.paused)
+        }
+        audio?.addEventListener('pause', handlePlayStatusChange)
+        audio?.addEventListener('play', handlePlayStatusChange)
+        audio?.addEventListener('timeupdate', handlePlayTimeupdate)
+        audio?.addEventListener('loadedmetadata', handleLoadedMetadata)
+        audio?.addEventListener('error', handlePlayError)
 
         return () => {
-            audioRef.current?.removeEventListener('pause', handlePlayStatusChange)
-            audioRef.current?.removeEventListener('play', handlePlayStatusChange)
-            audioRef.current?.addEventListener('timeupdate', handlePlayTimeupdate)
-            audioRef.current?.removeEventListener('error', handlePlayError)
+            audio?.removeEventListener('pause', handlePlayStatusChange)
+            audio?.removeEventListener('play', handlePlayStatusChange)
+            audio?.removeEventListener('timeupdate', handlePlayTimeupdate)
+            audio?.removeEventListener('loadedmetadata', handleLoadedMetadata)
+            audio?.removeEventListener('error', handlePlayError)
         }
     }, [audioRef])
 
@@ -223,11 +250,30 @@ const Player = (props: IPlayer) => {
     const fullProgressRef = useRef<HTMLDivElement>(null)
     const progressMoving = useRef<Boolean>(false)
     const handleProgressSet = useCallback((progress: number) => {
-        if (audioRef.current && audioRef.current.currentTime) {
-            audioRef.current.currentTime = progress / 100 * curDuration.current
-            setProgressPercent(progress)
+        const clamped = Math.max(0, Math.min(100, progress))
+        if (audioRef.current && curDuration.current > 0) {
+            const nextTime = clamped / 100 * curDuration.current
+            audioRef.current.currentTime = nextTime
+            setTime(nextTime)
+            setProgressPercent(clamped)
         }
     }, [])
+    const handleSeekToTime = useMemoizedFn((targetTime: number) => {
+        const audio = audioRef.current
+        if (!audio) return
+        const maxDuration = Number.isFinite(audio.duration) && audio.duration > 0
+            ? audio.duration
+            : curDuration.current
+        const clampedTime = maxDuration > 0
+            ? Math.max(0, Math.min(maxDuration, targetTime))
+            : Math.max(0, targetTime)
+        audio.currentTime = clampedTime
+        setTime(clampedTime)
+        if (maxDuration > 0) {
+            curDuration.current = maxDuration
+            setProgressPercent(Number((clampedTime / maxDuration * 100).toFixed(1)))
+        }
+    })
     const handleProgressMove = (p) => {
         if (p < 100 && p > 0) {
             setProgressPercent(p)
@@ -282,7 +328,7 @@ const Player = (props: IPlayer) => {
     })
 
     const handleOpenLyric = useMemoizedFn(() => {
-        console.log('lyric')
+        setShowLyric(prev => !prev)
     })
 
     const info = useMemo(() => {
@@ -308,9 +354,10 @@ const Player = (props: IPlayer) => {
     }, [music])
 
     const displayTimes = useMemo(() => {
-        const formatTime = (time: number) => {
-            const minute = Math.floor(time / 60)
-            const second = Math.floor(time % 60)
+        const formatTime = (value: number) => {
+            const safe = Number.isFinite(value) && value > 0 ? value : 0
+            const minute = Math.floor(safe / 60)
+            const second = Math.floor(safe % 60)
             return `${minute}:${second < 10 ? '0' + second : second}`
         }
         if (!music) {
@@ -323,7 +370,7 @@ const Player = (props: IPlayer) => {
             duration: formatTime(curDuration.current),
             time: formatTime(time)
         }
-    }, [time, curDuration.current])
+    }, [time, curDuration.current, music])
 
     const fullPlayerRef = useRef<HTMLDivElement>(null)
     return (
@@ -335,7 +382,7 @@ const Player = (props: IPlayer) => {
                 timeout={350}
                 classNames={'fullplayer-transition'}
             >
-                <div className={cls(style.fullContainer, !matchPlaying ? style.hideFull : '')} ref={fullPlayerRef}>
+                <div className={cls(style.fullContainer, showLyric ? style.lyricMode : '', !matchPlaying ? style.hideFull : '')} ref={fullPlayerRef}>
                     <AudioWave
                         ref={waveRef}
                         audioRef={audioRef}
@@ -343,22 +390,57 @@ const Player = (props: IPlayer) => {
                         fillColor={waveFillColor}
                     />
                     { isWideScreen && !matchPlayingRoute ? null : <Svg src={require('../../imgs/arrow-down.svg')} className={style.icCloseFullPlayer} onClick={naviBack} /> }
-                    <div className={style.coverContainer}>
-                        <Cover
-                            onUpdate={handleCoverUpdate}
-                            src={info.cover} 
-                            className={cls(style.fullCover, music ? style.playing : '')} 
-                        />
-                        {music ? <Cover src={info.cover} className={style.fullCoverBlur} /> : null}
-                    </div>
-                    <div className={style.fullContent}>
-                        { music ? (
-                            <Fragment>
-                                <p className={style.fullTitle} title={music.title}>{music.title}</p>
-                                <PlayerInfo {...music as Music} />
-                            </Fragment>
-                        ) : <p>{info.title}</p> }
-                    </div>
+                    { showLyric ? (
+                        <Fragment>
+                            <div className={style.lyricHeader}>
+                                { music ? (
+                                    <Fragment>
+                                        <p className={style.lyricTitle} title={music.title}>{music.title}</p>
+                                        <PlayerInfo {...music as Music} />
+                                    </Fragment>
+                                ) : <p className={style.lyricTitle}>{info.title}</p> }
+                            </div>
+                            <div className={style.lyricStage}>
+                                <LyricView
+                                    lyric={lyric}
+                                    loading={lyricLoading}
+                                    error={lyricError}
+                                    activeIndex={activeLyricIndex}
+                                    hasMusic={Boolean(music)}
+                                    onSeek={handleSeekToTime}
+                                    onRefresh={refreshLyric}
+                                />
+                            </div>
+                        </Fragment>
+                    ) : (
+                        <Fragment>
+                            <div className={style.coverContainer}>
+                                <Cover
+                                    onUpdate={handleCoverUpdate}
+                                    src={info.cover} 
+                                    className={cls(style.fullCover, music ? style.playing : '')} 
+                                />
+                                {music ? <Cover src={info.cover} className={style.fullCoverBlur} /> : null}
+                            </div>
+                            <div className={style.fullContent}>
+                                { music ? (
+                                    <Fragment>
+                                        <p className={style.fullTitle} title={music.title}>{music.title}</p>
+                                        <PlayerInfo {...music as Music} />
+                                        { activeLyricLine?.text ? (
+                                            <p
+                                                className={style.inlineLyricPreview}
+                                                title={activeLyricLine.text}
+                                                onClick={handleOpenLyric}
+                                            >
+                                                {activeLyricLine.text}
+                                            </p>
+                                        ) : null }
+                                    </Fragment>
+                                ) : <p>{info.title}</p> }
+                            </div>
+                        </Fragment>
+                    ) }
                     <div
                         className={style.progressContainer}
                         ref={fullProgressRef}
@@ -396,7 +478,7 @@ const Player = (props: IPlayer) => {
                         </div>
                         <Svg src={icCheckList} className={cls(style.icPlayinglist, style.rbside)} onClick={naviToList} />
                         <Playmode mode={playMode} onChange={setPlayMode} className={style.rbside} />
-                        <Svg src={icLyric} className={cls(style.icLyric, style.rbside)} onClick={handleOpenLyric} />
+                        <Svg src={icLyric} className={cls(style.icLyric, style.rbside, showLyric && style.icLyricActive)} onClick={handleOpenLyric} />
                     </div>
                 </div>
             </CSSTransition>
