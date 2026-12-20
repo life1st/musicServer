@@ -1,17 +1,19 @@
 import * as React from 'react'
 import * as style from './Toast.module.less'
-import { createConfirmation } from 'react-confirm'
+import { mountModal } from './portal'
 
 const { useEffect } = React
+
 const Toast = (props: {
   text: string;
   dispose: () => void;
   resolve: () => void;
 }) => {
-  const { text, resolve } = props
+  const { text, dispose, resolve } = props
   useEffect(() => {
     resolve()
-  }, [])
+    dispose()
+  }, [dispose, resolve])
   return (
     <div className={style.toast}>{text}</div>
   )
@@ -25,5 +27,10 @@ export const toast = (config: {
     unmountDelay = 3000,
     text = '',
   } = config
-  return createConfirmation(Toast, unmountDelay)({text, unmountDelay})
+  return mountModal<void>(
+    ({ resolve, dispose }) => (
+      <Toast text={text} resolve={resolve} dispose={dispose} />
+    ),
+    unmountDelay,
+  )
 }

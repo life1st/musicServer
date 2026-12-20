@@ -1,7 +1,7 @@
 import { createReadStream } from 'fs'
 import fs from 'fs/promises'
 import path from 'path'
-import Router from 'koa-router'
+import Router from '@koa/router'
 import { library } from '../controller/library'
 import { album } from '../controller/album'
 import { UPLOAD_TMP_DIR } from '../utils/path'

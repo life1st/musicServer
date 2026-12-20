@@ -1,4 +1,4 @@
-import Router from 'koa-router'
+import Router from '@koa/router'
 import { albumApiRoute } from './apis/albumApi'
 import { libraryApiRoute } from './apis/libraryApi'
 import { playlistApiRoute } from './apis/playlistApi'

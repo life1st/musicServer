@@ -3,6 +3,7 @@ import path from 'path'
 import { parseLrc, serializeSyltToLrc } from '../../shareCommon/lrcParser'
 import { Music } from '../../types/Music'
 import { getMusicID3 } from '../file'
+import { isMp3File, parseAudioMetadata } from '../audioMetadata'
 
 export const decodeLyricBuffer = (buf: Buffer): string => {
     if (!buf || buf.length === 0) {
@@ -137,9 +138,9 @@ export const extractEmbeddedLyric = async (music: Music): Promise<string | null>
     }
 
     try {
-        const ext = path.extname(music.path).toLowerCase()
-        if (ext && ext !== '.mp3') {
-            return dbPlainText
+        if (!isMp3File(music.path)) {
+            const parsed = await parseAudioMetadata(music.path, { skipCovers: true })
+            return parsed.unsynchronisedLyrics || dbPlainText
         }
         const tagBuf = await readId3TagBuffer(music.path)
         const buf = tagBuf ?? await fs.readFile(music.path)

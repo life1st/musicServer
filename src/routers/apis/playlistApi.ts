@@ -1,4 +1,4 @@
-import Router from 'koa-router'
+import Router from '@koa/router'
 import { playlist } from '../../controller/playlist'
 import { excludeProps } from '../../utils/obj'
 import { parsePagination } from '../../utils/security'

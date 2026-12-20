@@ -6,7 +6,7 @@ import path from 'path'
 import { Readable } from 'stream'
 import ID3 from 'node-id3'
 import Koa from 'koa'
-import Router from 'koa-router'
+import Router from '@koa/router'
 import {
     escapeRegExp,
     isPathInsideDir,
@@ -335,6 +335,63 @@ const main = async () => {
                 extraInfo: {},
             })
             assert.strictEqual(lyric, '[00:01.00]Slice works')
+        })
+
+        await runTest('music-metadata: parses FLAC Vorbis tags and embedded lyrics via getMusicData', async () => {
+            const { getMusicData } = require('../src/utils/music') as typeof import('../src/utils/music')
+            const encodeVorbisString = (str: string) => {
+                const buf = Buffer.from(str, 'utf-8')
+                const len = Buffer.alloc(4)
+                len.writeUInt32LE(buf.length, 0)
+                return Buffer.concat([len, buf])
+            }
+            const comments = [
+                'TITLE=FLAC Song',
+                'ARTIST=FLAC Artist',
+                'ALBUM=FLAC Album',
+                'DATE=2025',
+                'TRACKNUMBER=3',
+                'LYRICS=[00:02.00]FLAC lyric line',
+            ]
+            const commentCount = Buffer.alloc(4)
+            commentCount.writeUInt32LE(comments.length, 0)
+            const vorbisBody = Buffer.concat([
+                encodeVorbisString('musicServerTest'),
+                commentCount,
+                ...comments.map(encodeVorbisString),
+            ])
+            const streamInfoHeader = Buffer.from([0x00, 0x00, 0x00, 0x22])
+            const streamInfoBody = Buffer.alloc(34, 0)
+            // Sample rate 44100 Hz, 2 channels, 16 bps packed in bytes 10..17
+            streamInfoBody[10] = 0x0a
+            streamInfoBody[11] = 0xc4
+            streamInfoBody[12] = 0x42
+            streamInfoBody[13] = 0xf0
+
+            const vorbisHeader = Buffer.alloc(4)
+            vorbisHeader[0] = 0x84 // last metadata block flag + VORBIS_COMMENT (4)
+            vorbisHeader[1] = (vorbisBody.length >>> 16) & 0xff
+            vorbisHeader[2] = (vorbisBody.length >>> 8) & 0xff
+            vorbisHeader[3] = vorbisBody.length & 0xff
+
+            const flacBuf = Buffer.concat([
+                Buffer.from('fLaC', 'ascii'),
+                streamInfoHeader,
+                streamInfoBody,
+                vorbisHeader,
+                vorbisBody,
+            ])
+            const flacPath = path.join(musicDir, 'sample.flac')
+            await fs.writeFile(flacPath, flacBuf)
+
+            const meta = await getMusicData(flacPath)
+            assert.strictEqual(meta.title, 'FLAC Song')
+            assert.strictEqual(meta.artist, 'FLAC Artist')
+            assert.strictEqual(meta.album, 'FLAC Album')
+            assert.strictEqual(meta.year, '2025')
+            assert.strictEqual(meta.trackNumber, '3')
+            const embeddedLyric = await extractEmbeddedLyric(meta)
+            assert.strictEqual(embeddedLyric, '[00:02.00]FLAC lyric line')
         })
 
         await runTest('getImgThemeColors: correct height, single getImageData, descending sort, no DOM append', () => {

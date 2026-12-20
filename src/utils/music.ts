@@ -1,8 +1,10 @@
 import fs from 'fs/promises'
 import path from 'path'
-import { getFileId, getMusicID3 } from './file'
+import { getFileId, getFileIdFromStream, getMusicID3 } from './file'
 import { genCoverInfo } from './cover'
+import { isMp3File, parseAudioMetadata } from './audioMetadata'
 import { Music } from '../types/Music'
+
 export const genMusicKeyword = (music: Music) => {
   const {
     title = '', artist = '', album = '', genre = '',
@@ -33,40 +35,109 @@ export const genMusicKeyword = (music: Music) => {
 }
 
 export const getMusicData = async (
-    musicPath: string,
-    options?: { extractCover?: boolean }
+  musicPath: string,
+  options?: { extractCover?: boolean }
 ): Promise<Music> => {
+  if (!isMp3File(musicPath)) {
+    const [id, stat, parsed] = await Promise.all([
+      getFileIdFromStream(musicPath),
+      fs.stat(musicPath),
+      parseAudioMetadata(musicPath, { skipCovers: !options?.extractCover }).catch(() => ({})),
+    ])
 
-  const [ buf, stat ] = await Promise.all([
-      fs.readFile(musicPath),
-      fs.stat(musicPath)
-  ])
+    const {
+      title,
+      artist = '',
+      album = '',
+      genre = '',
+      year = '',
+      trackNumber = '',
+      unsynchronisedLyrics = '',
+      coverBuf,
+    } = parsed as Awaited<ReturnType<typeof parseAudioMetadata>>
 
-  const [id, info] = await Promise.all([
-      getFileId(buf),
-      getMusicID3(buf)
-  ])
-
-  const {
-      title, artist = '', album = '', genre = '',
-      trackNumber = '', unsynchronisedLyrics = '', year = '',
-  } = info
-  const meta: Music = {
-      id, path: musicPath,
-      title: title || path.basename(musicPath), 
-      artist, album, genre, year,
+    const meta: Music = {
+      id,
+      path: musicPath,
+      title: title || path.basename(musicPath),
+      artist,
+      album,
+      genre,
+      year,
       size: stat.size,
       trackNumber,
       extraInfo: {
-          trackNumber, unsynchronisedLyrics, 
-      }
+        trackNumber,
+        unsynchronisedLyrics,
+      },
+    }
+
+    if (options?.extractCover && coverBuf) {
+      const { coverId, coverUrl } = await genCoverInfo({ music: meta, coverBuf })
+      if (coverId) meta.coverId = coverId
+      if (coverUrl) meta.coverUrl = coverUrl
+    }
+
+    return meta
+  }
+
+  const [buf, stat] = await Promise.all([
+    fs.readFile(musicPath),
+    fs.stat(musicPath),
+  ])
+
+  const [id, info] = await Promise.all([
+    getFileId(buf),
+    getMusicID3(buf),
+  ])
+
+  let {
+    title, artist = '', album = '', genre = '',
+    trackNumber = '', unsynchronisedLyrics = '', year = '',
+  } = info
+
+  let fallbackCoverBuf: Buffer | undefined
+  if (!title && !artist && !album) {
+    try {
+      const parsed = await parseAudioMetadata(musicPath, { skipCovers: !options?.extractCover })
+      title = parsed.title || title
+      artist = parsed.artist || artist
+      album = parsed.album || album
+      genre = parsed.genre || genre
+      year = parsed.year || year
+      trackNumber = parsed.trackNumber || trackNumber
+      unsynchronisedLyrics = parsed.unsynchronisedLyrics || unsynchronisedLyrics
+      fallbackCoverBuf = parsed.coverBuf
+    } catch {
+      // keep existing ID3 result
+    }
+  }
+
+  const meta: Music = {
+    id,
+    path: musicPath,
+    title: title || path.basename(musicPath),
+    artist,
+    album,
+    genre,
+    year,
+    size: stat.size,
+    trackNumber,
+    extraInfo: {
+      trackNumber,
+      unsynchronisedLyrics,
+    },
   }
 
   if (options?.extractCover) {
-      const { coverId, coverUrl } = await genCoverInfo({ music: meta, id3Tags: info })
-      if (coverId) meta.coverId = coverId
-      if (coverUrl) meta.coverUrl = coverUrl
+    const { coverId, coverUrl } = await genCoverInfo({
+      music: meta,
+      id3Tags: info,
+      coverBuf: fallbackCoverBuf,
+    })
+    if (coverId) meta.coverId = coverId
+    if (coverUrl) meta.coverUrl = coverUrl
   }
-  
+
   return meta
 }

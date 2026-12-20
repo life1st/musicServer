@@ -1,4 +1,4 @@
-import Router from 'koa-router'
+import Router from '@koa/router'
 import { artistUtil } from '../../utils/artists'
 
 const artistsApiRoute = new Router()

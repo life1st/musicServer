@@ -1,4 +1,4 @@
-import Router from 'koa-router'
+import Router from '@koa/router'
 import { library } from '../../controller/library'
 import { musicFileHandler } from '../file'
 import { parsePagination, sanitizeSearchQuery } from '../../utils/security'

@@ -3,7 +3,7 @@ import http from 'http'
 import path from 'path'
 import { performance } from 'perf_hooks'
 import Koa from 'koa'
-import Router from 'koa-router'
+import Router from '@koa/router'
 
 interface BenchResult {
     mode: 'baseline' | 'optimized';

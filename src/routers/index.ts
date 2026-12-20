@@ -1,4 +1,4 @@
-import Router from 'koa-router'
+import Router from '@koa/router'
 import { apiRoute  } from './api'
 import { fileRoute } from './file'
 

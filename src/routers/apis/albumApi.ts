@@ -1,4 +1,4 @@
-import Router from 'koa-router'
+import Router from '@koa/router'
 import { album } from '../../controller/album'
 import { excludeProps } from '../../utils/obj'
 import { albumCoverFileHandler } from '../file'

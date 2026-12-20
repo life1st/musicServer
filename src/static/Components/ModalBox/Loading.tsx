@@ -1,8 +1,8 @@
 import * as React from 'react'
 import * as style from './Loading.module.less'
 import clx from 'classnames'
-import { createConfirmation } from 'react-confirm'
 import { Svg } from '../Svg'
+import { mountModal } from './portal'
 
 const { useEffect } = React
 
@@ -39,16 +39,23 @@ export const loading = (config?: {
   let finishFn: (() => void) | null = null
   let closed = false
 
-  createConfirmation(Loading, 1)({
-    text,
-    isFullPage,
-    emitFinish: (_finishFn: () => void) => {
-      finishFn = _finishFn
-      if (closed) {
-        _finishFn()
-      }
-    },
-  })
+  void mountModal<void>(({ dispose, resolve }) => (
+    <Loading
+      text={text}
+      isFullPage={isFullPage}
+      emitFinish={(_finishFn: () => void) => {
+        finishFn = _finishFn
+        if (closed) {
+          _finishFn()
+          resolve()
+        }
+      }}
+      dispose={() => {
+        dispose()
+        resolve()
+      }}
+    />
+  ), 1)
 
   return () => {
     if (closed) return

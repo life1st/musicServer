@@ -20,11 +20,6 @@ declare module 'koa' {
   export type Next = () => Promise<any>;
 }
 
-declare module 'koa-router' {
-  const Router: any;
-  export default Router;
-}
-
 declare module 'koa-static' {
   const staticHost: any;
   export default staticHost;
@@ -48,10 +43,6 @@ declare module 'pinyinlite' {
 declare module 'lodash.debounce' {
   const debounce: <T extends (...args: any[]) => any>(fn: T, wait?: number) => T & { cancel?: () => void };
   export default debounce;
-}
-
-declare module 'react-confirm' {
-  export function createConfirmation(component: any, unmountDelay?: number): (props?: any) => Promise<any>;
 }
 
 declare module 'react-transition-group' {
