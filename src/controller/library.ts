@@ -6,7 +6,12 @@ import { COVER_DIR, MUSIC_DIR } from '../utils/path'
 import { updateMusicID3 } from '../utils/file'
 import { getMusicData } from '../utils/music'
 import { getAlbumId } from '../utils/album'
-import { computeScanWorkerCount, scanDirectoryTree } from '../utils/scanner'
+import {
+    computeScanWorkerCount,
+    getExtraIgnoreNames,
+    scanDirectoryTree,
+    shouldIgnorePath,
+} from '../utils/scanner'
 import { libraryModel } from '../model/libraryModel'
 import { albumModel } from '../model/albumModel'
 import { playlistModel } from '../model/playlistModel'
@@ -22,9 +27,37 @@ const BATCH_SIZE = 50
 const WORKER_TASK_TIMEOUT_MS = 30_000
 const MAX_WORKER_RESTARTS = 3
 const MAX_STATUS_ERRORS = 50
+const MAX_LOG_BUFFER = 500
+const STATUS_BROADCAST_INTERVAL_MS = 250
+const DETAILED_LOG_THRESHOLD = 200
 const STAT_CONCURRENCY = 4
 
 export type ScanPhase = 'idle' | 'discovering' | 'parsing' | 'pruning' | 'compacting'
+export type ScanLogLevel = 'info' | 'warn' | 'error'
+
+export interface ScanLogEntry {
+    id: number;
+    scanId: string;
+    ts: number;
+    level: ScanLogLevel;
+    phase: ScanPhase;
+    message: string;
+    path?: string;
+}
+
+export interface ScanSseEvent {
+    event: 'snapshot' | 'status' | 'log' | 'done';
+    id?: number;
+    data: unknown;
+}
+
+export interface ScanSnapshot {
+    status: ScanStatus;
+    logs: ScanLogEntry[];
+    reset: boolean;
+    truncated: boolean;
+    latestLogId: number;
+}
 
 export interface ScanConfig {
     skipExist?: boolean;
@@ -37,6 +70,7 @@ export interface ScanConfig {
 }
 
 export interface ScanStatus {
+    scanId: string | null;
     isScanning: boolean;
     phase: ScanPhase;
     discovered: number;
@@ -70,6 +104,7 @@ interface PendingPersistItem {
 }
 
 const createInitialStatus = (): ScanStatus => ({
+    scanId: null,
     isScanning: false,
     phase: 'idle',
     discovered: 0,
@@ -87,6 +122,14 @@ const createInitialStatus = (): ScanStatus => ({
     waiting: [],
     errors: [],
 })
+
+const formatDisplayPath = (targetPath: string, rootDir: string): string => {
+    const rel = path.relative(path.resolve(rootDir), path.resolve(targetPath))
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+        return rel
+    }
+    return targetPath
+}
 
 const loadKnownAlbumCovers = async (): Promise<Set<string>> => {
     const covers = new Set<string>()
@@ -112,6 +155,99 @@ class Library {
     private activeScanPromise: Promise<ScanStatus> | null = null
     private abortController: AbortController | null = null
     private activeWorkers = new Set<Worker>()
+    private logSeq = 0
+    private scanSeq = 0
+    private logBuffer: ScanLogEntry[] = []
+    private lastStatusBroadcastAt = 0
+    private sseSubscribers = new Set<{ onEvent: (ev: ScanSseEvent) => void; onClose: () => void }>()
+
+    private emitSse(ev: ScanSseEvent): void {
+        for (const sub of Array.from(this.sseSubscribers)) {
+            try {
+                sub.onEvent(ev)
+            } catch {
+                // ignore broken client write
+            }
+        }
+    }
+
+    private emitStatus(force = false): void {
+        const now = Date.now()
+        if (!force && now - this.lastStatusBroadcastAt < STATUS_BROADCAST_INTERVAL_MS) {
+            return
+        }
+        this.lastStatusBroadcastAt = now
+        this.emitSse({
+            event: 'status',
+            data: this.getScanStatus(),
+        })
+    }
+
+    private emitLog(level: ScanLogLevel, message: string, filePath?: string): void {
+        const entry: ScanLogEntry = {
+            id: ++this.logSeq,
+            scanId: this.status.scanId || 'system',
+            ts: Date.now(),
+            level,
+            phase: this.status.phase,
+            message,
+            ...(filePath ? { path: filePath } : {}),
+        }
+        this.logBuffer.push(entry)
+        if (this.logBuffer.length > MAX_LOG_BUFFER) {
+            this.logBuffer.splice(0, this.logBuffer.length - MAX_LOG_BUFFER)
+        }
+        this.emitSse({
+            event: 'log',
+            id: entry.id,
+            data: entry,
+        })
+    }
+
+    getScanSnapshot(afterId = 0, clientScanId?: string): ScanSnapshot {
+        const normalizedAfterId = Number.isFinite(afterId) && afterId > 0 ? Math.floor(afterId) : 0
+        const scanChanged = Boolean(clientScanId && this.status.scanId && clientScanId !== this.status.scanId)
+        const reset = normalizedAfterId <= 0 || normalizedAfterId > this.logSeq || scanChanged
+
+        if (reset) {
+            return {
+                status: this.getScanStatus(),
+                logs: this.logBuffer.slice(),
+                reset: true,
+                truncated: false,
+                latestLogId: this.logSeq,
+            }
+        }
+
+        const logs = this.logBuffer.filter(item => item.id > normalizedAfterId)
+        const truncated = this.logBuffer.length > 0 && this.logBuffer[0].id > normalizedAfterId + 1
+        return {
+            status: this.getScanStatus(),
+            logs,
+            reset: false,
+            truncated,
+            latestLogId: this.logSeq,
+        }
+    }
+
+    subscribeScanEvents(subscriber: { onEvent: (ev: ScanSseEvent) => void; onClose: () => void }): () => void {
+        this.sseSubscribers.add(subscriber)
+        return () => {
+            this.sseSubscribers.delete(subscriber)
+        }
+    }
+
+    closeSseClients(): void {
+        const clients = Array.from(this.sseSubscribers)
+        this.sseSubscribers.clear()
+        for (const client of clients) {
+            try {
+                client.onClose()
+            } catch {
+                // ignore close errors
+            }
+        }
+    }
 
     private pushStatusError(filePath: string, error: string) {
         if (this.status.errors.length >= MAX_STATUS_ERRORS) {
@@ -161,21 +297,30 @@ class Library {
         } = config
         const musicDir = config.musicDir || MUSIC_DIR
         const startTime = Date.now()
+        const scanId = `${startTime}-${++this.scanSeq}`
         const abortController = new AbortController()
         this.abortController = abortController
         const { signal } = abortController
+        const extraIgnore = getExtraIgnoreNames()
 
         this.isScanning = true
         this.scanningQueue = []
         this.finishCount = 0
+        this.logBuffer = []
         this.status = {
             ...createInitialStatus(),
+            scanId,
             isScanning: true,
             phase: 'discovering',
             startedAt: startTime,
             lastFinishedAt: this.status.lastFinishedAt,
             lastDurationMs: this.status.lastDurationMs,
         }
+        this.emitStatus(true)
+        this.emitLog(
+            'info',
+            `Scan started (root=${musicDir}, pruneMissing=${pruneMissing}, checkModified=${checkModified})`,
+        )
 
         let wroteLibrary = false
         let wroteAlbums = false
@@ -190,15 +335,23 @@ class Library {
 
             const { musicFiles, dirCovers, errors: dirErrors, rootReadable } = await scanDirectoryTree(musicDir, {
                 dirConcurrency,
+                extraIgnore,
                 signal,
             })
 
             this.status.discovered = musicFiles.length
             for (const err of dirErrors) {
                 this.pushStatusError(err.path, err.error)
+                this.emitLog('warn', `Directory error: ${err.error}`, formatDisplayPath(err.path, musicDir))
             }
+            this.emitLog(
+                rootReadable ? 'info' : 'error',
+                `Discovery complete: ${musicFiles.length} audio files found, ${dirErrors.length} errors (rootReadable=${rootReadable})`,
+            )
+            this.emitStatus(true)
 
             if (signal.aborted) {
+                this.emitLog('warn', 'Scan aborted during discovery')
                 return this.getScanStatus()
             }
 
@@ -255,7 +408,9 @@ class Library {
                             }
                         } catch (err: any) {
                             this.status.failed++
-                            this.pushStatusError(musicPath, err?.message || String(err))
+                            const msg = err?.message || String(err)
+                            this.pushStatusError(musicPath, msg)
+                            this.emitLog('error', `Stat failed: ${msg}`, formatDisplayPath(musicPath, musicDir))
                         }
                     }
                 }
@@ -267,12 +422,16 @@ class Library {
             }
 
             if (signal.aborted) {
+                this.emitLog('warn', 'Scan aborted before parsing')
                 return this.getScanStatus()
             }
 
             this.scanningQueue = queueItems.map(item => item.musicPath)
             this.status.queued = queueItems.length
             this.status.phase = 'parsing'
+            const logDetailed = queueItems.length <= DETAILED_LOG_THRESHOLD
+            this.emitStatus(true)
+            this.emitLog('info', `Queued ${queueItems.length} files for parsing (${this.status.skipped} skipped)`)
 
             let pendingBatch: PendingPersistItem[] = []
             let flushChain: Promise<void> = Promise.resolve()
@@ -313,6 +472,19 @@ class Library {
                         artistUtil.insertArtist({ name: item.music.artist }, { deferSave: true })
                     }
                 }
+
+                if (logDetailed) {
+                    for (const item of items) {
+                        const action = item.existingId ? 'Updated' : 'Added'
+                        this.emitLog('info', `${action}: ${item.music.title}`, formatDisplayPath(item.music.path, musicDir))
+                    }
+                } else {
+                    this.emitLog(
+                        'info',
+                        `Batch saved: +${added} ~${updated} (progress ${this.status.processed}/${this.status.queued})`,
+                    )
+                }
+                this.emitStatus(false)
             }
 
             const enqueueFlush = (force = false) => {
@@ -324,8 +496,10 @@ class Library {
                     () => persistItems(chunk),
                     () => persistItems(chunk),
                 ).catch(err => {
+                    const msg = err?.message || String(err)
                     console.error('[scan] failed to flush batch:', err)
-                    this.pushStatusError('batch', err?.message || String(err))
+                    this.pushStatusError('batch', msg)
+                    this.emitLog('error', `Batch flush failed: ${msg}`)
                 })
             }
 
@@ -352,10 +526,13 @@ class Library {
                         }
                     } catch (err: any) {
                         this.status.failed++
-                        this.pushStatusError(item.musicPath, err?.message || String(err))
+                        const msg = err?.message || String(err)
+                        this.pushStatusError(item.musicPath, msg)
+                        this.emitLog('error', `Parse failed: ${msg}`, formatDisplayPath(item.musicPath, musicDir))
                     } finally {
                         this.finishCount++
                         this.status.processed++
+                        this.emitStatus(false)
                     }
                     await new Promise<void>(resolve => setImmediate(resolve))
                 }
@@ -369,10 +546,16 @@ class Library {
 
             if (!canUseWorkers) {
                 this.status.workerCount = 1
+                this.emitStatus(true)
+                if (queueItems.length > 0) {
+                    this.emitLog('info', 'Parsing in-process (1 worker)')
+                }
                 await runSerialItems(queueItems)
             } else {
                 const workerCount = Math.min(requestedWorkers, queueItems.length)
                 this.status.workerCount = workerCount
+                this.emitStatus(true)
+                this.emitLog('info', `Parsing with ${workerCount} worker threads`)
                 const remaining = await this.parseWithWorkerPool(
                     queueItems,
                     workerCount,
@@ -391,6 +574,7 @@ class Library {
                 )
                 if (remaining.length > 0 && !signal.aborted) {
                     console.warn(`[scan] falling back to in-process parsing for ${remaining.length} remaining tracks`)
+                    this.emitLog('warn', `Falling back to in-process parsing for ${remaining.length} remaining tracks`)
                     await runSerialItems(remaining)
                 }
             }
@@ -398,28 +582,63 @@ class Library {
             enqueueFlush(true)
             await flushChain
 
-            if (pruneMissing && rootReadable && dirErrors.length === 0 && !signal.aborted) {
-                this.status.phase = 'pruning'
+            if (!signal.aborted) {
+                const toRemove = new Map<string, { id: string; albumId?: string; reason: 'ignored' | 'missing' }>()
                 for (const [existingPath, meta] of existingMap.entries()) {
-                    if (signal.aborted) break
-                    if (discoveredSet.has(existingPath)) continue
-                    const deleted = await libraryModel.deleteMusic(meta.id, { saveToDel: false })
-                    if (deleted > 0) {
-                        this.status.pruned++
-                        wroteLibrary = true
+                    if (shouldIgnorePath(existingPath, musicDir, extraIgnore)) {
+                        toRemove.set(existingPath, { id: meta.id, albumId: meta.albumId, reason: 'ignored' })
                     }
-                    if (meta.albumId) {
-                        const removed = await albumModel.removeMusicFromAlbum(meta.albumId, meta.id)
-                        if (removed) wroteAlbums = true
-                    }
-                    await deleteCachedLyric(existingPath).catch(() => false)
                 }
-                const removedAlbums = await albumModel.deleteEmptyAlbums()
-                if (removedAlbums > 0) wroteAlbums = true
+                if (pruneMissing && rootReadable && dirErrors.length === 0) {
+                    for (const [existingPath, meta] of existingMap.entries()) {
+                        if (!discoveredSet.has(existingPath) && !toRemove.has(existingPath)) {
+                            toRemove.set(existingPath, { id: meta.id, albumId: meta.albumId, reason: 'missing' })
+                        }
+                    }
+                }
+
+                if (toRemove.size > 0) {
+                    this.status.phase = 'pruning'
+                    this.emitStatus(true)
+                    let ignoredPruned = 0
+                    let missingPruned = 0
+                    const logPruneDetails = toRemove.size <= DETAILED_LOG_THRESHOLD
+
+                    for (const [existingPath, info] of toRemove.entries()) {
+                        if (signal.aborted) break
+                        const deleted = await libraryModel.deleteMusic(info.id, { saveToDel: false })
+                        if (deleted > 0) {
+                            this.status.pruned++
+                            if (info.reason === 'ignored') ignoredPruned++
+                            else missingPruned++
+                            wroteLibrary = true
+                            if (logPruneDetails) {
+                                this.emitLog(
+                                    'info',
+                                    `Pruned (${info.reason})`,
+                                    formatDisplayPath(existingPath, musicDir),
+                                )
+                            }
+                        }
+                        if (info.albumId) {
+                            const removed = await albumModel.removeMusicFromAlbum(info.albumId, info.id)
+                            if (removed) wroteAlbums = true
+                        }
+                        await deleteCachedLyric(existingPath).catch(() => false)
+                    }
+                    const removedAlbums = await albumModel.deleteEmptyAlbums()
+                    if (removedAlbums > 0) wroteAlbums = true
+                    this.emitLog(
+                        'info',
+                        `Pruned ${this.status.pruned} tracks (ignored=${ignoredPruned}, missing=${missingPruned}, emptyAlbums=${removedAlbums})`,
+                    )
+                    this.emitStatus(true)
+                }
             }
 
             if (!signal.aborted) {
                 this.status.phase = 'compacting'
+                this.emitStatus(true)
                 await artistUtil.flush()
                 if (wroteLibrary) {
                     await libraryModel.compactDatafile()
@@ -427,10 +646,15 @@ class Library {
                 if (wroteAlbums) {
                     await albumModel.compactDatafile()
                 }
+                if (wroteLibrary || wroteAlbums) {
+                    this.emitLog('info', 'Compacted database files and flushed artists')
+                }
             }
         } catch (err: any) {
+            const msg = err?.message || String(err)
             console.error('[scan] unexpected scan failure:', err)
-            this.pushStatusError(musicDir, err?.message || String(err))
+            this.pushStatusError(musicDir, msg)
+            this.emitLog('error', `Unexpected scan failure: ${msg}`, musicDir)
         } finally {
             for (const worker of Array.from(this.activeWorkers)) {
                 this.activeWorkers.delete(worker)
@@ -447,9 +671,13 @@ class Library {
             this.isScanning = false
             this.scanningQueue = []
 
-            console.log(
-                `scan finish. workers=${this.status.workerCount} discovered=${this.status.discovered} added=${this.status.added} updated=${this.status.updated} skipped=${this.status.skipped} pruned=${this.status.pruned} failed=${this.status.failed} time=${((finishedAt - startTime) / 1000).toFixed(2)}s`
-            )
+            const summary = `Scan finished: workers=${this.status.workerCount} discovered=${this.status.discovered} added=${this.status.added} updated=${this.status.updated} skipped=${this.status.skipped} pruned=${this.status.pruned} failed=${this.status.failed} time=${((finishedAt - startTime) / 1000).toFixed(2)}s`
+            console.log(summary)
+            this.emitLog(signal.aborted ? 'warn' : 'info', signal.aborted ? `Aborted - ${summary}` : summary)
+            this.emitSse({
+                event: 'done',
+                data: this.getScanStatus(),
+            })
         }
 
         return this.getScanStatus()
@@ -543,10 +771,13 @@ class Library {
                     this.finishCount++
                     this.status.processed++
                     this.pushStatusError(active.item.musicPath, reason)
+                    this.emitLog('error', reason, formatDisplayPath(active.item.musicPath, musicDir))
+                    this.emitStatus(false)
                 }
 
                 if (pending.length > 0 && slot.restarts < MAX_WORKER_RESTARTS && !signal.aborted) {
                     slot.restarts++
+                    this.emitLog('warn', `Restarting worker ${idx} (attempt ${slot.restarts}/${MAX_WORKER_RESTARTS})`)
                     spawnSlot(slot, idx)
                     dispatch(slot, idx)
                 } else {
@@ -616,10 +847,13 @@ class Library {
                             onResult(current.item, msg.music)
                         } else {
                             this.status.failed++
-                            this.pushStatusError(current.item.musicPath, msg?.error || 'failed to parse metadata')
+                            const errMsg = msg?.error || 'failed to parse metadata'
+                            this.pushStatusError(current.item.musicPath, errMsg)
+                            this.emitLog('error', `Parse failed: ${errMsg}`, formatDisplayPath(current.item.musicPath, musicDir))
                         }
                         this.finishCount++
                         this.status.processed++
+                        this.emitStatus(false)
                         dispatch(slot, idx)
                     })
 

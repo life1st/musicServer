@@ -668,6 +668,18 @@ const main = async () => {
             assert.strictEqual(res.dirCovers.get(albumDir), path.join(albumDir, 'cover.jpg'))
         })
 
+        await runTest('shouldIgnorePath: handles relative ignored segments, hidden parent dirs, and outside paths', () => {
+            const { shouldIgnorePath } = require('../src/utils/scanner') as typeof import('../src/utils/scanner')
+            assert.strictEqual(shouldIgnorePath('/home/.local/music/Artist/Album/song.mp3', '/home/.local/music'), false)
+            assert.strictEqual(shouldIgnorePath('/home/.local/music/Artist/._song.mp3', '/home/.local/music'), true)
+            assert.strictEqual(shouldIgnorePath('/home/.local/music/@eaDir/song.mp3', '/home/.local/music'), true)
+            assert.strictEqual(shouldIgnorePath('/home/.local/music/My Streams Album/song.mp3', '/home/.local/music'), false)
+            assert.strictEqual(shouldIgnorePath('/other/.hidden/song.mp3', '/music'), false)
+            assert.strictEqual(shouldIgnorePath('/other/.hidden/._song.mp3', '/music'), true)
+            assert.strictEqual(shouldIgnorePath('/other/@eaDir/song.mp3'), true)
+            assert.strictEqual(shouldIgnorePath(''), false)
+        })
+
         await runTest('getAlbumId: preserves legacy /music MD5 and supports custom musicDir', () => {
             const crypto = require('crypto') as typeof import('crypto')
             const { getAlbumId } = require('../src/utils/album') as typeof import('../src/utils/album')
@@ -785,7 +797,23 @@ const main = async () => {
                 const [song2Updated] = await libraryModel.getMusicBy({ path: flacPath })
                 assert.strictEqual(song2Updated?.title, 'Scan Two Modified')
 
-                // 4. Prune missing track and empty album
+                // 4. Auto-prune historical ignored records even when pruneMissing=false, while keeping normal missing tracks
+                const hiddenPath = path.join(albumADir, '._hidden.mp3')
+                const eaPath = path.join(scanRoot, '@eaDir', 'skip.mp3')
+                const missingNormalPath = path.join(scanRoot, 'MissingNormal', 'gone.mp3')
+                await libraryModel.bulkUpsert([
+                    { id: 'hidden-1', path: hiddenPath, title: '._hidden', artist: 'X', album: 'A', genre: '', size: 10, extraInfo: {} },
+                    { id: 'ea-1', path: eaPath, title: 'skip', artist: 'X', album: 'A', genre: '', size: 10, extraInfo: {} },
+                    { id: 'miss-1', path: missingNormalPath, title: 'Gone', artist: 'X', album: 'M', genre: '', size: 10, extraInfo: {} },
+                ])
+                const sIgnore = await library.runScan({ musicDir: scanRoot, workerCount: 1, pruneMissing: false })
+                assert.strictEqual(sIgnore.pruned, 2)
+                assert.strictEqual((await libraryModel.getMusicBy({ path: hiddenPath })).length, 0)
+                assert.strictEqual((await libraryModel.getMusicBy({ path: eaPath })).length, 0)
+                assert.strictEqual((await libraryModel.getMusicBy({ path: missingNormalPath })).length, 1)
+                await libraryModel.deleteMusic('miss-1', { saveToDel: false })
+
+                // 5. Prune missing track and empty album
                 const albumBId = song2Updated?.albumId
                 assert.ok(albumBId)
                 await fs.unlink(flacPath)
@@ -797,6 +825,138 @@ const main = async () => {
                 assert.strictEqual(await albumModel.getAlbum(albumBId!), null)
             } finally {
                 coverUtil.genCoverInfo = origGenCoverInfo
+            }
+        })
+
+        await runTest('SSE /api/scan/events: streams live events, supports refresh snapshot & Last-Event-ID replay, closes cleanly', async () => {
+            const { libraryApiRoute } = require('../src/routers/apis/libraryApi') as typeof import('../src/routers/apis/libraryApi')
+
+            const app = new Koa()
+            const router = new Router()
+            router.use('/api', libraryApiRoute.routes(), libraryApiRoute.allowedMethods())
+            app.use(router.routes())
+
+            const server = await new Promise<http.Server>(resolve => {
+                const s = app.listen(0, '127.0.0.1', () => resolve(s))
+            })
+            const addr = server.address() as { port: number }
+            const baseUrl = `http://127.0.0.1:${addr.port}/api/scan/events`
+
+            const parseSseBlock = (block: string) => {
+                let id: number | undefined
+                let event = 'message'
+                let dataRaw = ''
+                for (const line of block.split('\n')) {
+                    if (line.startsWith('id:')) id = Number.parseInt(line.slice(3).trim(), 10)
+                    else if (line.startsWith('event:')) event = line.slice(6).trim()
+                    else if (line.startsWith('data:')) dataRaw += line.slice(5).trim()
+                }
+                if (!dataRaw) return null
+                return { id, event, data: JSON.parse(dataRaw) }
+            }
+
+            const readSseFrames = async (
+                url: string,
+                headers: Record<string, string>,
+                stopWhen: (events: Array<{ id?: number; event: string; data: any }>) => boolean,
+                onAfterSnapshot?: () => Promise<void>,
+            ) => {
+                const ac = new AbortController()
+                const events: Array<{ id?: number; event: string; data: any }> = []
+                let afterSnapshotCalled = false
+                const resp = await fetch(url, { headers, signal: ac.signal })
+                assert.strictEqual(resp.status, 200)
+                assert.ok(resp.headers.get('content-type')?.includes('text/event-stream'))
+
+                const reader = resp.body!.getReader()
+                const decoder = new TextDecoder()
+                let buffer = ''
+                try {
+                    while (true) {
+                        const { value, done } = await reader.read()
+                        if (done) break
+                        buffer += decoder.decode(value, { stream: true })
+                        let sepIdx: number
+                        while ((sepIdx = buffer.indexOf('\n\n')) >= 0) {
+                            const block = buffer.slice(0, sepIdx)
+                            buffer = buffer.slice(sepIdx + 2)
+                            const parsed = parseSseBlock(block)
+                            if (!parsed) continue
+                            events.push(parsed)
+                            if (parsed.event === 'snapshot' && onAfterSnapshot && !afterSnapshotCalled) {
+                                afterSnapshotCalled = true
+                                void onAfterSnapshot()
+                            }
+                            if (stopWhen(events)) {
+                                return events
+                            }
+                        }
+                    }
+                } catch (err: any) {
+                    if (err?.name !== 'AbortError') throw err
+                } finally {
+                    ac.abort()
+                    reader.releaseLock()
+                }
+                return events
+            }
+
+            try {
+                const sseScanDir = path.join(tmpRoot, 'sse_scan_music')
+                await fs.mkdir(sseScanDir, { recursive: true })
+                await fs.writeFile(
+                    path.join(sseScanDir, 'sse-track.mp3'),
+                    ID3.write({ title: 'SSE Track', artist: 'SSE Artist', album: 'SSE Album' }, Buffer.alloc(512, 0x44)),
+                )
+
+                const liveEvents = await readSseFrames(
+                    baseUrl,
+                    {},
+                    (evs) => evs.some(e => e.event === 'done'),
+                    async () => {
+                        await library.runScan({ musicDir: sseScanDir, workerCount: 1 })
+                    },
+                )
+                assert.ok(liveEvents.some(e => e.event === 'snapshot'))
+                assert.ok(liveEvents.some(e => e.event === 'status'))
+                const liveLogs = liveEvents.filter(e => e.event === 'log')
+                assert.ok(liveLogs.length >= 2)
+                assert.ok(liveEvents.some(e => e.event === 'done' && e.data?.added === 1))
+
+                // Refresh reconnect (no Last-Event-ID): returns reset=true with full buffered logs
+                const refreshEvents = await readSseFrames(baseUrl, {}, evs => evs.some(e => e.event === 'snapshot'))
+                const refreshSnap = refreshEvents[0]
+                assert.strictEqual(refreshSnap.event, 'snapshot')
+                assert.strictEqual(refreshSnap.data.reset, true)
+                assert.strictEqual(refreshSnap.data.logs.length, liveLogs.length)
+
+                // Incremental reconnect with Last-Event-ID: only returns logs strictly after that ID
+                const pivotId = liveLogs[0].id!
+                const replayEvents = await readSseFrames(
+                    baseUrl,
+                    { 'Last-Event-ID': String(pivotId) },
+                    evs => evs.some(e => e.event === 'snapshot'),
+                )
+                const replaySnap = replayEvents[0]
+                assert.strictEqual(replaySnap.event, 'snapshot')
+                assert.strictEqual(replaySnap.data.reset, false)
+                assert.strictEqual(replaySnap.data.logs.length, liveLogs.length - 1)
+                assert.ok(replaySnap.data.logs.every((l: any) => l.id > pivotId))
+
+                // closeSseClients ends open stream cleanly
+                const closePromise = readSseFrames(
+                    baseUrl,
+                    {},
+                    () => false,
+                    async () => {
+                        library.closeSseClients()
+                    },
+                )
+                const closedEvents = await closePromise
+                assert.strictEqual(closedEvents[0]?.event, 'snapshot')
+            } finally {
+                library.closeSseClients()
+                await new Promise<void>(resolve => server.close(() => resolve()))
             }
         })
     } finally {

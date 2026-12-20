@@ -1,13 +1,95 @@
 .scanBar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 4px 8px;
+}
+
+.scanOption {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  user-select: none;
+  cursor: pointer;
 }
 
 .scanText {
   font-size: 12px;
   opacity: 0.8;
+}
+
+.logContainer {
+  margin: 0 8px 6px;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  background: #161b22;
+  color: #e6edf3;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.logHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  font-size: 11px;
+  background: #0d1117;
+  border-bottom: 1px solid #30363d;
+}
+
+.sseConnected {
+  color: #3fb950;
+  font-weight: 600;
+}
+
+.sseReconnecting {
+  color: #d29922;
+  font-weight: 600;
+}
+
+.logCount {
+  color: #8b949e;
+}
+
+.logPanel {
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 6px 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.logEmpty {
+  color: #8b949e;
+}
+
+.logLine {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.logMeta {
+  color: #8b949e;
+}
+
+.logPath {
+  color: #79c0ff;
+}
+
+.logInfo {
+  color: #e6edf3;
+}
+
+.logWarn {
+  color: #d29922;
+}
+
+.logError {
+  color: #f85149;
 }
 
 .startNodeEndfix {

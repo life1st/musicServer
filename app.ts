@@ -15,7 +15,7 @@ const app = new Koa()
 app
 .use(errorHandler)
 .use(compress({
-    filter: mime => /text|javascript|json|svg/i.test(mime),
+    filter: mime => /text|javascript|json|svg/i.test(mime) && !/event-stream/i.test(mime),
     threshold: 1024,
     gzip: {},
     deflate: {},
@@ -72,6 +72,7 @@ const shutdown = (signal: string) => {
         scanTimer = null
     }
     library.stopScan()
+    library.closeSseClients()
     const forceTimer = setTimeout(() => {
         console.error('[server] forced shutdown after timeout')
         process.exit(1)

@@ -53,6 +53,22 @@ export const shouldIgnoreEntry = (name: string, extraIgnore?: Set<string>): bool
     return false
 }
 
+export const shouldIgnorePath = (
+    filePath: string,
+    rootDir?: string,
+    extraIgnore?: Set<string>,
+): boolean => {
+    if (!filePath) return false
+    if (rootDir) {
+        const rel = path.relative(path.resolve(rootDir), path.resolve(filePath))
+        if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+            return rel.split(/[\\/]+/).filter(Boolean).some(seg => shouldIgnoreEntry(seg, extraIgnore))
+        }
+        return shouldIgnoreEntry(path.basename(filePath), extraIgnore)
+    }
+    return filePath.split(/[\\/]+/).filter(Boolean).some(seg => shouldIgnoreEntry(seg, extraIgnore))
+}
+
 export const computeScanWorkerCount = (opts?: {
     envConcurrency?: string;
     cpuCount?: number;

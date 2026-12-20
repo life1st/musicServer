@@ -9,7 +9,30 @@ export interface ScanConfig {
     pruneMissing?: boolean;
 }
 
+export type ScanLogLevel = 'info' | 'warn' | 'error'
+
+export interface ScanLogEntry {
+    id: number;
+    scanId: string;
+    ts: number;
+    level: ScanLogLevel;
+    phase: 'idle' | 'discovering' | 'parsing' | 'pruning' | 'compacting';
+    message: string;
+    path?: string;
+}
+
+export interface ScanSnapshot {
+    status: ScanStatus;
+    logs: ScanLogEntry[];
+    reset: boolean;
+    truncated: boolean;
+    latestLogId: number;
+}
+
+export const SCAN_EVENTS_URL = '/api/scan/events'
+
 export interface ScanStatus {
+    scanId: string | null;
     isScanning: boolean;
     phase: 'idle' | 'discovering' | 'parsing' | 'pruning' | 'compacting';
     discovered: number;
