@@ -18,11 +18,25 @@ export interface GetMusicDataOptions {
   musicDir?: string;
 }
 
+const normalizeTagString = (value: unknown): string => {
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  if (Array.isArray(value)) {
+    return value.map(normalizeTagString).filter(Boolean).join(' ')
+  }
+  if (value && typeof value === 'object' && 'text' in value) {
+    const text = (value as { text?: unknown }).text
+    if (typeof text === 'string') return text
+  }
+  return ''
+}
+
 export const genMusicKeyword = (music: Music) => {
-  const {
-    title = '', artist = '', album = '', genre = '',
-    path: musicPath = '',
-  } = music
+  const title = normalizeTagString(music?.title)
+  const artist = normalizeTagString(music?.artist)
+  const album = normalizeTagString(music?.album)
+  const genre = normalizeTagString(music?.genre)
+  const musicPath = normalizeTagString(music?.path)
 
   const extname = path.extname(musicPath)
   const [
@@ -32,19 +46,23 @@ export const genMusicKeyword = (music: Music) => {
     path.dirname(musicPath).split(path.sep),
     path.basename(musicPath, extname),
   ]
-  const dirKeywords = dirs.length > 2 ? [dirs.pop(), dirs.pop()].join(' ') : dirs.pop()
+  const dirKeywords = dirs.length > 2 ? [dirs.pop(), dirs.pop()].join(' ') : (dirs.pop() || '')
 
   const keywords = [title, artist, album, genre, dirKeywords]
-  if (!title.includes(basename)) {
+  if (basename && !title.includes(basename)) {
     keywords.push(basename)
   }
-  return keywords.filter(Boolean).map(v => {
-    const lowerStr = v?.toLowerCase()
-    if (lowerStr === v) {
-      return v
-    }
-    return `${v.toLowerCase()} ${v}`
-  }).join(' ')
+  return keywords
+    .map(normalizeTagString)
+    .filter(Boolean)
+    .map(v => {
+      const lowerStr = v.toLowerCase()
+      if (lowerStr === v) {
+        return v
+      }
+      return `${lowerStr} ${v}`
+    })
+    .join(' ')
 }
 
 const hasEmbeddedId3Image = (id3Tags?: Tags): boolean => {
@@ -152,17 +170,17 @@ export const getMusicData = async (
     const meta: Music = {
       id,
       path: musicPath,
-      title: title || path.basename(musicPath),
-      artist,
-      album,
-      genre,
-      year,
+      title: normalizeTagString(title) || path.basename(musicPath),
+      artist: normalizeTagString(artist),
+      album: normalizeTagString(album),
+      genre: normalizeTagString(genre),
+      year: normalizeTagString(year),
       size: stat.size,
       mtimeMs,
-      trackNumber,
+      trackNumber: normalizeTagString(trackNumber),
       extraInfo: {
-        trackNumber,
-        unsynchronisedLyrics,
+        trackNumber: normalizeTagString(trackNumber),
+        unsynchronisedLyrics: normalizeTagString(unsynchronisedLyrics),
       },
     }
 
@@ -210,17 +228,17 @@ export const getMusicData = async (
   const meta: Music = {
     id,
     path: musicPath,
-    title: title || path.basename(musicPath),
-    artist,
-    album,
-    genre,
-    year,
+    title: normalizeTagString(title) || path.basename(musicPath),
+    artist: normalizeTagString(artist),
+    album: normalizeTagString(album),
+    genre: normalizeTagString(genre),
+    year: normalizeTagString(year),
     size: stat.size,
     mtimeMs,
-    trackNumber,
+    trackNumber: normalizeTagString(trackNumber),
     extraInfo: {
-      trackNumber,
-      unsynchronisedLyrics,
+      trackNumber: normalizeTagString(trackNumber),
+      unsynchronisedLyrics: normalizeTagString(unsynchronisedLyrics),
     },
   }
 

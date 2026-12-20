@@ -959,6 +959,25 @@ const main = async () => {
                 await new Promise<void>(resolve => server.close(() => resolve()))
             }
         })
+
+        await runTest('genMusicKeyword: safely coerces non-string metadata fields without throwing', async () => {
+            const { genMusicKeyword } = require('../src/utils/music') as typeof import('../src/utils/music')
+            const kw = genMusicKeyword({
+                id: 'kw-1',
+                path: '/music/ArtistX/AlbumY/Track01.mp3',
+                title: 12345 as any,
+                artist: ['Jay', 'Chou'] as any,
+                album: { text: 'Fantasy' } as any,
+                genre: ['Pop', 17] as any,
+                size: 100,
+                extraInfo: {},
+            })
+            assert.ok(kw.includes('12345'))
+            assert.ok(kw.includes('jay chou'))
+            assert.ok(kw.includes('fantasy'))
+            assert.ok(kw.includes('pop 17'))
+            assert.ok(kw.includes('track01'))
+        })
     } finally {
         await fs.rm(tmpRoot, { recursive: true, force: true })
     }
