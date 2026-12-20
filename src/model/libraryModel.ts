@@ -1,61 +1,78 @@
-import path from 'path'
-import Nedb from 'nedb-promises'
+import { DatabaseSync } from 'node:sqlite'
 import { DB_DIR } from '../utils/path'
-import { getDir } from '../utils/file'
 import { genMusicKeyword } from '../utils/music'
 import { Music } from '../types/Music'
 import { DEFAULT_LIMIT } from '../shareCommon/consts'
-import { escapeRegExp, sanitizeSearchQuery } from '../utils/security'
-
-const AUTOCOMPACT_INTERVAL_MS = 30 * 60 * 1000
+import { sanitizeSearchQuery } from '../utils/security'
+import { escapeLike, getDatabase, runTransaction } from './sqliteDb'
 
 export type MusicDoc = Music & { _id?: string }
 
+const rowToMusic = (row: Record<string, any> | undefined): MusicDoc | null => {
+    if (!row) return null
+    let extraInfo: Record<string, any> = {}
+    if (typeof row.extraInfo === 'string') {
+        try {
+            extraInfo = JSON.parse(row.extraInfo)
+        } catch {
+            extraInfo = {}
+        }
+    }
+    const music: MusicDoc = {
+        id: String(row.id),
+        _id: String(row.id),
+        path: String(row.path),
+        title: String(row.title || ''),
+        artist: String(row.artist || ''),
+        album: String(row.album || ''),
+        genre: String(row.genre || ''),
+        year: row.year ? String(row.year) : '',
+        size: Number(row.size) || 0,
+        keyword: String(row.keyword || ''),
+        trackNumber: row.trackNumber ? String(row.trackNumber) : '',
+        extraInfo,
+    }
+    if (row.albumId) music.albumId = String(row.albumId)
+    if (row.coverId) music.coverId = String(row.coverId)
+    if (row.coverUrl) music.coverUrl = String(row.coverUrl)
+    return music
+}
+
 export class LibraryModel {
-    private dbFile: string
-    private deletedLibrarydbFile: string
-    private db: Nedb<MusicDoc>
-    private deletedMusicdb: Nedb<MusicDoc>
+    private db: DatabaseSync
 
     constructor(dbDir: string = DB_DIR) {
-        getDir(dbDir)
-        this.dbFile = path.resolve(dbDir, 'libraryModel')
-        this.deletedLibrarydbFile = path.resolve(dbDir, 'deletedLibraryModel')
-        this.db = Nedb.create(this.dbFile)
-        this.deletedMusicdb = Nedb.create(this.deletedLibrarydbFile)
-
-        void this.db.ensureIndex({ fieldName: 'id' })
-        void this.db.ensureIndex({ fieldName: 'path' })
-        void this.db.ensureIndex({ fieldName: 'albumId' })
-        void this.deletedMusicdb.ensureIndex({ fieldName: 'path' })
-
-        if (process.env.NODE_ENV !== 'test') {
-            this.db.persistence.setAutocompactionInterval(AUTOCOMPACT_INTERVAL_MS)
-            this.deletedMusicdb.persistence.setAutocompactionInterval(AUTOCOMPACT_INTERVAL_MS)
-        }
+        this.db = getDatabase(dbDir)
     }
 
     stopAutocompaction() {
-        this.db.persistence.stopAutocompaction()
-        this.deletedMusicdb.persistence.stopAutocompaction()
+        // No-op kept for API compatibility; SQLite handles WAL checkpointing automatically.
     }
 
     async getMusic(id: string): Promise<MusicDoc | null> {
-        return this.db.findOne<MusicDoc>({ id })
+        if (!id) return null
+        const row = this.db.prepare('SELECT * FROM music WHERE id = ? LIMIT 1').get(id) as Record<string, any> | undefined
+        return rowToMusic(row)
     }
 
     async getMusicList(page = 0, limit = DEFAULT_LIMIT): Promise<MusicDoc[]> {
-        return this.db.find<MusicDoc>({}).skip(page * limit).limit(limit).exec()
+        const offset = Math.max(0, page) * Math.max(1, limit)
+        const rows = this.db.prepare('SELECT * FROM music LIMIT ? OFFSET ?').all(limit, offset) as Array<Record<string, any>>
+        return rows.map(row => rowToMusic(row)).filter((m): m is MusicDoc => m !== null)
     }
 
     async getMusicListBy(params: {
         ids?: string[];
     }): Promise<MusicDoc[]> {
         const { ids } = params
-        if (Array.isArray(ids) && ids.length > 0) {
-            return this.db.find<MusicDoc>({ id: { $in: ids } }).exec()
+        if (!Array.isArray(ids) || ids.length === 0) {
+            return []
         }
-        return []
+        const placeholders = ids.map(() => '?').join(', ')
+        const rows = this.db
+            .prepare(`SELECT * FROM music WHERE id IN (${placeholders})`)
+            .all(...ids) as Array<Record<string, any>>
+        return rows.map(row => rowToMusic(row)).filter((m): m is MusicDoc => m !== null)
     }
 
     async getMusicBy(
@@ -69,26 +86,38 @@ export class LibraryModel {
         limit = DEFAULT_LIMIT,
     ): Promise<MusicDoc[]> {
         const { title, keyword, path: musicPath } = query
+        const offset = Math.max(0, pageNum) * Math.max(1, limit)
+
         if (keyword) {
             const safeKeyword = sanitizeSearchQuery(keyword)
             const words = safeKeyword.toLowerCase().split(/\s+/).filter(Boolean)
             if (words.length === 0) {
                 return []
             }
-            const conditions = words.map(word => ({
-                keyword: { $regex: new RegExp(escapeRegExp(word), 'i') },
-            }))
-            const filter = conditions.length === 1 ? conditions[0] : { $and: conditions }
-            return this.db.find<MusicDoc>(filter).skip(pageNum * limit).limit(limit).exec()
-        } else if (title) {
-            const safeTitle = sanitizeSearchQuery(title)
-            return this.db.find<MusicDoc>({ title: safeTitle }).skip(pageNum * limit).limit(limit).exec()
-        } else if (musicPath) {
-            return this.db.find<MusicDoc>({ path: musicPath }).limit(limit).exec()
-        } else {
-            console.log(`getMusicBy didn't receive any variable`)
-            return []
+            const clauses = words.map(() => "LOWER(keyword) LIKE ? ESCAPE '\\'")
+            const params = words.map(word => `%${escapeLike(word)}%`)
+            const sql = `SELECT * FROM music WHERE ${clauses.join(' AND ')} LIMIT ? OFFSET ?`
+            const rows = this.db.prepare(sql).all(...params, limit, offset) as Array<Record<string, any>>
+            return rows.map(row => rowToMusic(row)).filter((m): m is MusicDoc => m !== null)
         }
+
+        if (title) {
+            const safeTitle = sanitizeSearchQuery(title)
+            const rows = this.db
+                .prepare('SELECT * FROM music WHERE title = ? LIMIT ? OFFSET ?')
+                .all(safeTitle, limit, offset) as Array<Record<string, any>>
+            return rows.map(row => rowToMusic(row)).filter((m): m is MusicDoc => m !== null)
+        }
+
+        if (musicPath) {
+            const rows = this.db
+                .prepare('SELECT * FROM music WHERE path = ? LIMIT ?')
+                .all(musicPath, limit) as Array<Record<string, any>>
+            return rows.map(row => rowToMusic(row)).filter((m): m is MusicDoc => m !== null)
+        }
+
+        console.log(`getMusicBy didn't receive any variable`)
+        return []
     }
 
     async updateMusic(
@@ -98,16 +127,101 @@ export class LibraryModel {
         },
     ): Promise<boolean> {
         const { prevId } = params || {}
-        music.keyword = genMusicKeyword(music)
-        const id = prevId || music.id
-        const existMusic = await this.db.findOne<MusicDoc>({ id })
-        if (existMusic) {
-            return await this.db.update({ id }, {
+        const targetId = prevId || music.id
+        const existRow = this.db.prepare('SELECT * FROM music WHERE id = ? LIMIT 1').get(targetId) as Record<string, any> | undefined
+        const existMusic = rowToMusic(existRow)
+
+        const merged: Music = existMusic
+            ? {
                 ...existMusic,
                 ...music,
-            }, {}) > 0
+                extraInfo: music.extraInfo ?? existMusic.extraInfo ?? {},
+            }
+            : {
+                ...music,
+                extraInfo: music.extraInfo ?? {},
+            }
+        merged.keyword = genMusicKeyword(merged)
+
+        if (existMusic) {
+            const info = this.db.prepare(`
+                UPDATE music SET
+                    id = ?, path = ?, title = ?, artist = ?, album = ?, genre = ?,
+                    year = ?, size = ?, albumId = ?, coverId = ?, coverUrl = ?,
+                    keyword = ?, trackNumber = ?, extraInfo = ?
+                WHERE id = ?
+            `).run(
+                String(merged.id),
+                String(merged.path),
+                String(merged.title || ''),
+                String(merged.artist || ''),
+                String(merged.album || ''),
+                String(merged.genre || ''),
+                merged.year ? String(merged.year) : '',
+                Number(merged.size) || 0,
+                merged.albumId ? String(merged.albumId) : null,
+                merged.coverId ? String(merged.coverId) : null,
+                merged.coverUrl ? String(merged.coverUrl) : null,
+                String(merged.keyword || ''),
+                merged.trackNumber ? String(merged.trackNumber) : '',
+                JSON.stringify(merged.extraInfo || {}),
+                String(targetId),
+            )
+            return Number(info.changes) > 0
         }
-        return (await this.db.insert(music)) !== null
+
+        const info = this.db.prepare(`
+            INSERT OR REPLACE INTO music (
+                id, path, title, artist, album, genre, year, size,
+                albumId, coverId, coverUrl, keyword, trackNumber, extraInfo
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+            String(merged.id),
+            String(merged.path),
+            String(merged.title || ''),
+            String(merged.artist || ''),
+            String(merged.album || ''),
+            String(merged.genre || ''),
+            merged.year ? String(merged.year) : '',
+            Number(merged.size) || 0,
+            merged.albumId ? String(merged.albumId) : null,
+            merged.coverId ? String(merged.coverId) : null,
+            merged.coverUrl ? String(merged.coverUrl) : null,
+            String(merged.keyword || ''),
+            merged.trackNumber ? String(merged.trackNumber) : '',
+            JSON.stringify(merged.extraInfo || {}),
+        )
+        return Number(info.changes) > 0
+    }
+
+    async bulkInsert(tracks: Music[]): Promise<void> {
+        if (!Array.isArray(tracks) || tracks.length === 0) return
+        const stmt = this.db.prepare(`
+            INSERT OR REPLACE INTO music (
+                id, path, title, artist, album, genre, year, size,
+                albumId, coverId, coverUrl, keyword, trackNumber, extraInfo
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+        runTransaction(this.db, () => {
+            for (const item of tracks) {
+                stmt.run(
+                    String(item.id),
+                    String(item.path),
+                    String(item.title || ''),
+                    String(item.artist || ''),
+                    String(item.album || ''),
+                    String(item.genre || ''),
+                    item.year ? String(item.year) : '',
+                    Number(item.size) || 0,
+                    item.albumId ? String(item.albumId) : null,
+                    item.coverId ? String(item.coverId) : null,
+                    item.coverUrl ? String(item.coverUrl) : null,
+                    String(item.keyword || genMusicKeyword(item)),
+                    item.trackNumber ? String(item.trackNumber) : '',
+                    JSON.stringify(item.extraInfo || {}),
+                )
+            }
+        })
     }
 
     async deleteMusic(id: string, config?: {
@@ -115,16 +229,33 @@ export class LibraryModel {
     }): Promise<number> {
         const { saveToDel = true } = config || {}
         if (saveToDel) {
-            const music = await this.db.findOne<MusicDoc>({ id })
+            const music = await this.getMusic(id)
             if (music) {
-                await this.deletedMusicdb.insert(music)
+                this.db.prepare(`
+                    INSERT OR REPLACE INTO deleted_music (path, id, data, deletedAt)
+                    VALUES (?, ?, ?, ?)
+                `).run(
+                    music.path,
+                    music.id,
+                    JSON.stringify(music),
+                    new Date().toISOString(),
+                )
             }
         }
-        return this.db.remove({ id }, {})
+        const info = this.db.prepare('DELETE FROM music WHERE id = ?').run(id)
+        return Number(info.changes)
     }
 
     async getDeletedMusic({ path: musicPath }: { path: string }): Promise<MusicDoc | null> {
-        return this.deletedMusicdb.findOne<MusicDoc>({ path: musicPath })
+        const row = this.db
+            .prepare('SELECT data FROM deleted_music WHERE path = ? LIMIT 1')
+            .get(musicPath) as { data?: string } | undefined
+        if (!row?.data) return null
+        try {
+            return JSON.parse(row.data) as MusicDoc
+        } catch {
+            return null
+        }
     }
 }
 

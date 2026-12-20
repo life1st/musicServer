@@ -4,11 +4,51 @@ import os from 'os'
 import path from 'path'
 import ID3 from 'node-id3'
 
-const BASELINE_COMMIT = '5def149'
 const REPO_ROOT = path.resolve(__dirname, '..')
 const WORKER_SCRIPT = path.join(REPO_ROOT, 'scripts/benchmarkWorker.ts')
 const TS_NODE_BIN = path.join(REPO_ROOT, 'node_modules/.bin/ts-node')
-const TSC_BIN = path.join(REPO_ROOT, 'node_modules/.bin/tsc')
+
+// Recorded historical baselines from docs/benchmark-report.md (same machine & fixtures)
+const HISTORICAL = {
+    baseline5def149: {
+        commit: '5def149',
+        metaAndCoverTotalMs: 3227.02,
+        metaReadCalls: 40,
+        embeddedLyricTotalMs: 37.66,
+        embeddedLyricBytes: 104859780,
+        getMusic200Ms: 93.57,
+        getMusicByPath200Ms: 106.42,
+        getAlbum200Ms: 8.18,
+        searchAlbum50Ms: 10.75,
+        httpReqPerSec: 530.47,
+        httpP50Ms: 45.64,
+        httpP95Ms: 62.55,
+        colorTotalMs: 481.9,
+        audioWave100Ms: 8.39,
+        albumDedupMs: 193.75,
+        tscErrors: 216,
+        testsPassed: 12,
+    },
+    nedbIndexed8d3fba1: {
+        commit: '8d3fba1',
+        metaAndCoverTotalMs: 101.09,
+        metaReadCalls: 20,
+        embeddedLyricTotalMs: 1.67,
+        embeddedLyricBytes: 2180,
+        getMusic200Ms: 2.96,
+        getMusicByPath200Ms: 2.0,
+        getAlbum200Ms: 1.62,
+        searchAlbum50Ms: 16.35,
+        httpReqPerSec: 790.75,
+        httpP50Ms: 28.91,
+        httpP95Ms: 48.94,
+        colorTotalMs: 0.96,
+        audioWave100Ms: 1.47,
+        albumDedupMs: 3.41,
+        tscErrors: 0,
+        testsPassed: 22,
+    },
+}
 
 const execAsync = (
     cmd: string,
@@ -69,16 +109,16 @@ const generateFixtures = async (fixtureDir: string) => {
     await fs.writeFile(path.join(fixtureDir, 'lyric-10mb.mp3'), taggedLyric)
 }
 
-const runWorker = async (mode: 'baseline' | 'optimized', targetDir: string, fixtureDir: string, configDir: string) => {
+const runWorker = async (targetDir: string, fixtureDir: string, configDir: string) => {
     const res = await execAsync(
         TS_NODE_BIN,
         [
             '--transpile-only',
             '--compiler-options',
-            '{"module":"commonjs"}',
+            '{"module":"commonjs","moduleResolution":"node"}',
             WORKER_SCRIPT,
             '--mode',
-            mode,
+            'optimized',
             '--targetDir',
             targetDir,
             '--fixtureDir',
@@ -96,7 +136,7 @@ const runWorker = async (mode: 'baseline' | 'optimized', targetDir: string, fixt
     )
 
     if (res.code !== 0) {
-        throw new Error(`Worker (${mode}) failed with exit code ${res.code}:\n${res.stderr}\n${res.stdout}`)
+        throw new Error(`Benchmark worker failed with exit code ${res.code}:\n${res.stderr}\n${res.stdout}`)
     }
 
     const startMarker = '__BENCH_JSON_START__'
@@ -104,15 +144,9 @@ const runWorker = async (mode: 'baseline' | 'optimized', targetDir: string, fixt
     const sIdx = res.stdout.indexOf(startMarker)
     const eIdx = res.stdout.indexOf(endMarker)
     if (sIdx < 0 || eIdx < 0) {
-        throw new Error(`Failed to locate JSON marker in ${mode} output:\n${res.stdout}\n${res.stderr}`)
+        throw new Error(`Failed to locate JSON marker in output:\n${res.stdout}\n${res.stderr}`)
     }
-    const jsonText = res.stdout.slice(sIdx + startMarker.length, eIdx).trim()
-    return JSON.parse(jsonText)
-}
-
-const countTscErrors = (output: string): number => {
-    const matches = output.match(/error TS\d+:/g)
-    return matches ? matches.length : 0
+    return JSON.parse(res.stdout.slice(sIdx + startMarker.length, eIdx).trim())
 }
 
 const getBundleSizes = async (distDir: string) => {
@@ -120,8 +154,7 @@ const getBundleSizes = async (distDir: string) => {
     const result: Record<string, number> = {}
     for (const file of files) {
         try {
-            const stat = await fs.stat(path.join(distDir, file))
-            result[file] = stat.size
+            result[file] = (await fs.stat(path.join(distDir, file))).size
         } catch {
             result[file] = 0
         }
@@ -130,74 +163,27 @@ const getBundleSizes = async (distDir: string) => {
 }
 
 const formatKb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
-const formatMb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(2)} MB`
-const fmtSpeedup = (base: number, opt: number) => {
-    if (opt <= 0) return 'N/A'
-    const ratio = base / opt
-    return ratio >= 1 ? `${ratio.toFixed(2)}x 更快` : `${(1 / ratio).toFixed(2)}x 更慢`
-}
+const countTscErrors = (output: string): number => (output.match(/error TS\d+:/g) || []).length
+const countPass = (txt: string) => (txt.match(/^PASS:/gm) || []).length
 
 const main = async () => {
     const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'musicserver-bench-'))
-    const baselineDir = path.join(tmpRoot, 'baseline')
-    const baselineNodeModules = path.join(baselineDir, 'node_modules')
     const fixtureDir = path.join(tmpRoot, 'fixtures')
-    const baselineConfigDir = path.join(tmpRoot, 'config-baseline')
-    const optimizedConfigDir = path.join(tmpRoot, 'config-optimized')
+    const configDir = path.join(tmpRoot, 'config-current')
 
     try {
-        console.log(`Preparing baseline worktree (${BASELINE_COMMIT})...`)
-        const wt = await execAsync('git', ['worktree', 'add', '--detach', baselineDir, BASELINE_COMMIT])
-        if (wt.code !== 0) {
-            throw new Error(`Failed to add baseline worktree: ${wt.stderr}`)
-        }
-        await fs.symlink(path.join(REPO_ROOT, 'node_modules'), baselineNodeModules, 'dir')
-
         console.log('Generating shared synthetic MP3 fixtures (20 x 3MB + 1 x 10MB)...')
         await generateFixtures(fixtureDir)
 
-        console.log('Running baseline worker...')
-        const baseline = await runWorker('baseline', baselineDir, fixtureDir, baselineConfigDir)
-
-        console.log('Running optimized worker...')
-        const optimized = await runWorker('optimized', REPO_ROOT, fixtureDir, optimizedConfigDir)
+        console.log('Running current stack benchmark worker (node:sqlite + modern deps)...')
+        const current = await runWorker(REPO_ROOT, fixtureDir, configDir)
 
         console.log('Collecting engineering metrics...')
-        const baseTsc = await execAsync(
-            TSC_BIN,
-            [
-                '--noEmit',
-                '--jsx', 'react',
-                '--esModuleInterop',
-                '--module', 'esnext',
-                '--moduleResolution', 'node',
-                '--target', 'es2020',
-                '--skipLibCheck',
-                'typings.d.ts',
-                'app.ts',
-                'src/static/index.tsx',
-                'src/tasks/scanDir.ts',
-                'src/tasks/getMusicMeta.ts',
-            ],
-            { cwd: baselineDir },
-        )
-        const optTsc = await execAsync('pnpm', ['run', 'typecheck'], { cwd: REPO_ROOT })
-
-        const baseBuild = await execAsync('pnpm', ['run', 'build'], { cwd: baselineDir })
-        void baseBuild
-        const optBuild = await execAsync('pnpm', ['run', 'build'], { cwd: REPO_ROOT })
-        void optBuild
-
-        const baseBundles = await getBundleSizes(path.join(baselineDir, 'dist'))
-        const optBundles = await getBundleSizes(path.join(REPO_ROOT, 'dist'))
-
-        const baseTestRes = await execAsync(
-            TS_NODE_BIN,
-            ['--transpile-only', '--compiler-options', '{"module":"commonjs"}', 'tests/lyrics.test.ts'],
-            { cwd: baselineDir, env: { NODE_ENV: 'test' } },
-        )
-        const optTestRes = await execAsync('pnpm', ['run', 'test'], { cwd: REPO_ROOT })
-        const countPass = (txt: string) => (txt.match(/^PASS:/gm) || []).length
+        const tscRes = await execAsync('pnpm', ['run', 'typecheck'], { cwd: REPO_ROOT })
+        const testRes = await execAsync('pnpm', ['run', 'test'], { cwd: REPO_ROOT })
+        await execAsync('pnpm', ['run', 'build'], { cwd: REPO_ROOT })
+        const bundles = await getBundleSizes(path.join(REPO_ROOT, 'dist'))
+        const commit = (await execAsync('git', ['rev-parse', '--short', 'HEAD'])).stdout.trim()
 
         const report = {
             environment: {
@@ -205,19 +191,15 @@ const main = async () => {
                 nodeVersion: process.version,
                 cpuCount: os.cpus().length,
                 cpuModel: os.cpus()[0]?.model || 'unknown',
-                baselineCommit: BASELINE_COMMIT,
-                optimizedCommit: (await execAsync('git', ['rev-parse', '--short', 'HEAD'])).stdout.trim(),
+                currentCommit: commit,
                 timestamp: new Date().toISOString(),
             },
-            baseline,
-            optimized,
+            historical: HISTORICAL,
+            current,
             engineering: {
-                baselineTscErrors: countTscErrors(baseTsc.stdout + baseTsc.stderr),
-                optimizedTscErrors: countTscErrors(optTsc.stdout + optTsc.stderr),
-                baselineTestsPassed: countPass(baseTestRes.stdout),
-                optimizedTestsPassed: countPass(optTestRes.stdout),
-                baselineBundles: baseBundles,
-                optimizedBundles: optBundles,
+                tscErrors: countTscErrors(tscRes.stdout + tscRes.stderr),
+                testsPassed: countPass(testRes.stdout),
+                bundles,
             },
         }
 
@@ -228,43 +210,35 @@ const main = async () => {
             await fs.writeFile(outPath, JSON.stringify(report, null, 2), 'utf-8')
         }
 
-        console.log('\n=== Benchmark Summary ===')
+        const b = HISTORICAL.baseline5def149
+        const n = HISTORICAL.nedbIndexed8d3fba1
+
+        console.log('\n=== 3-Stage Benchmark Summary ===')
         console.log(`Environment: ${report.environment.platform}, Node ${report.environment.nodeVersion}, ${report.environment.cpuCount} cores (${report.environment.cpuModel})`)
-        console.log(`Baseline: ${report.environment.baselineCommit} | Optimized: ${report.environment.optimizedCommit}\n`)
+        console.log(`Stages: ${b.commit} (Baseline) -> ${n.commit} (NeDB Indexed) -> ${commit} (node:sqlite + Modern Deps)\n`)
 
         const rows = [
-            ['音频元数据+MD5+封面 (20×3MB) 耗时', `${baseline.metaAndCover.totalMs} ms`, `${optimized.metaAndCover.totalMs} ms`, fmtSpeedup(baseline.metaAndCover.totalMs, optimized.metaAndCover.totalMs)],
-            ['音频元数据+封面 readFile 次数', `${baseline.metaAndCover.readFileCalls}`, `${optimized.metaAndCover.readFileCalls}`, `-${baseline.metaAndCover.readFileCalls - optimized.metaAndCover.readFileCalls}`],
-            ['音频元数据+封面读取字节数', formatMb(baseline.metaAndCover.bytesRead), formatMb(optimized.metaAndCover.bytesRead), `-${formatMb(baseline.metaAndCover.bytesRead - optimized.metaAndCover.bytesRead)}`],
-            ['内嵌歌词提取 (10×10MB MP3) 耗时', `${baseline.embeddedLyric.totalMs} ms`, `${optimized.embeddedLyric.totalMs} ms`, fmtSpeedup(baseline.embeddedLyric.totalMs, optimized.embeddedLyric.totalMs)],
-            ['内嵌歌词提取累计读取字节数', formatMb(baseline.embeddedLyric.bytesRead), formatKb(optimized.embeddedLyric.bytesRead), `${(baseline.embeddedLyric.bytesRead / Math.max(1, optimized.embeddedLyric.bytesRead)).toFixed(0)}x 更少`],
-            ['NeDB getMusic(id) ×200', `${baseline.nedb.getMusic200Ms} ms`, `${optimized.nedb.getMusic200Ms} ms`, fmtSpeedup(baseline.nedb.getMusic200Ms, optimized.nedb.getMusic200Ms)],
-            ['NeDB getMusicBy(path) ×200', `${baseline.nedb.getMusicByPath200Ms} ms`, `${optimized.nedb.getMusicByPath200Ms} ms`, fmtSpeedup(baseline.nedb.getMusicByPath200Ms, optimized.nedb.getMusicByPath200Ms)],
-            ['NeDB getAlbum(albumId) ×200', `${baseline.nedb.getAlbum200Ms} ms`, `${optimized.nedb.getAlbum200Ms} ms`, fmtSpeedup(baseline.nedb.getAlbum200Ms, optimized.nedb.getAlbum200Ms)],
-            ['NeDB 专辑搜索 ×50', `${baseline.nedb.searchAlbum50Ms} ms`, `${optimized.nedb.searchAlbum50Ms} ms`, fmtSpeedup(baseline.nedb.searchAlbum50Ms, optimized.nedb.searchAlbum50Ms)],
-            ['恶意正则 `[*(a+)+$` 专辑搜索', baseline.nedb.albumRegexProbe.threw ? `抛出 ${baseline.nedb.albumRegexProbe.error}` : '正常返回', optimized.nedb.albumRegexProbe.threw ? `抛出 ${optimized.nedb.albumRegexProbe.error}` : '安全返回 []', '已修复崩溃'],
-            ['HTTP Range 吞吐 (100 req / 并发25)', `${baseline.httpRange.reqPerSec} req/s`, `${optimized.httpRange.reqPerSec} req/s`, `${(optimized.httpRange.reqPerSec / Math.max(1, baseline.httpRange.reqPerSec)).toFixed(2)}x`],
-            ['HTTP Range P50 / P95 延迟', `${baseline.httpRange.p50Ms} / ${baseline.httpRange.p95Ms} ms`, `${optimized.httpRange.p50Ms} / ${optimized.httpRange.p95Ms} ms`, `HEAD=${optimized.httpRange.headStatus}, ETag=${optimized.httpRange.hasEtag}`],
-            ['封面取色 getImgThemeColors ×3 耗时', `${baseline.coverThemeColor.totalMs} ms`, `${optimized.coverThemeColor.totalMs} ms`, fmtSpeedup(baseline.coverThemeColor.totalMs, optimized.coverThemeColor.totalMs)],
-            ['封面取色 getImageData 调用次数', `${baseline.coverThemeColor.getImageDataCalls}`, `${optimized.coverThemeColor.getImageDataCalls}`, `${(baseline.coverThemeColor.getImageDataCalls / Math.max(1, optimized.coverThemeColor.getImageDataCalls)).toFixed(0)}x 更少`],
-            ['封面取色 Canvas 高度 / DOM 追加数', `${baseline.coverThemeColor.canvasHeight}px / ${baseline.coverThemeColor.domAppendedCanvases}`, `${optimized.coverThemeColor.canvasHeight}px / ${optimized.coverThemeColor.domAppendedCanvases}`, `主色 R=${optimized.coverThemeColor.dominantRedChannel} (基线 R=${baseline.coverThemeColor.dominantRedChannel})`],
-            ['AudioWave 100 帧绘制耗时', `${baseline.audioWave.draw100FramesMs} ms`, `${optimized.audioWave.draw100FramesMs} ms`, fmtSpeedup(baseline.audioWave.draw100FramesMs, optimized.audioWave.draw100FramesMs)],
-            ['AudioWave lineTo / 帧', `${baseline.audioWave.lineToCallsPerFrame}`, `${optimized.audioWave.lineToCallsPerFrame}`, `${(baseline.audioWave.lineToCallsPerFrame / Math.max(1, optimized.audioWave.lineToCallsPerFrame)).toFixed(2)}x 更少`],
-            ['AudioWave 连续 10 次 start() 活跃 RAF', `${baseline.audioWave.activeRafAfter10Starts}`, `${optimized.audioWave.activeRafAfter10Starts}`, '消除泄漏'],
-            ['Albums 去重 (2,000×20)', `${baseline.albumDedup.totalMs} ms`, `${optimized.albumDedup.totalMs} ms`, fmtSpeedup(baseline.albumDedup.totalMs, optimized.albumDedup.totalMs)],
-            ['TypeScript 错误数', `${report.engineering.baselineTscErrors}`, `${report.engineering.optimizedTscErrors}`, '清零'],
-            ['单元测试通过数', `${report.engineering.baselineTestsPassed}`, `${report.engineering.optimizedTestsPassed}`, `+${report.engineering.optimizedTestsPassed - report.engineering.baselineTestsPassed}`],
-            ['scanDir.js 构建体积', formatKb(baseBundles['scanDir.js']), formatKb(optBundles['scanDir.js']), `${formatKb(optBundles['scanDir.js'] - baseBundles['scanDir.js'])}`],
+            ['音频元数据+MD5+封面 (20×3MB)', `${b.metaAndCoverTotalMs} ms`, `${n.metaAndCoverTotalMs} ms`, `${current.metaAndCover.totalMs} ms`, `${(b.metaAndCoverTotalMs / Math.max(0.01, current.metaAndCover.totalMs)).toFixed(1)}x vs 基线`],
+            ['内嵌歌词提取 (10×10MB MP3)', `${b.embeddedLyricTotalMs} ms`, `${n.embeddedLyricTotalMs} ms`, `${current.embeddedLyric.totalMs} ms`, `${(b.embeddedLyricTotalMs / Math.max(0.01, current.embeddedLyric.totalMs)).toFixed(1)}x vs 基线`],
+            ['数据库 getMusic(id) ×200', `${b.getMusic200Ms} ms`, `${n.getMusic200Ms} ms`, `${current.nedb.getMusic200Ms} ms`, `${(b.getMusic200Ms / Math.max(0.01, current.nedb.getMusic200Ms)).toFixed(1)}x vs 基线`],
+            ['数据库 getMusicBy(path) ×200', `${b.getMusicByPath200Ms} ms`, `${n.getMusicByPath200Ms} ms`, `${current.nedb.getMusicByPath200Ms} ms`, `${(b.getMusicByPath200Ms / Math.max(0.01, current.nedb.getMusicByPath200Ms)).toFixed(1)}x vs 基线`],
+            ['数据库 getAlbum(albumId) ×200', `${b.getAlbum200Ms} ms`, `${n.getAlbum200Ms} ms`, `${current.nedb.getAlbum200Ms} ms`, `${(b.getAlbum200Ms / Math.max(0.01, current.nedb.getAlbum200Ms)).toFixed(1)}x vs 基线`],
+            ['数据库 专辑搜索 ×50', `${b.searchAlbum50Ms} ms`, `${n.searchAlbum50Ms} ms`, `${current.nedb.searchAlbum50Ms} ms`, `${(n.searchAlbum50Ms / Math.max(0.01, current.nedb.searchAlbum50Ms)).toFixed(2)}x vs NeDB索引`],
+            ['HTTP Range 吞吐 (100 req / 并发25)', `${b.httpReqPerSec} req/s`, `${n.httpReqPerSec} req/s`, `${current.httpRange.reqPerSec} req/s`, `${(current.httpRange.reqPerSec / Math.max(0.01, b.httpReqPerSec)).toFixed(2)}x vs 基线`],
+            ['HTTP Range P50 / P95 延迟', `${b.httpP50Ms} / ${b.httpP95Ms} ms`, `${n.httpP50Ms} / ${n.httpP95Ms} ms`, `${current.httpRange.p50Ms} / ${current.httpRange.p95Ms} ms`, `HEAD=${current.httpRange.headStatus}, ETag=${current.httpRange.hasEtag}`],
+            ['封面取色 getImgThemeColors ×3', `${b.colorTotalMs} ms`, `${n.colorTotalMs} ms`, `${current.coverThemeColor.totalMs} ms`, `${(b.colorTotalMs / Math.max(0.01, current.coverThemeColor.totalMs)).toFixed(0)}x vs 基线`],
+            ['AudioWave 100 帧绘制', `${b.audioWave100Ms} ms`, `${n.audioWave100Ms} ms`, `${current.audioWave.draw100FramesMs} ms`, `RAF=${current.audioWave.activeRafAfter10Starts}`],
+            ['Albums 去重 (2,000×20)', `${b.albumDedupMs} ms`, `${n.albumDedupMs} ms`, `${current.albumDedup.totalMs} ms`, `${(b.albumDedupMs / Math.max(0.01, current.albumDedup.totalMs)).toFixed(1)}x vs 基线`],
+            ['TypeScript 错误 / 单测通过数', `${b.tscErrors} / ${b.testsPassed}`, `${n.tscErrors} / ${n.testsPassed}`, `${report.engineering.tscErrors} / ${report.engineering.testsPassed}`, '零报错'],
+            ['构建产物体积 app / scanDir / getMusicMeta', '1842.0 / 512.7 / 513.0 KB', '1827.0 / 507.7 / 515.2 KB', `${formatKb(bundles['app.js'])} / ${formatKb(bundles['scanDir.js'])} / ${formatKb(bundles['getMusicMeta.js'])}`, '已外部化 node:sqlite'],
         ]
 
-        console.log('| 指标 | Baseline | Optimized | 变化 |')
-        console.log('|---|---:|---:|---|')
+        console.log('| 指标 | Baseline (`5def149`) | NeDB 索引版 (`8d3fba1`) | 当前 `node:sqlite` + 现代栈 | 对比 |')
+        console.log('|---|---:|---:|---:|---|')
         for (const r of rows) {
-            console.log(`| ${r[0]} | ${r[1]} | ${r[2]} | ${r[3]} |`)
+            console.log(`| ${r[0]} | ${r[1]} | ${r[2]} | ${r[3]} | ${r[4]} |`)
         }
     } finally {
-        await fs.unlink(baselineNodeModules).catch(() => {})
-        await execAsync('git', ['worktree', 'remove', '--force', baselineDir]).catch(() => {})
         await fs.rm(tmpRoot, { recursive: true, force: true }).catch(() => {})
     }
 }

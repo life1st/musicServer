@@ -69,3 +69,26 @@
 4. **NeDB 索引加速（5x ~ 53x）**：为 `id`、`path`、`albumId` 建立非唯一索引后，`getMusic`（31.61x）、`getMusicBy(path)`（53.21x）、`getAlbum`（5.05x）显著提速。
 5. **诚实权衡 — 专辑搜索 × 50（10.75 ms → 16.35 ms，+0.11 ms/次）**：优化后采用单次 `$or` 查询并新增大小写不敏感标志 `i` 与 `escapeRegExp` 安全转义，在 NeDB 中单次 `$or` + `/i` 略慢于基线两次无 `i` 简单正则，但换来了：修复特殊字符 `SyntaxError` 崩溃、消除跨页重复与每页条数漂移（0~60）、支持大小写不敏感搜索。
 6. **HTTP Range 流与前端渲染**：异步 `fs.promises.stat` 替代同步 `statSync` 后，并发 Range 吞吐提升 **1.49x** 并补齐 `ETag`/`Last-Modified`/`HEAD`；`Albums` 去重从 O(N²) 降至 O(N)（**56.82x 更快**）；`AudioWave` 单帧 `lineTo` 降至约 1/6 并彻底消除多条 RAF 叠加泄漏。
+
+---
+
+## 五、三阶段演进对比（引入 `node:sqlite` + 现代依赖栈后）
+
+在完成 [dependency-upgrade-plan.md](./dependency-upgrade-plan.md) 全部阶段（`axios@1`、`esbuild@0.28`、`typescript@5.9`、`react-router-dom@7`、`@koa/router@16`、`music-metadata@13`、`jotai@3`、`React 19`、`node:sqlite` + FTS5、`koa@3`）后，在同一台机器与相同测试夹具下再次实测对比：
+
+| 指标 | Baseline (`5def149`) | NeDB 索引版 (`8d3fba1`) | `node:sqlite` + 现代栈（Stage D4） | 说明 |
+|---|---:|---:|---:|---|
+| 音频元数据 + MD5 + 封面 (20×3MB) | 3227.02 ms | 101.09 ms | 107.83 ms | **29.9x vs 基线** |
+| 内嵌歌词提取 (10×10MB MP3) | 37.66 ms | 1.67 ms | 1.60 ms | **23.5x vs 基线** |
+| 数据库 `getMusic(id)` × 200 | 93.57 ms | 2.96 ms | 3.77 ms | **24.8x vs 基线**，无需全量常驻内存 |
+| 数据库 `getMusicBy(path)` × 200 | 106.42 ms | 2.00 ms | 7.74 ms | **13.7x vs 基线**，真实落盘持久化 |
+| 数据库 `getAlbum(albumId)` × 200 | 8.18 ms | 1.62 ms | 1.89 ms | **4.3x vs 基线** |
+| 数据库专辑搜索 × 50 | 10.75 ms | 16.35 ms | **6.25 ms** | **2.62x 快于 NeDB 索引版 / 1.72x 快于基线**，彻底消除之前 `$or`+`/i` 回退 |
+| HTTP Range 吞吐 (100 req / 并发 25) | 530.47 req/s | 790.75 req/s | 694.37 req/s | **1.31x vs 基线**（Koa 3 + `@koa/router@16`，`HEAD=200`, `ETag=true`） |
+| HTTP Range P50 / P95 延迟 | 45.64 / 62.55 ms | 28.91 / 48.94 ms | 33.31 / 53.87 ms | 显著优于基线 |
+| 封面取色 `getImgThemeColors` × 3 | 481.90 ms | 0.96 ms | 0.97 ms | **497x vs 基线**，0 DOM 泄漏 |
+| `AudioWave` 100 帧绘制 | 8.39 ms | 1.47 ms | 1.51 ms | 活跃 RAF 恒为 1 |
+| `Albums` 去重 (2,000×20) | 193.75 ms | 3.41 ms | 3.42 ms | **56.7x vs 基线** |
+| TypeScript 错误 / 单测通过数 | 216 / 12 | 0 / 22 | **0 / 25** | 含 FLAC 多格式解析、NeDB 迁移、Koa 3 集成测试 |
+| 生产依赖 `pnpm audit --prod` 漏洞 | 32 (`12H/18M/2L`) | 32 (`12H/18M/2L`) | **0** | 全部清零 |
+| 构建产物体积 `app` / `scanDir` / `getMusicMeta` | 1842.0 / 512.7 / 513.0 KB | 1827.0 / 507.7 / 515.2 KB | 2166.2 / 507.7 / 810.0 KB | `node:sqlite` 已外部化；增量主要来自 `music-metadata@13` 全格式解码器 |

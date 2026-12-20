@@ -216,10 +216,15 @@ const main = async () => {
         }
     })
 
-    // Access internal Nedb instances for fast bulk seeding
-    await (albumModel as any).db.insert(albumDocs)
-    await (libraryModel as any).db.insert(trackDocs)
-    await sleep(100)
+    // Access bulk insert helper for fast SQLite seeding
+    if (typeof albumModel.bulkInsert === 'function' && typeof libraryModel.bulkInsert === 'function') {
+        await albumModel.bulkInsert(albumDocs)
+        await libraryModel.bulkInsert(trackDocs)
+    } else {
+        await (albumModel as any).db.insert(albumDocs)
+        await (libraryModel as any).db.insert(trackDocs)
+        await sleep(100)
+    }
 
     const lookupIds = Array.from({ length: 200 }, (_, i) => `trk-${(i * 23) % trackCount}`)
     const lookupPaths = Array.from({ length: 200 }, (_, i) => trackDocs[(i * 23) % trackCount].path)

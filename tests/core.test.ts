@@ -394,6 +394,123 @@ const main = async () => {
             assert.strictEqual(embeddedLyric, '[00:02.00]FLAC lyric line')
         })
 
+        await runTest('sqliteDb: auto-migrates legacy NeDB JSONL with overwrites and $$deleted tombstones', async () => {
+            const { getDatabase, closeDatabase } = require('../src/model/sqliteDb') as typeof import('../src/model/sqliteDb')
+            const { LibraryModel } = require('../src/model/libraryModel') as typeof import('../src/model/libraryModel')
+            const { AlbumModel: SqlAlbumModel } = require('../src/model/albumModel') as typeof import('../src/model/albumModel')
+            const { PlaylistModel } = require('../src/model/playlistModel') as typeof import('../src/model/playlistModel')
+
+            const legacyDbDir = path.join(tmpRoot, 'legacy_nedb_migration')
+            await fs.mkdir(legacyDbDir, { recursive: true })
+
+            const libLines = [
+                JSON.stringify({ _id: 'row1', id: 'm-keep', path: '/music/keep.mp3', title: 'Old Title', artist: 'Jay', album: 'A', genre: 'Pop', size: 100, keyword: 'old title jay', extraInfo: {} }),
+                JSON.stringify({ _id: 'row1', id: 'm-keep', path: '/music/keep.mp3', title: 'New Title', artist: 'Jay', album: 'A', genre: 'Pop', size: 200, keyword: 'new title jay', extraInfo: {} }),
+                JSON.stringify({ _id: 'row2', id: 'm-del', path: '/music/del.mp3', title: 'Deleted Song', artist: 'X', album: 'B', genre: 'Rock', size: 50, keyword: 'deleted', extraInfo: {} }),
+                JSON.stringify({ _id: 'row2', $$deleted: true }),
+                'not-valid-json',
+            ]
+            await fs.writeFile(path.join(legacyDbDir, 'libraryModel'), libLines.join('\n'), 'utf-8')
+            await fs.writeFile(
+                path.join(legacyDbDir, 'albumModel'),
+                JSON.stringify({ _id: 'a1', albumId: 'alb-m', name: 'Migrated Album', artist: 'Jay', musicIds: ['m-keep'] }),
+                'utf-8',
+            )
+            await fs.writeFile(
+                path.join(legacyDbDir, 'playlistModel'),
+                JSON.stringify({ _id: 'p1', id: 'pl-m', title: 'Migrated PL', createTime: '2025-01-01', updateTime: '2025-01-01', musicIds: ['m-keep'] }),
+                'utf-8',
+            )
+
+            const migLib = new LibraryModel(legacyDbDir)
+            const migAlb = new SqlAlbumModel(legacyDbDir)
+            const migPl = new PlaylistModel(legacyDbDir)
+
+            const kept = await migLib.getMusic('m-keep')
+            assert.strictEqual(kept?.title, 'New Title')
+            assert.strictEqual(kept?.size, 200)
+            assert.strictEqual(await migLib.getMusic('m-del'), null)
+            assert.strictEqual((await migAlb.getAlbum('alb-m'))?.name, 'Migrated Album')
+            assert.strictEqual((await migPl.getPlaylist('pl-m'))?.title, 'Migrated PL')
+
+            const ftsHit = getDatabase(legacyDbDir)
+                .prepare('SELECT id FROM music_fts WHERE music_fts MATCH ?')
+                .all('jay') as Array<{ id: string }>
+            assert.strictEqual(ftsHit.length, 1)
+            assert.strictEqual(ftsHit[0].id, 'm-keep')
+
+            closeDatabase(legacyDbDir)
+        })
+
+        await runTest('Koa 3 integration: errorHandler + authMiddleware + compress + bodyParser + @koa/router', async () => {
+            const compress = require('koa-compress')
+            const bodyParser = require('koa-bodyparser')
+            const { errorHandler } = require('../src/middleware/errorHandler') as typeof import('../src/middleware/errorHandler')
+            const { authMiddleware } = require('../src/middleware/auth') as typeof import('../src/middleware/auth')
+
+            const prevToken = process.env.MUSIC_SERVER_AUTH_TOKEN
+            process.env.MUSIC_SERVER_AUTH_TOKEN = 'secret-test-token'
+
+            const app = new Koa()
+            const router = new Router()
+            router.get('/api/ping', (ctx: any) => {
+                ctx.body = { ok: true }
+            })
+            router.post('/api/echo', (ctx: any) => {
+                ctx.body = { echoed: ctx.request.body }
+            })
+            router.get('/api/boom', (ctx: any) => {
+                ctx.throw(418, 'teapot error')
+            })
+
+            app.use(errorHandler)
+            app.use(compress({ threshold: 1024 }))
+            app.use(bodyParser())
+            app.use(authMiddleware)
+            app.use(router.routes())
+
+            const server = await new Promise<http.Server>(resolve => {
+                const s = app.listen(0, '127.0.0.1', () => resolve(s))
+            })
+            try {
+                const addr = server.address() as { port: number }
+                const base = `http://127.0.0.1:${addr.port}`
+
+                const pingRes = await fetch(`${base}/api/ping`)
+                assert.strictEqual(pingRes.status, 200)
+                assert.deepStrictEqual(await pingRes.json(), { ok: true })
+
+                const unauthRes = await fetch(`${base}/api/echo`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ hello: 'world' }),
+                })
+                assert.strictEqual(unauthRes.status, 401)
+
+                const authRes = await fetch(`${base}/api/echo`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: 'Bearer secret-test-token',
+                    },
+                    body: JSON.stringify({ hello: 'world' }),
+                })
+                assert.strictEqual(authRes.status, 200)
+                assert.deepStrictEqual(await authRes.json(), { echoed: { hello: 'world' } })
+
+                const boomRes = await fetch(`${base}/api/boom`)
+                assert.strictEqual(boomRes.status, 418)
+                assert.deepStrictEqual(await boomRes.json(), { error: 'teapot error' })
+            } finally {
+                if (prevToken === undefined) {
+                    delete process.env.MUSIC_SERVER_AUTH_TOKEN
+                } else {
+                    process.env.MUSIC_SERVER_AUTH_TOKEN = prevToken
+                }
+                await new Promise<void>(resolve => server.close(() => resolve()))
+            }
+        })
+
         await runTest('getImgThemeColors: correct height, single getImageData, descending sort, no DOM append', () => {
             const origDoc = (global as any).document
             let appendedCount = 0

@@ -58,6 +58,7 @@ const run = async () => {
                 platform: 'node',
                 target: 'node22',
                 outfile,
+                external: ['node:sqlite'],
                 minify: isBuild,
                 sourcemap: isWatch ? 'inline' : false,
                 logLevel: 'warning',

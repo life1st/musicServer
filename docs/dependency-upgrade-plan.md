@@ -76,3 +76,17 @@
 - 若 `koa@3` 与现有 `koa-static@5` / `koa-bodyparser@4` / `koa-compress@5` 出现真实运行时不兼容，保留 `koa@2.16.4` 并单独评估中间件替代方案。
 - 若 `music-metadata@13` 在 `esbuild` 打包或 `ts-node` CJS 下遇到 ESM 加载限制，在封装层采用动态 `import()` 或将 `music-metadata` 设为合理打包方式。
 - 每阶段独立 commit，任意阶段均可安全单独回滚。
+
+---
+
+## 四、执行完成状态
+
+| 阶段 | Commit | 结果摘要 |
+|---|---|---|
+| Stage D0 | `f5a9f89` | 沉淀本依赖升级方案并关联 `optimization-plan.md` |
+| Stage D1 | `bef777c` | 替换 `md5` 为原生 `crypto`，移除 `zlib`/12 个 Browserify polyfill（`process` 在 D3 随 `recoil` 移除），升级 `axios@1.22`、`esbuild@0.28`、`nodemon@3.1`、`typescript@5.9`、`@types/node@22` 及 Node 22 基线；生产漏洞 `32 → 4` |
+| Stage D2 | `3c6836b` | 升级 `react-router-dom@7.18`（启用 Parcel `packageExports`）、迁移 `@koa/router@16`、自研 `createRoot` 弹框替代 `react-confirm`、缓存清洗内联 `Svg` 替代 `react-svg`、接入 `music-metadata@13` 多格式解析；生产漏洞 **`4 → 0`** |
+| Stage D3 | `5305f9e` | `recoil` → `jotai@3.1` 并彻底移除 `process` polyfill、移除 `react-transition-group`、升级 `react@19.3` / `react-dom@19.3` / `@types/react@19.3` |
+| Stage D4 | 见最新提交 | `nedb-promises` → Node 22+ 内置 `node:sqlite` + FTS5（含旧 NeDB JSONL 自动迁移与触发器同步）、升级 `koa@3.3.1`、补充迁移与 Koa 3 集成测试（总计 25 项单测全通过），更新三阶段 [benchmark-report.md](./benchmark-report.md) |
+
+> 注：开发依赖 `nodemon@3.1.14` 间接包含 2 个 moderate `minimatch` 通告，仅影响本地开发监听，不影响生产构建与镜像（`pnpm audit --prod` 为 **0 vulnerabilities**）。
