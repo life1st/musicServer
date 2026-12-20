@@ -94,3 +94,20 @@
 | 前端 `AudioWave` | 100 帧绘制 + 连续 10 次 `start()` | 100 帧耗时 (ms)、并发活跃 RAF 数量 |
 | 前端 `Albums` 去重 | 2,000 张专辑（含重复） | 耗时 (ms) |
 | 工程质量指标 | 全量代码库 | `tsc --noEmit` 错误数、单测通过数、构建产物体积 |
+
+---
+
+## 五、执行完成状态与 Benchmark 报告
+
+各阶段已依次完成并独立提交至 `master` 分支：
+
+| 阶段 | 提交 | 内容摘要 |
+|---|---|---|
+| Stage 0 | `079de13` | 沉淀代码审查问题、修复方案与 Benchmark 指标设计（本文件） |
+| Stage 1 | `49992c1` | P0 安全加固与后端修复：路径穿越/上传/艺人 JSON 迁移、ReDoS、错误/鉴权中间件、优雅退出、专辑封面保护与并发锁、多核扫描子进程销毁与单次读盘 |
+| Stage 2 | `a705433` | 前端泄漏与交互修复：封面取色公式与 Canvas 泄漏、`AudioWave` 单 RAF 循环与 ResizeObserver、`useProgress` Pointer Events、`useShortcuts`/`useLoadmore`、播放器/列表/弹框/工具 Bug |
+| Stage 3 | `12553d0` | API 契约与全栈性能：SPA 回退、分页校验、级联删除与 ID 同步、NeDB 索引与 `$or` 搜索、异步 I/O 与 ETag/HEAD、原生 crypto MD5、ID3v2 头部切片、Brotli/静态缓存、`SongItem` memo 与 `Albums` O(N) 去重 |
+| Stage 4 | `8d3fba1` | 工程化与测试：`tsconfig.json` 清零 216 处 TS 错误、`esbuild` JS API 重构构建脚本、Dockerfile/CI 升级、死代码清理、新增 `tests/core.test.ts`（总计 22 项单测全通过） |
+| Stage 5 | 见最新提交 | 可复现前后对比 Benchmark 脚本（`scripts/benchmark.ts` + `scripts/benchmarkWorker.ts`）与实测报告 |
+
+完整量化对比数据见：[benchmark-report.md](./benchmark-report.md)。
