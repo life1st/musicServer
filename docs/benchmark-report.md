@@ -92,3 +92,25 @@
 | TypeScript 错误 / 单测通过数 | 216 / 12 | 0 / 22 | **0 / 25** | 含 FLAC 多格式解析、NeDB 迁移、Koa 3 集成测试 |
 | 生产依赖 `pnpm audit --prod` 漏洞 | 32 (`12H/18M/2L`) | 32 (`12H/18M/2L`) | **0** | 全部清零 |
 | 构建产物体积 `app` / `scanDir` / `getMusicMeta` | 1842.0 / 512.7 / 513.0 KB | 1827.0 / 507.7 / 515.2 KB | 2166.2 / 507.7 / 810.0 KB | `node:sqlite` 已外部化；增量主要来自 `music-metadata@13` 全格式解码器 |
+
+---
+
+## 六、最终定型：`@seald-io/nedb@4.1.2`（社区维护新版）实测结果
+
+应需求保持非关系型文档存储并兼容既有 JSONL 数据文件，随后由 `node:sqlite` 切换至社区活跃维护的 **`@seald-io/nedb@^4.1.2`**（保留 Koa 3、`@koa/router@16`、`music-metadata@13`、`jotai@3`、React 19 与全部安全/性能优化），同一台机器实测数据如下：
+
+| 指标 | Baseline (`5def149`) | NeDB 索引版 (`8d3fba1`) | `node:sqlite` (`3ccd497`) | 最终 `@seald-io/nedb@4.1.2` |
+|---|---:|---:|---:|---:|
+| 音频元数据 + MD5 + 封面 (20×3MB) | 3227.02 ms | 101.09 ms | 107.83 ms | **105.62 ms**（30.6x vs 基线） |
+| 内嵌歌词提取 (10×10MB MP3) | 37.66 ms | 1.67 ms | 1.60 ms | **1.50 ms**（25.1x vs 基线） |
+| 数据库 `getMusic(id)` × 200 | 93.57 ms | 2.96 ms | 3.77 ms | **1.34 ms**（69.8x vs 基线） |
+| 数据库 `getMusicBy(path)` × 200 | 106.42 ms | 2.00 ms | 7.74 ms | **0.89 ms**（119.6x vs 基线） |
+| 数据库 `getAlbum(albumId)` × 200 | 8.18 ms | 1.62 ms | 1.89 ms | **0.75 ms**（10.9x vs 基线） |
+| 数据库专辑搜索 × 50 | 10.75 ms | 16.35 ms | 6.25 ms | **11.73 ms**（1.39x 快于 `8d3fba1`） |
+| HTTP Range 吞吐 (100 req / 并发 25) | 530.47 req/s | 790.75 req/s | 694.37 req/s | **599.74 req/s**（1.13x vs 基线，`HEAD=200`, `ETag=true`） |
+| 封面取色 `getImgThemeColors` × 3 | 481.90 ms | 0.96 ms | 0.97 ms | **0.95 ms**（507x vs 基线） |
+| `AudioWave` 100 帧 / 10 次 `start()` | 8.39 ms / 10 RAF | 1.47 ms / 1 RAF | 1.51 ms / 1 RAF | **1.44 ms / 1 RAF** |
+| `Albums` 去重 (2,000×20) | 193.75 ms | 3.41 ms | 3.42 ms | **3.36 ms**（57.7x vs 基线） |
+| TypeScript 错误 / 单测通过数 | 216 / 12 | 0 / 22 | 0 / 25 | **0 / 25** |
+| 生产依赖 `pnpm audit --prod` 漏洞 | 32 | 32 | 0 | **0** |
+| 构建产物 `app` / `scanDir` / `getMusicMeta` | 1842.0 / 512.7 / 513.0 KB | 1827.0 / 507.7 / 515.2 KB | 2166.2 / 507.7 / 810.0 KB | 2197.5 / 507.7 / 810.0 KB |

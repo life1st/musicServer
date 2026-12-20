@@ -394,52 +394,59 @@ const main = async () => {
             assert.strictEqual(embeddedLyric, '[00:02.00]FLAC lyric line')
         })
 
-        await runTest('sqliteDb: auto-migrates legacy NeDB JSONL with overwrites and $$deleted tombstones', async () => {
-            const { getDatabase, closeDatabase } = require('../src/model/sqliteDb') as typeof import('../src/model/sqliteDb')
+        await runTest('@seald-io/nedb: persists JSONL data and reloads updates/deletes cleanly', async () => {
             const { LibraryModel } = require('../src/model/libraryModel') as typeof import('../src/model/libraryModel')
-            const { AlbumModel: SqlAlbumModel } = require('../src/model/albumModel') as typeof import('../src/model/albumModel')
+            const { AlbumModel: NedbAlbumModel } = require('../src/model/albumModel') as typeof import('../src/model/albumModel')
             const { PlaylistModel } = require('../src/model/playlistModel') as typeof import('../src/model/playlistModel')
 
-            const legacyDbDir = path.join(tmpRoot, 'legacy_nedb_migration')
-            await fs.mkdir(legacyDbDir, { recursive: true })
+            const nedbDir = path.join(tmpRoot, 'nedb_persist_test')
+            await fs.mkdir(nedbDir, { recursive: true })
 
+            // Pre-seed legacy JSONL files with overwrite + $$deleted tombstone
             const libLines = [
                 JSON.stringify({ _id: 'row1', id: 'm-keep', path: '/music/keep.mp3', title: 'Old Title', artist: 'Jay', album: 'A', genre: 'Pop', size: 100, keyword: 'old title jay', extraInfo: {} }),
                 JSON.stringify({ _id: 'row1', id: 'm-keep', path: '/music/keep.mp3', title: 'New Title', artist: 'Jay', album: 'A', genre: 'Pop', size: 200, keyword: 'new title jay', extraInfo: {} }),
                 JSON.stringify({ _id: 'row2', id: 'm-del', path: '/music/del.mp3', title: 'Deleted Song', artist: 'X', album: 'B', genre: 'Rock', size: 50, keyword: 'deleted', extraInfo: {} }),
                 JSON.stringify({ _id: 'row2', $$deleted: true }),
-                'not-valid-json',
             ]
-            await fs.writeFile(path.join(legacyDbDir, 'libraryModel'), libLines.join('\n'), 'utf-8')
+            await fs.writeFile(path.join(nedbDir, 'libraryModel'), libLines.join('\n') + '\n', 'utf-8')
             await fs.writeFile(
-                path.join(legacyDbDir, 'albumModel'),
-                JSON.stringify({ _id: 'a1', albumId: 'alb-m', name: 'Migrated Album', artist: 'Jay', musicIds: ['m-keep'] }),
+                path.join(nedbDir, 'albumModel'),
+                JSON.stringify({ _id: 'a1', albumId: 'alb-m', name: 'Existing Album', artist: 'Jay', musicIds: ['m-keep'] }) + '\n',
                 'utf-8',
             )
             await fs.writeFile(
-                path.join(legacyDbDir, 'playlistModel'),
-                JSON.stringify({ _id: 'p1', id: 'pl-m', title: 'Migrated PL', createTime: '2025-01-01', updateTime: '2025-01-01', musicIds: ['m-keep'] }),
+                path.join(nedbDir, 'playlistModel'),
+                JSON.stringify({ _id: 'p1', id: 'pl-m', title: 'Existing PL', createTime: '2025-01-01', updateTime: '2025-01-01', musicIds: ['m-keep'] }) + '\n',
                 'utf-8',
             )
 
-            const migLib = new LibraryModel(legacyDbDir)
-            const migAlb = new SqlAlbumModel(legacyDbDir)
-            const migPl = new PlaylistModel(legacyDbDir)
+            const lib1 = new LibraryModel(nedbDir)
+            const alb1 = new NedbAlbumModel(nedbDir)
+            const pl1 = new PlaylistModel(nedbDir)
 
-            const kept = await migLib.getMusic('m-keep')
+            const kept = await lib1.getMusic('m-keep')
             assert.strictEqual(kept?.title, 'New Title')
             assert.strictEqual(kept?.size, 200)
-            assert.strictEqual(await migLib.getMusic('m-del'), null)
-            assert.strictEqual((await migAlb.getAlbum('alb-m'))?.name, 'Migrated Album')
-            assert.strictEqual((await migPl.getPlaylist('pl-m'))?.title, 'Migrated PL')
+            assert.strictEqual(await lib1.getMusic('m-del'), null)
+            assert.strictEqual((await alb1.getAlbum('alb-m'))?.name, 'Existing Album')
+            assert.strictEqual((await pl1.getPlaylist('pl-m'))?.title, 'Existing PL')
 
-            const ftsHit = getDatabase(legacyDbDir)
-                .prepare('SELECT id FROM music_fts WHERE music_fts MATCH ?')
-                .all('jay') as Array<{ id: string }>
-            assert.strictEqual(ftsHit.length, 1)
-            assert.strictEqual(ftsHit[0].id, 'm-keep')
-
-            closeDatabase(legacyDbDir)
+            // Write a new record and verify fresh instance reloads it from JSONL
+            await lib1.updateMusic({
+                id: 'm-added',
+                path: '/music/added.mp3',
+                title: 'Added Track',
+                artist: 'Jay',
+                album: 'A',
+                genre: 'Pop',
+                size: 300,
+                extraInfo: {},
+            })
+            const lib2 = new LibraryModel(nedbDir)
+            const reloaded = await lib2.getMusic('m-added')
+            assert.strictEqual(reloaded?.title, 'Added Track')
+            assert.strictEqual((await lib2.getMusicBy({ path: '/music/added.mp3' })).length, 1)
         })
 
         await runTest('Koa 3 integration: errorHandler + authMiddleware + compress + bodyParser + @koa/router', async () => {

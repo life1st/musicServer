@@ -1,78 +1,64 @@
-import { DatabaseSync } from 'node:sqlite'
+import path from 'path'
+import Datastore from '@seald-io/nedb'
 import { DB_DIR } from '../utils/path'
+import { getDir } from '../utils/file'
 import { genMusicKeyword } from '../utils/music'
 import { Music } from '../types/Music'
 import { DEFAULT_LIMIT } from '../shareCommon/consts'
-import { sanitizeSearchQuery } from '../utils/security'
-import { escapeLike, getDatabase, runTransaction } from './sqliteDb'
+import { escapeRegExp, sanitizeSearchQuery } from '../utils/security'
+
+const AUTOCOMPACT_INTERVAL_MS = 30 * 60 * 1000
 
 export type MusicDoc = Music & { _id?: string }
 
-const rowToMusic = (row: Record<string, any> | undefined): MusicDoc | null => {
-    if (!row) return null
-    let extraInfo: Record<string, any> = {}
-    if (typeof row.extraInfo === 'string') {
-        try {
-            extraInfo = JSON.parse(row.extraInfo)
-        } catch {
-            extraInfo = {}
-        }
-    }
-    const music: MusicDoc = {
-        id: String(row.id),
-        _id: String(row.id),
-        path: String(row.path),
-        title: String(row.title || ''),
-        artist: String(row.artist || ''),
-        album: String(row.album || ''),
-        genre: String(row.genre || ''),
-        year: row.year ? String(row.year) : '',
-        size: Number(row.size) || 0,
-        keyword: String(row.keyword || ''),
-        trackNumber: row.trackNumber ? String(row.trackNumber) : '',
-        extraInfo,
-    }
-    if (row.albumId) music.albumId = String(row.albumId)
-    if (row.coverId) music.coverId = String(row.coverId)
-    if (row.coverUrl) music.coverUrl = String(row.coverUrl)
-    return music
-}
-
 export class LibraryModel {
-    private db: DatabaseSync
+    private dbFile: string
+    private deletedLibrarydbFile: string
+    private db: Datastore<MusicDoc>
+    private deletedMusicdb: Datastore<MusicDoc>
 
     constructor(dbDir: string = DB_DIR) {
-        this.db = getDatabase(dbDir)
+        getDir(dbDir)
+        this.dbFile = path.resolve(dbDir, 'libraryModel')
+        this.deletedLibrarydbFile = path.resolve(dbDir, 'deletedLibraryModel')
+        this.db = new Datastore<MusicDoc>({ filename: this.dbFile, autoload: true })
+        this.deletedMusicdb = new Datastore<MusicDoc>({ filename: this.deletedLibrarydbFile, autoload: true })
+
+        void this.db.ensureIndexAsync({ fieldName: 'id' })
+        void this.db.ensureIndexAsync({ fieldName: 'path' })
+        void this.db.ensureIndexAsync({ fieldName: 'albumId' })
+        void this.deletedMusicdb.ensureIndexAsync({ fieldName: 'path' })
+
+        if (process.env.NODE_ENV !== 'test') {
+            this.db.setAutocompactionInterval(AUTOCOMPACT_INTERVAL_MS)
+            this.deletedMusicdb.setAutocompactionInterval(AUTOCOMPACT_INTERVAL_MS)
+        }
     }
 
     stopAutocompaction() {
-        // No-op kept for API compatibility; SQLite handles WAL checkpointing automatically.
+        this.db.stopAutocompaction()
+        this.deletedMusicdb.stopAutocompaction()
     }
 
     async getMusic(id: string): Promise<MusicDoc | null> {
         if (!id) return null
-        const row = this.db.prepare('SELECT * FROM music WHERE id = ? LIMIT 1').get(id) as Record<string, any> | undefined
-        return rowToMusic(row)
+        return (await this.db.findOneAsync<MusicDoc>({ id })) || null
     }
 
     async getMusicList(page = 0, limit = DEFAULT_LIMIT): Promise<MusicDoc[]> {
-        const offset = Math.max(0, page) * Math.max(1, limit)
-        const rows = this.db.prepare('SELECT * FROM music LIMIT ? OFFSET ?').all(limit, offset) as Array<Record<string, any>>
-        return rows.map(row => rowToMusic(row)).filter((m): m is MusicDoc => m !== null)
+        const rows = await this.db.findAsync<MusicDoc>({}).skip(Math.max(0, page) * Math.max(1, limit)).limit(limit).execAsync()
+        return rows as unknown as MusicDoc[]
     }
 
     async getMusicListBy(params: {
         ids?: string[];
     }): Promise<MusicDoc[]> {
         const { ids } = params
-        if (!Array.isArray(ids) || ids.length === 0) {
-            return []
+        if (Array.isArray(ids) && ids.length > 0) {
+            const rows = await this.db.findAsync<MusicDoc>({ id: { $in: ids } }).execAsync()
+            return rows as unknown as MusicDoc[]
         }
-        const placeholders = ids.map(() => '?').join(', ')
-        const rows = this.db
-            .prepare(`SELECT * FROM music WHERE id IN (${placeholders})`)
-            .all(...ids) as Array<Record<string, any>>
-        return rows.map(row => rowToMusic(row)).filter((m): m is MusicDoc => m !== null)
+        return []
     }
 
     async getMusicBy(
@@ -86,38 +72,30 @@ export class LibraryModel {
         limit = DEFAULT_LIMIT,
     ): Promise<MusicDoc[]> {
         const { title, keyword, path: musicPath } = query
-        const offset = Math.max(0, pageNum) * Math.max(1, limit)
-
+        const skip = Math.max(0, pageNum) * Math.max(1, limit)
         if (keyword) {
             const safeKeyword = sanitizeSearchQuery(keyword)
             const words = safeKeyword.toLowerCase().split(/\s+/).filter(Boolean)
             if (words.length === 0) {
                 return []
             }
-            const clauses = words.map(() => "LOWER(keyword) LIKE ? ESCAPE '\\'")
-            const params = words.map(word => `%${escapeLike(word)}%`)
-            const sql = `SELECT * FROM music WHERE ${clauses.join(' AND ')} LIMIT ? OFFSET ?`
-            const rows = this.db.prepare(sql).all(...params, limit, offset) as Array<Record<string, any>>
-            return rows.map(row => rowToMusic(row)).filter((m): m is MusicDoc => m !== null)
-        }
-
-        if (title) {
+            const conditions = words.map(word => ({
+                keyword: { $regex: new RegExp(escapeRegExp(word), 'i') },
+            }))
+            const filter = conditions.length === 1 ? conditions[0] : { $and: conditions }
+            const rows = await this.db.findAsync<MusicDoc>(filter).skip(skip).limit(limit).execAsync()
+            return rows as unknown as MusicDoc[]
+        } else if (title) {
             const safeTitle = sanitizeSearchQuery(title)
-            const rows = this.db
-                .prepare('SELECT * FROM music WHERE title = ? LIMIT ? OFFSET ?')
-                .all(safeTitle, limit, offset) as Array<Record<string, any>>
-            return rows.map(row => rowToMusic(row)).filter((m): m is MusicDoc => m !== null)
+            const rows = await this.db.findAsync<MusicDoc>({ title: safeTitle }).skip(skip).limit(limit).execAsync()
+            return rows as unknown as MusicDoc[]
+        } else if (musicPath) {
+            const rows = await this.db.findAsync<MusicDoc>({ path: musicPath }).limit(limit).execAsync()
+            return rows as unknown as MusicDoc[]
+        } else {
+            console.log(`getMusicBy didn't receive any variable`)
+            return []
         }
-
-        if (musicPath) {
-            const rows = this.db
-                .prepare('SELECT * FROM music WHERE path = ? LIMIT ?')
-                .all(musicPath, limit) as Array<Record<string, any>>
-            return rows.map(row => rowToMusic(row)).filter((m): m is MusicDoc => m !== null)
-        }
-
-        console.log(`getMusicBy didn't receive any variable`)
-        return []
     }
 
     async updateMusic(
@@ -127,11 +105,9 @@ export class LibraryModel {
         },
     ): Promise<boolean> {
         const { prevId } = params || {}
-        const targetId = prevId || music.id
-        const existRow = this.db.prepare('SELECT * FROM music WHERE id = ? LIMIT 1').get(targetId) as Record<string, any> | undefined
-        const existMusic = rowToMusic(existRow)
-
-        const merged: Music = existMusic
+        const id = prevId || music.id
+        const existMusic = await this.db.findOneAsync<MusicDoc>({ id })
+        const nextDoc: MusicDoc = existMusic
             ? {
                 ...existMusic,
                 ...music,
@@ -141,87 +117,23 @@ export class LibraryModel {
                 ...music,
                 extraInfo: music.extraInfo ?? {},
             }
-        merged.keyword = genMusicKeyword(merged)
+        nextDoc.keyword = genMusicKeyword(nextDoc)
 
         if (existMusic) {
-            const info = this.db.prepare(`
-                UPDATE music SET
-                    id = ?, path = ?, title = ?, artist = ?, album = ?, genre = ?,
-                    year = ?, size = ?, albumId = ?, coverId = ?, coverUrl = ?,
-                    keyword = ?, trackNumber = ?, extraInfo = ?
-                WHERE id = ?
-            `).run(
-                String(merged.id),
-                String(merged.path),
-                String(merged.title || ''),
-                String(merged.artist || ''),
-                String(merged.album || ''),
-                String(merged.genre || ''),
-                merged.year ? String(merged.year) : '',
-                Number(merged.size) || 0,
-                merged.albumId ? String(merged.albumId) : null,
-                merged.coverId ? String(merged.coverId) : null,
-                merged.coverUrl ? String(merged.coverUrl) : null,
-                String(merged.keyword || ''),
-                merged.trackNumber ? String(merged.trackNumber) : '',
-                JSON.stringify(merged.extraInfo || {}),
-                String(targetId),
-            )
-            return Number(info.changes) > 0
+            const { numAffected } = await this.db.updateAsync({ id }, nextDoc, {})
+            return numAffected > 0
         }
-
-        const info = this.db.prepare(`
-            INSERT OR REPLACE INTO music (
-                id, path, title, artist, album, genre, year, size,
-                albumId, coverId, coverUrl, keyword, trackNumber, extraInfo
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(
-            String(merged.id),
-            String(merged.path),
-            String(merged.title || ''),
-            String(merged.artist || ''),
-            String(merged.album || ''),
-            String(merged.genre || ''),
-            merged.year ? String(merged.year) : '',
-            Number(merged.size) || 0,
-            merged.albumId ? String(merged.albumId) : null,
-            merged.coverId ? String(merged.coverId) : null,
-            merged.coverUrl ? String(merged.coverUrl) : null,
-            String(merged.keyword || ''),
-            merged.trackNumber ? String(merged.trackNumber) : '',
-            JSON.stringify(merged.extraInfo || {}),
-        )
-        return Number(info.changes) > 0
+        return (await this.db.insertAsync(nextDoc)) !== null
     }
 
     async bulkInsert(tracks: Music[]): Promise<void> {
         if (!Array.isArray(tracks) || tracks.length === 0) return
-        const stmt = this.db.prepare(`
-            INSERT OR REPLACE INTO music (
-                id, path, title, artist, album, genre, year, size,
-                albumId, coverId, coverUrl, keyword, trackNumber, extraInfo
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `)
-        runTransaction(this.db, () => {
-            for (const item of tracks) {
-                stmt.run(
-                    String(item.id),
-                    String(item.path),
-                    String(item.title || ''),
-                    String(item.artist || ''),
-                    String(item.album || ''),
-                    String(item.genre || ''),
-                    item.year ? String(item.year) : '',
-                    Number(item.size) || 0,
-                    item.albumId ? String(item.albumId) : null,
-                    item.coverId ? String(item.coverId) : null,
-                    item.coverUrl ? String(item.coverUrl) : null,
-                    String(item.keyword || genMusicKeyword(item)),
-                    item.trackNumber ? String(item.trackNumber) : '',
-                    JSON.stringify(item.extraInfo || {}),
-                )
-            }
-        })
+        const docs: MusicDoc[] = tracks.map(item => ({
+            ...item,
+            keyword: item.keyword || genMusicKeyword(item),
+            extraInfo: item.extraInfo ?? {},
+        }))
+        await this.db.insertAsync(docs)
     }
 
     async deleteMusic(id: string, config?: {
@@ -229,33 +141,16 @@ export class LibraryModel {
     }): Promise<number> {
         const { saveToDel = true } = config || {}
         if (saveToDel) {
-            const music = await this.getMusic(id)
+            const music = await this.db.findOneAsync<MusicDoc>({ id })
             if (music) {
-                this.db.prepare(`
-                    INSERT OR REPLACE INTO deleted_music (path, id, data, deletedAt)
-                    VALUES (?, ?, ?, ?)
-                `).run(
-                    music.path,
-                    music.id,
-                    JSON.stringify(music),
-                    new Date().toISOString(),
-                )
+                await this.deletedMusicdb.insertAsync(music)
             }
         }
-        const info = this.db.prepare('DELETE FROM music WHERE id = ?').run(id)
-        return Number(info.changes)
+        return await this.db.removeAsync({ id }, {})
     }
 
     async getDeletedMusic({ path: musicPath }: { path: string }): Promise<MusicDoc | null> {
-        const row = this.db
-            .prepare('SELECT data FROM deleted_music WHERE path = ? LIMIT 1')
-            .get(musicPath) as { data?: string } | undefined
-        if (!row?.data) return null
-        try {
-            return JSON.parse(row.data) as MusicDoc
-        } catch {
-            return null
-        }
+        return (await this.deletedMusicdb.findOneAsync<MusicDoc>({ path: musicPath })) || null
     }
 }
 

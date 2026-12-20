@@ -175,7 +175,7 @@ const main = async () => {
         console.log('Generating shared synthetic MP3 fixtures (20 x 3MB + 1 x 10MB)...')
         await generateFixtures(fixtureDir)
 
-        console.log('Running current stack benchmark worker (node:sqlite + modern deps)...')
+        console.log('Running current stack benchmark worker (@seald-io/nedb + modern deps)...')
         const current = await runWorker(REPO_ROOT, fixtureDir, configDir)
 
         console.log('Collecting engineering metrics...')
@@ -215,7 +215,7 @@ const main = async () => {
 
         console.log('\n=== 3-Stage Benchmark Summary ===')
         console.log(`Environment: ${report.environment.platform}, Node ${report.environment.nodeVersion}, ${report.environment.cpuCount} cores (${report.environment.cpuModel})`)
-        console.log(`Stages: ${b.commit} (Baseline) -> ${n.commit} (NeDB Indexed) -> ${commit} (node:sqlite + Modern Deps)\n`)
+        console.log(`Stages: ${b.commit} (Baseline) -> ${n.commit} (NeDB Indexed) -> ${commit} (@seald-io/nedb + Modern Deps)\n`)
 
         const rows = [
             ['音频元数据+MD5+封面 (20×3MB)', `${b.metaAndCoverTotalMs} ms`, `${n.metaAndCoverTotalMs} ms`, `${current.metaAndCover.totalMs} ms`, `${(b.metaAndCoverTotalMs / Math.max(0.01, current.metaAndCover.totalMs)).toFixed(1)}x vs 基线`],
@@ -230,10 +230,10 @@ const main = async () => {
             ['AudioWave 100 帧绘制', `${b.audioWave100Ms} ms`, `${n.audioWave100Ms} ms`, `${current.audioWave.draw100FramesMs} ms`, `RAF=${current.audioWave.activeRafAfter10Starts}`],
             ['Albums 去重 (2,000×20)', `${b.albumDedupMs} ms`, `${n.albumDedupMs} ms`, `${current.albumDedup.totalMs} ms`, `${(b.albumDedupMs / Math.max(0.01, current.albumDedup.totalMs)).toFixed(1)}x vs 基线`],
             ['TypeScript 错误 / 单测通过数', `${b.tscErrors} / ${b.testsPassed}`, `${n.tscErrors} / ${n.testsPassed}`, `${report.engineering.tscErrors} / ${report.engineering.testsPassed}`, '零报错'],
-            ['构建产物体积 app / scanDir / getMusicMeta', '1842.0 / 512.7 / 513.0 KB', '1827.0 / 507.7 / 515.2 KB', `${formatKb(bundles['app.js'])} / ${formatKb(bundles['scanDir.js'])} / ${formatKb(bundles['getMusicMeta.js'])}`, '已外部化 node:sqlite'],
+            ['构建产物体积 app / scanDir / getMusicMeta', '1842.0 / 512.7 / 513.0 KB', '1827.0 / 507.7 / 515.2 KB', `${formatKb(bundles['app.js'])} / ${formatKb(bundles['scanDir.js'])} / ${formatKb(bundles['getMusicMeta.js'])}`, '@seald-io/nedb + music-metadata'],
         ]
 
-        console.log('| 指标 | Baseline (`5def149`) | NeDB 索引版 (`8d3fba1`) | 当前 `node:sqlite` + 现代栈 | 对比 |')
+        console.log('| 指标 | Baseline (`5def149`) | NeDB 索引版 (`8d3fba1`) | 当前 `@seald-io/nedb` + 现代栈 | 对比 |')
         console.log('|---|---:|---:|---:|---|')
         for (const r of rows) {
             console.log(`| ${r[0]} | ${r[1]} | ${r[2]} | ${r[3]} | ${r[4]} |`)

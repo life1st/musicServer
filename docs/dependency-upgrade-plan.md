@@ -87,6 +87,8 @@
 | Stage D1 | `bef777c` | 替换 `md5` 为原生 `crypto`，移除 `zlib`/12 个 Browserify polyfill（`process` 在 D3 随 `recoil` 移除），升级 `axios@1.22`、`esbuild@0.28`、`nodemon@3.1`、`typescript@5.9`、`@types/node@22` 及 Node 22 基线；生产漏洞 `32 → 4` |
 | Stage D2 | `3c6836b` | 升级 `react-router-dom@7.18`（启用 Parcel `packageExports`）、迁移 `@koa/router@16`、自研 `createRoot` 弹框替代 `react-confirm`、缓存清洗内联 `Svg` 替代 `react-svg`、接入 `music-metadata@13` 多格式解析；生产漏洞 **`4 → 0`** |
 | Stage D3 | `5305f9e` | `recoil` → `jotai@3.1` 并彻底移除 `process` polyfill、移除 `react-transition-group`、升级 `react@19.3` / `react-dom@19.3` / `@types/react@19.3` |
-| Stage D4 | 见最新提交 | `nedb-promises` → Node 22+ 内置 `node:sqlite` + FTS5（含旧 NeDB JSONL 自动迁移与触发器同步）、升级 `koa@3.3.1`、补充迁移与 Koa 3 集成测试（总计 25 项单测全通过），更新三阶段 [benchmark-report.md](./benchmark-report.md) |
+| Stage D4 | `3ccd497` | 初版迁移至 `node:sqlite` + 升级 `koa@3.3.1` 与测试（历史记录） |
+| Stage D4-fix | `dcf0956` | 修复 Docker `USER node` 挂载 `/config` 权限问题 |
+| Stage D5 | 见最新提交 | 切换回社区活跃维护的 **`@seald-io/nedb@^4.1.2`**（保持非关系型 JSONL 格式兼容、移除 `sqliteDb.ts`，点查性能较基线提升 10.9x~119.6x），保留 Koa 3 与其余全部现代依赖升级，`pnpm audit --prod` 保持 **0 vulnerabilities** |
 
 > 注：开发依赖 `nodemon@3.1.14` 间接包含 2 个 moderate `minimatch` 通告，仅影响本地开发监听，不影响生产构建与镜像（`pnpm audit --prod` 为 **0 vulnerabilities**）。

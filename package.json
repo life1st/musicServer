@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@koa/router": "^16.0.0",
+    "@seald-io/nedb": "^4.1.2",
     "ahooks": "^3.7.8",
     "axios": "^1.22.0",
     "busboy": "^1.6.0",
