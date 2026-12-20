@@ -6,6 +6,7 @@ import { artistsApiRoute } from './apis/artistsApi'
 import { lyricsApiRoute } from './apis/lyricsApi'
 import { authApiRoute } from './apis/authApi'
 import { playEventsApiRoute } from './apis/playEventsApi'
+import { recommendationsApiRoute } from './apis/recommendationsApi'
 
 const apiRoute = new Router()
 
@@ -17,6 +18,7 @@ apiRoute
 .use(lyricsApiRoute.routes(), lyricsApiRoute.allowedMethods())
 .use(authApiRoute.routes(), authApiRoute.allowedMethods())
 .use(playEventsApiRoute.routes(), playEventsApiRoute.allowedMethods())
+.use(recommendationsApiRoute.routes(), recommendationsApiRoute.allowedMethods())
 .get('/', async ctx => {
     ctx.body = 'hello from api handler.'
 })
