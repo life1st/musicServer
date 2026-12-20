@@ -113,6 +113,7 @@ const Search = (props) => {
       <div className={style.inputContainer}>
         <SearchInput
           className={style.searchInput}
+          initText={searchText}
           onSearch={handleSearch} 
           onClear={handleClearSearch}
         />

@@ -1,29 +1,29 @@
-let hasPermission = false
-let hasCheck = false
-
-const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
-const checkPermission = async () => {
-    if (!hasPermission && !hasCheck) {
-        hasCheck = true
-        hasPermission = await navigator.permissions.query({name: 'clipboard-write'}).then((r) => r.state === 'granted')
-    }
-    return hasPermission
-}
-
-export const copyText = async (text) => {
-    if (isSafari) {
-        const temp = document.createElement("input")
-        document.body.appendChild(temp)
+const fallbackCopy = (text: string): boolean => {
+    try {
+        const temp = document.createElement('textarea')
         temp.value = text
+        temp.setAttribute('readonly', '')
+        temp.style.position = 'fixed'
+        temp.style.top = '-9999px'
+        temp.style.left = '-9999px'
+        document.body.appendChild(temp)
         temp.select()
-        document.execCommand("copy")
+        const ok = document.execCommand('copy')
         temp.parentNode?.removeChild(temp)
-    } else {
-        const hasPermission = await checkPermission()
-        if (hasPermission) {
-            navigator.clipboard.writeText(text)
-            return true
-        }
+        return Boolean(ok)
+    } catch {
         return false
     }
+}
+
+export const copyText = async (text: string): Promise<boolean> => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        try {
+            await navigator.clipboard.writeText(text)
+            return true
+        } catch {
+            return fallbackCopy(text)
+        }
+    }
+    return fallbackCopy(text)
 }

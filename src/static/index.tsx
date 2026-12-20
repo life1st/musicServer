@@ -10,9 +10,10 @@ import './global.less'
 import 'reset-css'
 import { darkModeSupport } from './utils/darkmodeHelper'
 import Player from './Components/Player'
+import { EndFix } from './Components/Scroller'
 
 darkModeSupport()
-const { useMemo, useEffect, useCallback, Fragment, lazy} = React
+const { useMemo, useEffect, useCallback, Fragment, lazy, Suspense } = React
 
 const Pages = lazy(() => import('./router'))
 
@@ -43,13 +44,16 @@ const App = () => {
         window.addEventListener('resize', getScreenWidth)
         return () => {
             window.removeEventListener('resize', getScreenWidth)
+            getScreenWidth.cancel?.()
         }
-    }, [])
+    }, [getScreenWidth])
     useGlobalTitle({ useMatch })
     return (
         <Fragment>
             <div className='pages-content-container' style={styles.page}>
-                <Pages />
+                <Suspense fallback={<EndFix hasMore={true} showLoading={true} />}>
+                    <Pages />
+                </Suspense>
                 { isWideScreen ? (
                     <div className='pages-full-nav'>
                         <Menubar />

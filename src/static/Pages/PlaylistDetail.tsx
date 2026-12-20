@@ -2,6 +2,8 @@ import * as React from 'react'
 import * as style from './styles/PlaylistDetail.module.less'
 import dayJs from 'dayjs'
 import { useParams, useNavigate } from 'react-router-dom'
+import { useSetRecoilState } from 'recoil'
+import { playingState } from '../model/playing'
 import { getPlaylist, deletePlaylist } from '../API/playlistApi'
 import { Playlist as IPlaylist } from '../../types/Playlist'
 import { EndFix } from '../Components/Scroller'
@@ -17,29 +19,38 @@ const { useEffect, useState } = React
 const Playlist = (props) => {
     const { id } = useParams()
     const [ playlist, setPlaylist ] = useState<IPlaylist | null>(null)
+    const setPlaying = useSetRecoilState(playingState)
     const naviTo = useNavigate()
     const fetchData = async () => {
-        const { status, data } = await getPlaylist(id)
-        console.log(data)
-        if (status === 200) {
-            setPlaylist(data)
+        if (!id) return
+        try {
+            const { status, data } = await getPlaylist(id)
+            if (status === 200 && data && typeof data === 'object') {
+                setPlaylist(data)
+            }
+        } catch (err) {
+            console.warn('[PlaylistDetail] failed to load playlist:', err)
         }
     }
-    const handleItemClick = (music, i) => {
-
+    const handleItemClick = (_music, i: number) => {
+        const list = playlist?.songs || []
+        if (list.length === 0) return
+        setPlaying({
+            list,
+            curIndex: i,
+        })
     }
     const handleDel = async () => {
         const { status, data } = await deletePlaylist(playlist?.id)
         if (status === 200 && data.isDelete) {
-            const res = alert('delete success')
-            console.log(res)
+            alert('delete success')
             naviTo(-1)
         }
     }
 
     useEffect(() => {
         fetchData()
-    }, [])
+    }, [id])
     
     
     return (
@@ -49,7 +60,7 @@ const Playlist = (props) => {
                 <Songlist
                     startNode={(
                         <div className={style.infoContainer}>
-                            <Cover src={`/file/cover/${playlist.coverId}`} className={style.cover} />
+                            <Cover src={playlist.coverId ? `/file/album_cover/${playlist.coverId}` : ''} className={style.cover} />
                             <div className={style.content}>
                                 <div className={style.title}>{playlist.title}</div>
                                 <div className={style.time}>{dayJs(playlist.updateTime).fromNow()}</div>

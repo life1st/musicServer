@@ -87,7 +87,7 @@ const Songlist = (props: ISonglist) => {
       if (ensure) {
         const { status, data } = await deleteMusic(item.id)
         if (status === 200) {
-          deleteSuccess?.(item, data)
+          deleteSuccess?.(item, data?.status)
         }
       }
     }

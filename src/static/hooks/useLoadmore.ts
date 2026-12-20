@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { RecoilState, useRecoilValue, useSetRecoilState } from 'recoil'
 
 export interface listState<T> {
@@ -15,7 +15,7 @@ export const useLoadmore = <T>({
   fetchData: (page: number, limit?: number) => Promise<any>;
   listState: RecoilState<listState<T>>;
 }, dep?: string): {
-  loadNextPage: (n?: number, config?: {}) => Promise<boolean>;
+  loadNextPage: (n?: number, config?: { deps?: Array<string | undefined> }) => Promise<boolean>;
   curPage: number | null;
   list: T[];
   hasMore: boolean;
@@ -23,50 +23,88 @@ export const useLoadmore = <T>({
 } => {
   const { list, curPage, loadedPages, hasMore } = useRecoilValue(listState)
   const setListState = useSetRecoilState(listState)
-  const [ loading, setLoading ] = useState(false)
-  const loadDeps = useRef<string[]>([''])
-  const loadNextPage = useCallback(async (page = typeof curPage === 'number' ? curPage + 1 : 0, config?: {
-    deps?: string[];
-  }) => {
+  const [loading, setLoading] = useState(false)
+  const loadDepsRef = useRef<Array<string | undefined>>([''])
+  const reqIdRef = useRef(0)
+  const loadingRef = useRef(false)
+  const loadedPagesRef = useRef<number[]>(loadedPages)
+  const curPageRef = useRef<number | null>(curPage)
+
+  useEffect(() => {
+    loadedPagesRef.current = loadedPages
+    curPageRef.current = curPage
+  }, [loadedPages, curPage])
+
+  const loadNextPage = useCallback(async (
+    page = typeof curPageRef.current === 'number' ? curPageRef.current + 1 : 0,
+    config?: { deps?: Array<string | undefined> },
+  ): Promise<boolean> => {
     const { deps = [] } = config || {}
-    const isDepsChange = deps.length !== loadDeps.current.length || deps.some(s => !loadDeps.current.includes(s))
+    const prevDeps = loadDepsRef.current
+    const isDepsChange = deps.length !== prevDeps.length || deps.some((s, i) => s !== prevDeps[i])
+
     if (!isDepsChange) {
-      if (loading) {
+      if (loadingRef.current) {
         return true
       }
-      if (loadedPages.includes(page)) {
+      if (loadedPagesRef.current.includes(page)) {
         return false
       }
     } else {
-      loadDeps.current = deps
+      loadDepsRef.current = deps
     }
 
+    const reqId = ++reqIdRef.current
+    loadingRef.current = true
     setLoading(true)
-    const resp = await fetchData(page)
-    const { status, data } = resp
-    if (status === 200 && data) {
-      let _loadedPages = [...loadedPages]
-      let _list = data
+
+    try {
+      const resp = await fetchData(page)
+      if (reqId !== reqIdRef.current) {
+        return false
+      }
+      const { status, data } = resp || {}
+      if (status === 200 && Array.isArray(data)) {
+        setListState(prev => {
+          const nextLoadedPages = page === 0
+            ? [0]
+            : (prev.loadedPages.includes(page) ? prev.loadedPages : prev.loadedPages.concat(page))
+          const nextList = page === 0 ? data : prev.list.concat(data)
+          return {
+            list: nextList,
+            loadedPages: nextLoadedPages,
+            curPage: page,
+            hasMore: data.length > 0,
+          }
+        })
+        return data.length > 0
+      }
       if (page === 0) {
-        _loadedPages = [page]
+        setListState({
+          list: [],
+          loadedPages: [],
+          curPage: null,
+          hasMore: false,
+        })
       }
-      if (page > 0) {
-        _loadedPages.push(page)
-        _list = list.concat(data)
+      return false
+    } catch (err) {
+      if (reqId === reqIdRef.current) {
+        console.warn('[useLoadmore] failed to fetch page:', page, err)
       }
-      setListState(_state => ({
-        list: _list,
-        loadedPages: _loadedPages,
-        curPage: page,
-        hasMore: Boolean(data?.length)
-      }))
+      return false
+    } finally {
+      if (reqId === reqIdRef.current) {
+        loadingRef.current = false
+        setLoading(false)
+      }
     }
-    setLoading(false)
-    return Boolean(data?.length)
-  }, [loading, loadedPages, fetchData])
+  }, [fetchData, setListState])
+
   useEffect(() => {
-    loadNextPage(0, { deps: [dep] })
-  } , [fetchData, dep])
+    void loadNextPage(0, { deps: [dep] })
+  }, [fetchData, dep, loadNextPage])
+
   return {
     loadNextPage,
     curPage,

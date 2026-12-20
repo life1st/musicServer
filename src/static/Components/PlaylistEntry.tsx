@@ -22,7 +22,7 @@ const PlaylistItem = (props: IPlaylist & {
 
     return (
         <div className={style.playlistItem} onClick={() => {onItemClick(playlist)}}>
-            <Cover src={`/file/cover/${coverId}`} className={style.cover} />
+            <Cover src={coverId ? `/file/album_cover/${coverId}` : ''} className={style.cover} />
             <div className={style.content}>
                 <p className={style.title}>{title}</p>
                 <p className={style.time}>{dayJs(updateTime).fromNow()}</p>
@@ -36,17 +36,26 @@ const PlaylistEntry = (props) => {
     const { list: playlists, loading } = useRecoilValue(playlistState)
     const setPlaylists = useSetRecoilState(playlistState)
     const fetchData = async () => {
-        setPlaylists(_ => ({
-            ..._,
+        setPlaylists(prev => ({
+            ...prev,
             loading: true,
         }))
-        const { status, data } = await getPlaylists(0)
-        if (status === 200) {
-            setPlaylists(_ => ({
-                loading: false,
-                list: data,
-            }))
+        try {
+            const { status, data } = await getPlaylists(0)
+            if (status === 200 && Array.isArray(data)) {
+                setPlaylists({
+                    loading: false,
+                    list: data,
+                })
+                return
+            }
+        } catch (err) {
+            console.warn('[PlaylistEntry] failed to fetch playlists:', err)
         }
+        setPlaylists(prev => ({
+            ...prev,
+            loading: false,
+        }))
     }
     useEffect(() => {
         fetchData()

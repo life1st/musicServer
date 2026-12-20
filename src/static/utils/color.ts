@@ -1,18 +1,23 @@
-export const colorStr2rgbaArr = (str) => {
+export const colorStr2rgbaArr = (str: string): number[] | null => {
+  if (!str || typeof str !== 'string') {
+    return null
+  }
   if (str.includes('rgba')) {
-    str = str.replace('rgba(', '').replace(')', '')
-    return str.split(',')
+    const cleaned = str.replace('rgba(', '').replace(')', '')
+    const parts = cleaned.split(',').map(v => Number(v.trim()))
+    return parts.length === 4 && parts.every(Number.isFinite) ? parts : null
   }
   if (str.includes('rgb')) {
-    str = str.replace('rgb(', '').replace(')', '')
-    return str.split(',')
+    const cleaned = str.replace('rgb(', '').replace(')', '')
+    const parts = cleaned.split(',').map(v => Number(v.trim()))
+    return parts.length === 3 && parts.every(Number.isFinite) ? parts : null
   }
 
   console.error('parse error, invalid rgb | rgba color string:', str)
   return null
 }
 
-export const genColorStrByrgbaArr = (arr) => {
+export const genColorStrByrgbaArr = (arr: number[]): string | null => {
   if (arr.length === 3) {
     return `rgb(${arr.join(',')})`
   }
@@ -24,71 +29,85 @@ export const genColorStrByrgbaArr = (arr) => {
   return null
 }
 
-export const genColorStrByColors = (colorArr1, colorArr2): string => {
-  const color = colorArr1.map((c, i) => Number(c) + Number(colorArr2[i]))
+export const genColorStrByColors = (colorArr1: number[] | null, colorArr2: number[]): string => {
+  if (!colorArr1 || colorArr1.length < 3) {
+    return ''
+  }
+  const color = colorArr1.map((c, i) => {
+    const next = Number(c) + Number(colorArr2[i] ?? 0)
+    if (i < 3) {
+      return Math.max(0, Math.min(255, Math.round(next)))
+    }
+    return Math.max(0, Math.min(1, Number(next.toFixed(2))))
+  })
   return genColorStrByrgbaArr(color) || ''
 }
 
-export const getImgThemeColors = (imgNode) => {
-  const { width, height } = imgNode
-  const canvasCls = 'img_theme_colors'
+let cachedCanvas: HTMLCanvasElement | null = null
+
+export const getImgThemeColors = (imgNode: HTMLImageElement | null): number[][] => {
+  if (!imgNode) {
+    return []
+  }
+  const width = imgNode.naturalWidth || imgNode.width || 0
+  const height = imgNode.naturalHeight || imgNode.height || 0
+  if (width <= 0 || height <= 0) {
+    return []
+  }
+
   const w = 24
-  const h = Math.floor(height * width / w)
-  let canvas = document.querySelector(canvasCls)
-  if (!canvas) {
-    canvas = document.createElement('canvas')
-    canvas.width = w * window.devicePixelRatio
-    canvas.height = h * window.devicePixelRatio
-    canvas.className = canvasCls
-    canvas.style.cssText = `
-      position: absolute;
-      top: -10000px;
-      left: -10000px;
-      width: ${w}px;
-      height: ${h}px;
-    `
-    document.body.appendChild(canvas)
+  const h = Math.max(1, Math.round((height * w) / width))
+
+  if (!cachedCanvas) {
+    cachedCanvas = document.createElement('canvas')
   }
-  const ctx = canvas.getContext('2d')
+  cachedCanvas.width = w
+  cachedCanvas.height = h
+
+  const ctx = cachedCanvas.getContext('2d')
+  if (!ctx) {
+    return []
+  }
+
+  ctx.clearRect(0, 0, w, h)
   ctx.drawImage(imgNode, 0, 0, w, h)
+  const data = ctx.getImageData(0, 0, w, h).data
 
-  const pixels: any[] = []
-  for (let x = 0; x < w; x++) {
-      for (let y = 0; y < h; y++) {
-          const pixel = ctx.getImageData(x, y, 1, 1).data
-          pixels.push(pixel)
-      }
-  }
   const rgbRange = 42
-  const reducedPixels = []
-  const reducePCount = {}
-  const calcRange = (c1, c2) => Math.abs(c1 - c2) < rgbRange
-  pixels.forEach((p) => {
-      const [r, g, b, o] = p
-      if ([r, g, b].every(c => c > 240 || c < 15)) {
-          return // filter edge color.
-      }
-      if (reducedPixels.length === 0 || 
-          reducedPixels.every((rp, i) => {
-          const [rr, rg, rb, ro] = Array.from(rp)
-          const rsame = calcRange(rr, r)
-          const gsame = calcRange(rg, g)
-          const bsame = calcRange(rb, b)
-          const rgbSame = rsame && gsame && bsame
-          if (rgbSame) {
-              if (!reducePCount[i]) {
-                  reducePCount[i] = 1
-              } else {
-                  reducePCount[i]++
-              }
-          }
-          return !rgbSame
-      })) {
-          reducedPixels.push(p)
-      }
-  })
-  const indexSort = Object.keys(reducePCount).sort((a, b) => reducePCount[a] - reducePCount[b])
-  const sortedReducedPixels = indexSort.map(index => reducedPixels[index])
+  const reducedPixels: number[][] = []
+  const reducePCount: number[] = []
+  const isClose = (c1: number, c2: number) => Math.abs(c1 - c2) < rgbRange
 
-  return sortedReducedPixels
+  for (let i = 0; i + 3 < data.length; i += 4) {
+    const r = data[i]
+    const g = data[i + 1]
+    const b = data[i + 2]
+    const a = data[i + 3]
+
+    if (a < 16) continue
+    if ([r, g, b].every(c => c > 240 || c < 15)) {
+      continue // filter near-white / near-black edge colors
+    }
+
+    let matchedIdx = -1
+    for (let j = 0; j < reducedPixels.length; j++) {
+      const rp = reducedPixels[j]
+      if (isClose(rp[0], r) && isClose(rp[1], g) && isClose(rp[2], b)) {
+        matchedIdx = j
+        break
+      }
+    }
+
+    if (matchedIdx >= 0) {
+      reducePCount[matchedIdx]++
+    } else {
+      reducedPixels.push([r, g, b, a])
+      reducePCount.push(1)
+    }
+  }
+
+  return reducedPixels
+    .map((pixel, idx) => ({ pixel, count: reducePCount[idx] }))
+    .sort((a, b) => b.count - a.count)
+    .map(item => item.pixel)
 }

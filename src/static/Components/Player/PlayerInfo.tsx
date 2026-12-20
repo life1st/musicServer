@@ -14,7 +14,7 @@ const PlayerInfo  = (props: Music | null) => {
   }
 
   const { artist, album, albumId } = props
-  const desc = artist && album ? `${artist} - ${artist}` : artist || album || ''
+  const desc = artist && album ? `${artist} - ${album}` : artist || album || ''
   const jumpToArtist = () => {
       naviTo(ROUTES.ALBUMS, {
           state: { q: artist }

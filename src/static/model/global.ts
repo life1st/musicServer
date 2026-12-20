@@ -1,7 +1,7 @@
 import { atom } from 'recoil'
 
 export const globalData = atom<{
-  themeColors: string[];
+  themeColors: number[][];
   isWideScreen: boolean;
 }>({
   key: 'globalData',

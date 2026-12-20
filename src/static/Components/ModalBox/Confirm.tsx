@@ -24,7 +24,7 @@ const Confirm = ({
   }
   return (
     <div className={style.mask} onClick={() => close(true)}>
-      <div className={style.confirm}>
+      <div className={style.confirm} onClick={e => e.stopPropagation()}>
         { title ? <p className={style.title}>{title}</p> : null }
         <ul>
           { options.map(op => (

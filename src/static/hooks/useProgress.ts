@@ -1,58 +1,82 @@
-import { useState, useEffect, useRef } from 'react'
-import { useThrottleFn } from 'ahooks'
+import { useEffect, useRef } from 'react'
+import { useMemoizedFn } from 'ahooks'
 
 interface Params {
-    el: HTMLDivElement | null
-    onProgressSet: (progress: number) => void
-    onMove?: (progress: number) => void
-    onPressStatusChange?: (isPressing: boolean) => void
+    containerRef: React.RefObject<HTMLDivElement>;
+    onProgressSet: (progress: number) => void;
+    onMove?: (progress: number) => void;
+    onPressStatusChange?: (isPressing: boolean) => void;
 }
-export const useProgress = (params: Params) => {
-    const { el, onProgressSet = () => {}, onMove = () => {}, onPressStatusChange = () => {} } = params || {}
-    const isKeyDown = useRef(false)
 
-    const elRef = useRef({})
+const calcPercent = (el: HTMLElement, clientX: number): number => {
+    const rect = el.getBoundingClientRect()
+    if (!rect.width || rect.width <= 0) {
+        return 0
+    }
+    const raw = ((clientX - rect.left) / rect.width) * 100
+    const clamped = Math.max(0, Math.min(100, raw))
+    return Number(clamped.toFixed(2))
+}
+
+export const useProgress = (params: Params) => {
+    const { containerRef, onProgressSet, onMove, onPressStatusChange } = params
+    const isDraggingRef = useRef(false)
+    const activePointerIdRef = useRef<number | null>(null)
+
+    const emitSet = useMemoizedFn((percent: number) => onProgressSet(percent))
+    const emitMove = useMemoizedFn((percent: number) => onMove?.(percent))
+    const emitPress = useMemoizedFn((pressing: boolean) => onPressStatusChange?.(pressing))
+
     useEffect(() => {
+        const el = containerRef.current
         if (!el) {
             return
         }
-        const elPos = el.getBoundingClientRect()
-        elRef.current = {
-            left: elPos.left,
-            width: el.offsetWidth,
+
+        const handlePointerMove = (e: PointerEvent) => {
+            if (!isDraggingRef.current) return
+            if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) {
+                return
+            }
+            emitMove(calcPercent(el, e.clientX))
         }
-        el?.addEventListener('mousedown', mouseDown)
-        el?.addEventListener('mouseup', mouseUp)
+
+        const finishDrag = (e: PointerEvent) => {
+            if (!isDraggingRef.current) return
+            if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) {
+                return
+            }
+            isDraggingRef.current = false
+            activePointerIdRef.current = null
+            window.removeEventListener('pointermove', handlePointerMove)
+            window.removeEventListener('pointerup', finishDrag)
+            window.removeEventListener('pointercancel', finishDrag)
+            emitPress(false)
+            emitSet(calcPercent(el, e.clientX))
+        }
+
+        const handlePointerDown = (e: PointerEvent) => {
+            if (e.button !== 0 && e.pointerType === 'mouse') return
+            isDraggingRef.current = true
+            activePointerIdRef.current = e.pointerId
+            emitPress(true)
+            emitMove(calcPercent(el, e.clientX))
+            window.addEventListener('pointermove', handlePointerMove)
+            window.addEventListener('pointerup', finishDrag)
+            window.addEventListener('pointercancel', finishDrag)
+        }
+
+        el.addEventListener('pointerdown', handlePointerDown)
         return () => {
-            el.removeEventListener('mousedown', mouseDown)
-            el.removeEventListener('mouseup', mouseUp)
-            document.body.removeEventListener('mousemove', mouseMove)
+            el.removeEventListener('pointerdown', handlePointerDown)
+            window.removeEventListener('pointermove', handlePointerMove)
+            window.removeEventListener('pointerup', finishDrag)
+            window.removeEventListener('pointercancel', finishDrag)
+            if (isDraggingRef.current) {
+                isDraggingRef.current = false
+                activePointerIdRef.current = null
+                emitPress(false)
+            }
         }
-    }, [el])
-    const mouseDown = (e) => {
-        isKeyDown.current = true
-        onPressStatusChange(true)
-        document.body.addEventListener('mousemove', mouseMove)
-    }
-    const { run: mouseMove, cancel: cancelMove } = useThrottleFn((e) => {
-        if (isKeyDown) {
-            const { clientX } = e
-            const moveX = clientX - elRef.current.left
-            const percent = Number((moveX / elRef.current.width * 100).toFixed(2))
-            onMove(percent)
-        }
-    }, { wait: 16 })
-    const mouseUp = (e) => {
-        if (!isKeyDown) {
-            return
-        }
-        isKeyDown.current = false
-        onPressStatusChange(false)
-        document.body.removeEventListener('mousemove', mouseMove)
-        cancelMove()
-        const { clientX } = e
-        const moveX = Number(clientX - elRef.current.left)
-        const percent = Number((moveX / elRef.current.width * 100).toFixed(2))
-        onProgressSet(percent)
-    }
+    }, [containerRef, emitMove, emitPress, emitSet])
 }

@@ -66,9 +66,9 @@ const Player = (props: IPlayer) => {
     } = useLyrics(music?.id, time)
     const waveFillColor = useMemo(() => {
         const color = themeColors?.[0]
-        if (color) {
-            const [r, g, b, a] = color 
-            return `rgb(${r}, ${g}, ${b}, .2)`
+        if (color && color.length >= 3) {
+            const [r, g, b] = color
+            return `rgba(${r}, ${g}, ${b}, 0.2)`
         }
         return null
     }, [themeColors])
@@ -83,25 +83,30 @@ const Player = (props: IPlayer) => {
     const naviToList = useMemoizedFn(() => { naviTo(ROUTES.PLAYING_LIST) })
 
     const waveRef = useRef<IAudioWave>(null)
-    const handleSwitchPlaying = (type) => () => {
-        let nextIndex: number = -1
-        if (curIndex !== null) {
+    const handleSwitchPlaying = (type: PLAY_CONTROL) => () => {
+        if (list.length === 0) return
+        let nextIndex = -1
+        if (playMode === PLAY_MODE.random) {
+            if (list.length === 1) {
+                nextIndex = 0
+            } else {
+                do {
+                    nextIndex = Math.floor(Math.random() * list.length)
+                } while (nextIndex === curIndex)
+            }
+        } else if (curIndex !== null) {
             if (type === PLAY_CONTROL.prev) {
-                nextIndex = curIndex - 1 || 0
+                nextIndex = Math.max(0, curIndex - 1)
             }
             if (type === PLAY_CONTROL.next) {
-                nextIndex = curIndex + 1 || 0
+                nextIndex = curIndex + 1 < list.length ? curIndex + 1 : 0
             }
+        } else {
+            nextIndex = 0
         }
-        if (playMode === PLAY_MODE.random) {
-            nextIndex = Math.floor(Math.random() * list.length)
-        }
-        // if (type === PLAY_CONTROL.next && nextIndex >= list.length) {
-        //     setCurPage(curPage + 1)
-        // }
         if (nextIndex >= 0 && nextIndex < list.length) {
-            setPlaying(_ => ({
-                ..._,
+            setPlaying(prev => ({
+                ...prev,
                 curIndex: nextIndex,
             }))
         }
@@ -237,18 +242,25 @@ const Player = (props: IPlayer) => {
         }
     }, [audioRef])
 
-    const handleCoverUpdate = (imgNode) => {
-        if (imgNode) {
-            const colors = getImgThemeColors(imgNode)
+    const lastColorCoverRef = useRef<string>('')
+    const handleCoverUpdate = useCallback((imgNode: HTMLImageElement | null) => {
+        if (!imgNode) return
+        const coverSrc = imgNode.currentSrc || imgNode.src || ''
+        if (coverSrc && coverSrc === lastColorCoverRef.current) {
+            return
+        }
+        const colors = getImgThemeColors(imgNode)
+        if (colors.length > 0) {
+            lastColorCoverRef.current = coverSrc
             setGlobalData(_state => ({
                 ..._state,
-                themeColors: colors.map(c => Array.from(c))
+                themeColors: colors,
             }))
         }
-    }
+    }, [setGlobalData])
 
     const fullProgressRef = useRef<HTMLDivElement>(null)
-    const progressMoving = useRef<Boolean>(false)
+    const progressMoving = useRef<boolean>(false)
     const handleProgressSet = useCallback((progress: number) => {
         const clamped = Math.max(0, Math.min(100, progress))
         if (audioRef.current && curDuration.current > 0) {
@@ -280,7 +292,7 @@ const Player = (props: IPlayer) => {
         }
     }
     useProgress({
-        el: fullProgressRef.current,
+        containerRef: fullProgressRef,
         onProgressSet: handleProgressSet,
         onMove: handleProgressMove,
         onPressStatusChange: (isPressing) => {
@@ -290,16 +302,14 @@ const Player = (props: IPlayer) => {
 
     const volumeRef = useRef<HTMLDivElement>(null)
     const handleVolumeSet = (progress: number) => {
-        const percent = progress / 100
-        if (percent < 0 || percent > 1) {
-            return
-        }
+        const clamped = Math.max(0, Math.min(100, progress))
+        const percent = clamped / 100
         setVolume(percent)
         if (audioRef.current) {
-            audioRef.current.volume = progress / 100
+            audioRef.current.volume = percent
         }
     }
-    useProgress({el: volumeRef.current, onProgressSet: handleVolumeSet })
+    useProgress({ containerRef: volumeRef, onProgressSet: handleVolumeSet, onMove: handleVolumeSet })
 
     useShortcuts({
         'space': {
@@ -375,7 +385,7 @@ const Player = (props: IPlayer) => {
     const fullPlayerRef = useRef<HTMLDivElement>(null)
     return (
         <Fragment>
-            <audio controls src={info.src} ref={audioRef} className={style.audioRef} />
+            <audio controls src={info.src || undefined} ref={audioRef} className={style.audioRef} />
             <CSSTransition 
                 in={Boolean(matchPlaying)}
                 nodeRef={fullPlayerRef}

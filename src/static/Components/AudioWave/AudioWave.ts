@@ -1,199 +1,247 @@
 import { colorStr2rgbaArr, genColorStrByColors } from '../../utils/color'
-import { DEFAULT_CONFIG } from './consts'
+import { DEFAULT_CONFIG, DEFAULT_FILLCOLOR } from './consts'
 
 interface IConfig {
-  fillColor?: string
-  fps?: number
+  fillColor?: string;
+  fps?: number;
 }
 
+const WAVE_STEP_ARR = [0, 51, 102, 153, 204, 255, 306, 357, 408]
+const LEFT_STEP_ARR = [70, 141, 212, 283, 354]
+const RIGHT_STEP_ARR = [90, 181, 272, 363, 454]
+const SPLINE_STEPS = 16
+
 class AudioWave {
-  config: Required<IConfig>
-  convas: HTMLCanvasElement
+  config: Required<IConfig> = { ...DEFAULT_CONFIG }
+  canvas: HTMLCanvasElement
   audio: HTMLAudioElement
   ctx: {
-    canvas: CanvasRenderingContext2D,
-    audio?: AudioContext | null,
+    canvas: CanvasRenderingContext2D;
+    audio?: AudioContext | null;
   }
-  audioSource: MediaElementAudioSourceNode
-  audioAnalyser: AnalyserNode
-  size: { width: number, height: number}
-  ratio = window.devicePixelRatio || 2
+  audioSource?: MediaElementAudioSourceNode
+  audioAnalyser?: AnalyserNode
+  private frequencyData: Uint8Array | null = null
+  size: { width: number; height: number } = { width: 0, height: 0 }
+  ratio = (typeof window !== 'undefined' && window.devicePixelRatio) || 2
   baseY = 0
   running = false
+  timer: number | null = null
+  prevRenderTs = 0
 
   constructor(canvas: HTMLCanvasElement, audio: HTMLAudioElement, config?: IConfig) {
     this.setConf(config)
-    this.convas = canvas
+    this.canvas = canvas
     this.audio = audio
     this.ctx = {
-      canvas: canvas.getContext('2d') as CanvasRenderingContext2D
+      canvas: canvas.getContext('2d') as CanvasRenderingContext2D,
     }
-    this.size = {
-      width: canvas.offsetWidth * this.ratio,
-      height: canvas.offsetHeight * this.ratio,
-    }
-    this.initBaseY()
-    this.init(canvas)
+    this.resize()
   }
 
   setConf(config: IConfig = {}) {
-    const curConfig = this.config || {}
     this.config = {
       ...DEFAULT_CONFIG,
-      ...curConfig,
-      ...config
+      ...this.config,
+      ...config,
     }
   }
 
   initBaseY() {
-    this.baseY = Math.floor(this.size.height * 4/5)
+    this.baseY = Math.floor((this.size.height * 4) / 5)
   }
 
-  init(canvas: HTMLCanvasElement) {
+  resize() {
+    const width = Math.max(0, Math.floor((this.canvas.offsetWidth || 0) * this.ratio))
+    const height = Math.max(0, Math.floor((this.canvas.offsetHeight || 0) * this.ratio))
+    this.size = { width, height }
+    this.canvas.width = width
+    this.canvas.height = height
+    this.initBaseY()
+    if (width > 0 && height > 0) {
+      this.drawIdle()
+    }
+  }
+
+  drawIdle() {
     const { width, height } = this.size
-    const { fillColor } = this.config
-
-    canvas.width = width
-    canvas.height = height
-
-    this.ctx.canvas.beginPath();
-    this.ctx.canvas.fillStyle = fillColor;
-    this.ctx.canvas.moveTo(0, this.baseY);
-    this.ctx.canvas.lineTo(width, this.baseY);
-    this.ctx.canvas.lineTo(width, height);
-    this.ctx.canvas.lineTo(0, height);
-    this.ctx.canvas.fill();
+    const canvasCtx = this.ctx.canvas
+    if (!canvasCtx) return
+    canvasCtx.clearRect(0, 0, width, height)
+    canvasCtx.beginPath()
+    canvasCtx.fillStyle = this.config.fillColor || DEFAULT_FILLCOLOR
+    canvasCtx.moveTo(0, this.baseY)
+    canvasCtx.lineTo(width, this.baseY)
+    canvasCtx.lineTo(width, height)
+    canvasCtx.lineTo(0, height)
+    canvasCtx.fill()
   }
 
   initAudio() {
-    this.ctx.audio = new window.AudioContext()
-
+    if (this.ctx.audio) return
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext
+    if (!AudioCtx) return
+    this.ctx.audio = new AudioCtx()
     this.audioSource = this.ctx.audio.createMediaElementSource(this.audio)
     this.audioAnalyser = this.ctx.audio.createAnalyser()
     this.audioAnalyser.connect(this.ctx.audio.destination)
     this.audioSource.connect(this.audioAnalyser)
+    this.frequencyData = new Uint8Array(this.audioAnalyser.frequencyBinCount)
   }
 
-  draw(array){
-    const { fillColor } = this.config
+  private drawSplineCurve(canvasCtx: CanvasRenderingContext2D, values: number[], stepWidth: number, offsetX: number) {
+    for (let i = 1; i < values.length - 2; i++) {
+      const p0x = (i - offsetX) * stepWidth
+      const p0y = values[i - 1]
+      const p1x = (i + 1 - offsetX) * stepWidth
+      const p1y = values[i]
+      const p2x = (i + 2 - offsetX) * stepWidth
+      const p2y = values[i + 1]
+      const p3x = (i + 3 - offsetX) * stepWidth
+      const p3y = values[i + 2]
 
+      for (let j = 0; j < SPLINE_STEPS; j++) {
+        const t = j / SPLINE_STEPS
+        const tt = t * t
+        const ttt = tt * t
+        const x = 0.5 * (
+          2 * p1x +
+          (p2x - p0x) * t +
+          (2 * p0x - 5 * p1x + 4 * p2x - p3x) * tt +
+          (3 * p1x - p0x - 3 * p2x + p3x) * ttt
+        )
+        const y = 0.5 * (
+          2 * p1y +
+          (p2y - p0y) * t +
+          (2 * p0y - 5 * p1y + 4 * p2y - p3y) * tt +
+          (3 * p1y - p0y - 3 * p2y + p3y) * ttt
+        )
+        canvasCtx.lineTo(x, this.baseY - y)
+      }
+      canvasCtx.lineTo(p2x, this.baseY - p2y)
+    }
+  }
+
+  draw(array: ArrayLike<number>) {
+    const fillColor = this.config.fillColor || DEFAULT_FILLCOLOR
     const { width, height } = this.size
     const canvasCtx = this.ctx.canvas
+    if (!canvasCtx || width <= 0 || height <= 0) return
+
     canvasCtx.clearRect(0, 0, width, height)
-    //array的长度为1024, 总共取10个关键点,关键点左右边各取五个点作为过渡,波浪更为自然;
-    let waveTemp: number[] = []
-    let leftTemp: number[] = []
-    let rightTemp: number[] = []
 
-    //事先定好要取的点的key,相比下面直接循环整个数组来说效率高很多。
-    let waveStepArr = [0, 51, 102, 153, 204, 255, 306, 357, 408];
-    let leftStepArr = [70, 141, 212, 283, 354];
-    let rightStepArr = [90, 181, 272, 363, 454];
+    const waveTemp: number[] = []
+    const leftTemp: number[] = []
+    const rightTemp: number[] = []
 
-    waveStepArr.map((key) => {
-      waveTemp.push(array[key] / 2.6);
-    });
-    leftStepArr.map((key) => {
-      leftTemp.unshift(Math.floor(array[key] / 4.8));
-    });
-    rightStepArr.map((key) => {
-      rightTemp.push(Math.floor(array[key] / 4.8));
-    });
-    
-    const waveArr1 = [leftTemp, waveTemp, rightTemp].flat().map(data => data * 1.8)
-    const waveArr2 = [leftTemp, rightTemp].flat().map(data => data * 2.4)
-    let waveWidth = Math.ceil(width / (waveArr1.length - 3));
-    let waveWidth2 =  Math.ceil(width / (waveArr2.length - 3));
+    for (let i = 0; i < WAVE_STEP_ARR.length; i++) {
+      waveTemp.push((array[WAVE_STEP_ARR[i]] || 0) / 2.6)
+    }
+    for (let i = 0; i < LEFT_STEP_ARR.length; i++) {
+      leftTemp.unshift(Math.floor((array[LEFT_STEP_ARR[i]] || 0) / 4.8))
+    }
+    for (let i = 0; i < RIGHT_STEP_ARR.length; i++) {
+      rightTemp.push(Math.floor((array[RIGHT_STEP_ARR[i]] || 0) / 4.8))
+    }
 
-    canvasCtx.beginPath();
+    const waveArr1 = leftTemp.concat(waveTemp, rightTemp).map(d => d * 1.8)
+    const waveArr2 = leftTemp.concat(rightTemp).map(d => d * 2.4)
+    const waveWidth1 = Math.ceil(width / (waveArr1.length - 3))
+    const waveWidth2 = Math.ceil(width / (waveArr2.length - 3))
+
+    canvasCtx.beginPath()
     canvasCtx.fillStyle = fillColor
-    canvasCtx.moveTo(-waveWidth2, this.baseY - waveArr2[0]);
+    canvasCtx.moveTo(-waveWidth2, this.baseY - waveArr2[0])
+    this.drawSplineCurve(canvasCtx, waveArr2, waveWidth2, 1)
+    canvasCtx.lineTo((waveArr2.length - 1) * waveWidth2, this.baseY - waveArr2[waveArr2.length - 1])
+    canvasCtx.lineTo(width + waveWidth2, this.baseY)
+    canvasCtx.lineTo(width + waveWidth2, height)
+    canvasCtx.lineTo(-waveWidth2, height)
+    canvasCtx.fill()
 
-    for(let i = 1; i < waveArr2.length - 2; i ++) {
-      let p0 = {x: (i - 1) * waveWidth2, y:waveArr2[i - 1]};
-      let p1 = {x: (i) * waveWidth2, y:waveArr2[i]};
-      let p2 = {x: (i + 1) * waveWidth2, y:waveArr2[i + 1]};
-      let p3 = {x: (i + 2) * waveWidth2, y:waveArr2[i + 2]};
+    const parsedRgba = colorStr2rgbaArr(fillColor) || colorStr2rgbaArr(DEFAULT_FILLCOLOR)
+    const overlayColor = genColorStrByColors(parsedRgba, [0, 0, 0, 0.3]) || fillColor
 
-      for(let j = 0; j < 100; j ++) {
-        let t = j * (1.0 / 100);
-        let tt = t * t;
-        let ttt = tt * t;
-        let CGPoint = { x: 0, y: 0};
-        CGPoint.x = 0.5 * (2*p1.x+(p2.x-p0.x)*t + (2*p0.x-5*p1.x+4*p2.x-p3.x)*tt + (3*p1.x-p0.x-3*p2.x+p3.x)*ttt);
-        CGPoint.y = 0.5 * (2*p1.y+(p2.y-p0.y)*t + (2*p0.y-5*p1.y+4*p2.y-p3.y)*tt + (3*p1.y-p0.y-3*p2.y+p3.y)*ttt);
-        canvasCtx.lineTo(CGPoint.x, this.baseY - CGPoint.y);
-      }
-      canvasCtx.lineTo(p2.x, this.baseY - p2.y);
-    }
-
-    canvasCtx.lineTo((waveArr2.length - 1) * waveWidth2, this.baseY - waveArr2[waveArr2.length - 1]);
-    canvasCtx.lineTo(width + waveWidth2, this.baseY);
-    canvasCtx.lineTo(width + waveWidth2, height);
-    canvasCtx.lineTo(-1 * waveWidth2, height);
-    canvasCtx.fill();
-
-    canvasCtx.beginPath();
-    canvasCtx.fillStyle = genColorStrByColors(colorStr2rgbaArr(fillColor), [0, 0, 0, 0.3])
-    canvasCtx.moveTo(-waveWidth * 2, this.baseY - waveArr1[0]);
-    for(let i = 1; i < waveArr1.length - 2; i++) {
-        let p0 = {x: (i - 2) * waveWidth, y:waveArr1[i - 1]};
-        let p1 = {x: (i - 1) * waveWidth, y:waveArr1[i]};
-        let p2 = {x: (i) * waveWidth, y:waveArr1[i + 1]};
-        let p3 = {x: (i + 1) * waveWidth, y:waveArr1[i + 2]};
-
-        for(let j = 0; j < 100; j++) {
-            let t = j * (1.0 / 100);
-            let tt = t * t;
-            let ttt = tt * t;
-            let CGPoint = {x: 0, y: 0};
-            CGPoint.x = 0.5 * (2*p1.x+(p2.x-p0.x)*t + (2*p0.x-5*p1.x+4*p2.x-p3.x)*tt + (3*p1.x-p0.x-3*p2.x+p3.x)*ttt);
-            CGPoint.y = 0.5 * (2*p1.y+(p2.y-p0.y)*t + (2*p0.y-5*p1.y+4*p2.y-p3.y)*tt + (3*p1.y-p0.y-3*p2.y+p3.y)*ttt);
-            canvasCtx.lineTo(CGPoint.x, this.baseY - CGPoint.y);
-        }
-        canvasCtx.lineTo(p2.x, this.baseY - p2.y);
-    }
-    canvasCtx.lineTo((waveArr1.length) * waveWidth, this.baseY - waveArr1[waveArr1.length - 1]);
-    canvasCtx.lineTo(width + waveWidth * 2, this.baseY);
-    canvasCtx.lineTo(width + waveWidth * 2, height);
-    canvasCtx.lineTo(-2 * waveWidth, height);
-    canvasCtx.fill();
+    canvasCtx.beginPath()
+    canvasCtx.fillStyle = overlayColor
+    canvasCtx.moveTo(-waveWidth1 * 2, this.baseY - waveArr1[0])
+    this.drawSplineCurve(canvasCtx, waveArr1, waveWidth1, 2)
+    canvasCtx.lineTo(waveArr1.length * waveWidth1, this.baseY - waveArr1[waveArr1.length - 1])
+    canvasCtx.lineTo(width + waveWidth1 * 2, this.baseY)
+    canvasCtx.lineTo(width + waveWidth1 * 2, height)
+    canvasCtx.lineTo(-2 * waveWidth1, height)
+    canvasCtx.fill()
   }
 
-  timer: number
-  prevRenterTs = Date.now()
+  private cancelLoop() {
+    if (this.timer !== null) {
+      cancelAnimationFrame(this.timer)
+      this.timer = null
+    }
+  }
+
   start() {
     if (!this.ctx.audio) {
       this.initAudio()
     }
+    if (this.ctx.audio && this.ctx.audio.state === 'suspended') {
+      this.ctx.audio.resume().catch(() => {})
+    }
+
+    this.cancelLoop()
     const { fps } = this.config
-    const renderInterval = Math.floor(1000 / fps)
+    const renderInterval = Math.floor(1000 / Math.max(1, fps))
     this.initBaseY()
     this.running = true
-    const fn = () => {
-      let isStop = false
+    this.prevRenderTs = 0
+
+    const tick = () => {
+      let shouldStop = false
       if (!this.running) {
-        isStop = this.baseY > this.size.height
-        if (!isStop) {
+        shouldStop = this.baseY > this.size.height
+        if (!shouldStop) {
           this.baseY += 24
         } else {
-          cancelAnimationFrame(this.timer);
+          this.timer = null
+          return
         }
       }
-      if (Date.now() - this.prevRenterTs > renderInterval) {
-        this.prevRenterTs = Date.now()
-        const arr = new Uint8Array(this.audioAnalyser.frequencyBinCount)
-        this.audioAnalyser.getByteFrequencyData(arr)
-        this.draw(arr)
+
+      const now = Date.now()
+      if (now - this.prevRenderTs >= renderInterval) {
+        this.prevRenderTs = now
+        if (this.audioAnalyser && this.frequencyData) {
+          this.audioAnalyser.getByteFrequencyData(this.frequencyData)
+          this.draw(this.frequencyData)
+        }
       }
-      if (!isStop) {
-        this.timer = requestAnimationFrame(fn)
+
+      if (!shouldStop) {
+        this.timer = requestAnimationFrame(tick)
       }
     }
-    this.timer = requestAnimationFrame(fn);
+
+    this.timer = requestAnimationFrame(tick)
   }
+
   stop() {
     this.running = false
+  }
+
+  destroy() {
+    this.running = false
+    this.cancelLoop()
+    try {
+      this.audioSource?.disconnect()
+      this.audioAnalyser?.disconnect()
+    } catch {
+      // ignore disconnect errors
+    }
+    if (this.ctx.audio && this.ctx.audio.state !== 'closed') {
+      this.ctx.audio.close().catch(() => {})
+    }
+    this.ctx.audio = null
+    this.frequencyData = null
   }
 }
 
