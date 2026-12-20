@@ -53,10 +53,17 @@ export const readLegacyNedbFile = (filePath: string): Array<Record<string, any>>
 }
 
 const initSchema = (db: DatabaseSync) => {
+    db.exec('PRAGMA busy_timeout = 5000;')
+    try {
+        db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
+    } catch {
+        try {
+            db.exec('PRAGMA journal_mode = DELETE;')
+        } catch {
+            // keep default journal mode on restrictive filesystems (e.g. NFS/SMB)
+        }
+    }
     db.exec(`
-        PRAGMA journal_mode = WAL;
-        PRAGMA synchronous = NORMAL;
-
         CREATE TABLE IF NOT EXISTS music (
             id TEXT PRIMARY KEY,
             path TEXT UNIQUE,
@@ -265,7 +272,19 @@ export const getDatabase = (dbDir: string = DB_DIR): DatabaseSync => {
     }
     getDir(resolvedDir)
     const dbPath = path.join(resolvedDir, 'musicServer.sqlite')
-    const db = new DatabaseSync(dbPath)
+    let db: DatabaseSync
+    try {
+        db = new DatabaseSync(dbPath)
+    } catch (err) {
+        const uid = typeof process.getuid === 'function' ? process.getuid() : 'n/a'
+        const gid = typeof process.getgid === 'function' ? process.getgid() : 'n/a'
+        console.error(
+            `[sqlite] failed to open database at "${dbPath}" (uid=${uid}, gid=${gid}). ` +
+            'Please verify the directory exists and is writable by the current user.',
+            err,
+        )
+        throw err
+    }
     initSchema(db)
     migrateLegacyNedb(db, resolvedDir)
     dbRegistry.set(resolvedDir, db)
