@@ -67,7 +67,7 @@
 | P3-3 | 死代码与未引用文件 | `build/[WIP]server-through-api.ts`, `src/model/singerModel.ts`, `src/static/Components/Filter.tsx`, `src/static/Components/Pagenation.tsx`, `src/static/Components/TagEditer.tsx`, `src/static/hooks/useLibrary.ts`, `src/static/API/index.ts` | 清理未引用文件与 `buildKvStr`。 |
 | P3-4 | Dockerfile 与 GitHub Actions 安全及质量门禁 | `dockerfile`, `.github/workflows/dockerhub_publish.yml`, `.github/workflows/docker-publish.yml` | 生产镜像改用 `node:20-alpine`、`ENV NODE_ENV=production`、`USER node`、`CMD ["node", "dist/app.js"]`；CI 补齐 `actions/checkout@v4`、升级 Action 版本并串联 `typecheck` + `test`。 |
 | P3-5 | 自动化测试与 Benchmark 脚本 | `package.json`, `tests/core.test.ts`, `scripts/benchmark.ts` | 新增 `typecheck`、`test`、`benchmark` scripts；补充安全、上传、艺人迁移、专辑合并/锁/搜索、曲库级联、Range HTTP、取色、AudioWave 单测。 |
-| P3-6 | 依赖中长期演进说明（本轮不改 lockfile 以防失配） | `package.json` | 后续独立升级 PR 建议：移除废弃内置同名包 `"zlib": "^1.0.5"`、升级 `axios` 至 `1.x`（修复历史漏洞）与 `esbuild`、清理未用的 `*-browserify` polyfill，并评估 `recoil` / `nedb` 长期替代（如 `zustand` / `better-sqlite3`）。 |
+| P3-6 | 依赖升级与架构演进 | `package.json` | 完整分阶段方案与漏洞审计见 [dependency-upgrade-plan.md](./dependency-upgrade-plan.md)（清零 32 个 `pnpm audit` 漏洞、移除废包与 Browserify polyfill、迁移 `@koa/router` / `jotai` / `node:sqlite`、升级 `axios@1` / `esbuild@0.28` / `react-router@7` / `react@19` / `koa@3`）。 |
 
 ---
 
@@ -110,4 +110,5 @@
 | Stage 4 | `8d3fba1` | 工程化与测试：`tsconfig.json` 清零 216 处 TS 错误、`esbuild` JS API 重构构建脚本、Dockerfile/CI 升级、死代码清理、新增 `tests/core.test.ts`（总计 22 项单测全通过） |
 | Stage 5 | 见最新提交 | 可复现前后对比 Benchmark 脚本（`scripts/benchmark.ts` + `scripts/benchmarkWorker.ts`）与实测报告 |
 
-完整量化对比数据见：[benchmark-report.md](./benchmark-report.md)。
+完整量化对比数据见：[benchmark-report.md](./benchmark-report.md)。  
+依赖升级与架构演进方案见：[dependency-upgrade-plan.md](./dependency-upgrade-plan.md)。
