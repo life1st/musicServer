@@ -37,7 +37,7 @@ const Scroller = forwardRef((props: React.PropsWithChildren<Props>, ref) => {
     initScrollTop,
   } = props
 
-  const listRef = useRef<HTMLElement>()
+  const listRef = useRef<HTMLUListElement>(null)
   const scrollToMemoPosition = () => {
     setTimeout(() => {
       if (initScrollTop && listRef.current) {

@@ -22,9 +22,9 @@ const EditorForArtist = (props) => {
 
   const handlePreview = async (file) => {
     const fileReader = new FileReader()
-    const url = await new Promise((resolve) => {
+    const url = await new Promise<string>((resolve) => {
       fileReader.onload = (e) => {
-        resolve(e.target.result)
+        resolve(String(e.target?.result || ''))
       }
       fileReader.readAsDataURL(file)
     })

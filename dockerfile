@@ -3,13 +3,14 @@ WORKDIR /usr/app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN npm install -g pnpm@12 && pnpm i --frozen-lockfile
 COPY . .
-RUN pnpm run build && pnpm run build-fe
+RUN pnpm run typecheck && pnpm run test && pnpm run build && pnpm run build-fe
 
-FROM alpine
+FROM node:20-alpine
 WORKDIR /usr/app
-RUN apk add --no-cache --update nodejs npm
-COPY --from=builder /usr/app/dist ./dist
-COPY package.json ./
+ENV NODE_ENV=production
+COPY --from=builder --chown=node:node /usr/app/dist ./dist
+COPY --from=builder --chown=node:node /usr/app/package.json ./
+USER node
 EXPOSE 3000
 
-CMD [ "npm", "run", "prod" ]
+CMD [ "node", "./dist/app.js" ]

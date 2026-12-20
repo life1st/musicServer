@@ -11,7 +11,10 @@
     "build": "ts-node ./build/server.ts --build",
     "fe": "parcel ./src/static/index.html --dist-dir=dist/static",
     "build-fe": "rm -rf ./dist/static && parcel build ./src/static/index.html --dist-dir=dist/static --no-source-maps",
-    "analyzer": "rm -rf ./dist/static && parcel build ./src/static/index.html --dist-dir=dist/static --reporter @parcel/reporter-bundle-analyzer && npx anywhere"
+    "analyzer": "rm -rf ./dist/static && parcel build ./src/static/index.html --dist-dir=dist/static --reporter @parcel/reporter-bundle-analyzer && npx anywhere",
+    "typecheck": "tsc --noEmit",
+    "test": "NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' tests/lyrics.test.ts && NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' tests/core.test.ts",
+    "benchmark": "NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/benchmark.ts"
   },
   "dependencies": {
     "ahooks": "^3.7.8",

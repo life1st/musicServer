@@ -1,0 +1,459 @@
+import assert from 'assert'
+import fs from 'fs/promises'
+import http from 'http'
+import os from 'os'
+import path from 'path'
+import { Readable } from 'stream'
+import ID3 from 'node-id3'
+import Koa from 'koa'
+import Router from 'koa-router'
+import {
+    escapeRegExp,
+    isPathInsideDir,
+    parsePagination,
+    sanitizeSearchQuery,
+} from '../src/utils/security'
+import { isMusicFile } from '../src/utils/file'
+import { uploader } from '../src/utils/uploadUtil'
+import { getImgThemeColors } from '../src/static/utils/color'
+import { AudioWave } from '../src/static/Components/AudioWave/AudioWave'
+
+const runTest = async (name: string, fn: () => void | Promise<void>) => {
+    await fn()
+    console.log(`PASS: ${name}`)
+}
+
+const buildMultipartRequest = (
+    filename: string,
+    content: Buffer,
+    contentType = 'image/jpeg',
+    overrideContentLength?: number,
+): http.IncomingMessage => {
+    const boundary = '----musicserver-test-boundary'
+    const head = Buffer.from(
+        `--${boundary}\r\n` +
+        `Content-Disposition: form-data; name="file"; filename="${filename}"\r\n` +
+        `Content-Type: ${contentType}\r\n\r\n`,
+        'utf-8',
+    )
+    const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf-8')
+    const payload = Buffer.concat([head, content, tail])
+
+    const stream = Readable.from([payload]) as unknown as http.IncomingMessage
+    stream.headers = {
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+        'content-length': String(overrideContentLength ?? payload.length),
+    }
+    return stream
+}
+
+const main = async () => {
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'musicserver-core-test-'))
+    const configDir = path.join(tmpRoot, 'config')
+    const musicDir = path.join(tmpRoot, 'music')
+    await fs.mkdir(musicDir, { recursive: true })
+
+    process.env.NODE_ENV = 'test'
+    process.env.MUSIC_SERVER_CONFIG_DIR = configDir
+    process.env.MUSIC_SERVER_MUSIC_DIR = musicDir
+
+    const { ArtistsUtil } = require('../src/utils/artists') as typeof import('../src/utils/artists')
+    const { AlbumModel } = require('../src/model/albumModel') as typeof import('../src/model/albumModel')
+    const { Album } = require('../src/controller/album') as typeof import('../src/controller/album')
+    const { libraryModel } = require('../src/model/libraryModel') as typeof import('../src/model/libraryModel')
+    const { library } = require('../src/controller/library') as typeof import('../src/controller/library')
+    const { playlistModel } = require('../src/model/playlistModel') as typeof import('../src/model/playlistModel')
+    const { musicFileHandler } = require('../src/routers/file') as typeof import('../src/routers/file')
+    const { extractEmbeddedLyric } = require('../src/utils/lyrics/localSource') as typeof import('../src/utils/lyrics/localSource')
+
+    try {
+        await runTest('security utils: escapeRegExp, sanitizeSearchQuery, isPathInsideDir, parsePagination', () => {
+            assert.strictEqual(escapeRegExp('a+b*(c)?[d]'), 'a\\+b\\*\\(c\\)\\?\\[d\\]')
+            assert.strictEqual(sanitizeSearchQuery('  hello world  ', 5), 'hello')
+            assert.strictEqual(sanitizeSearchQuery(null), '')
+            assert.strictEqual(isPathInsideDir('/tmp/base', '/tmp/base/file.jpg'), true)
+            assert.strictEqual(isPathInsideDir('/tmp/base', '/tmp/base2/file.jpg'), false)
+            assert.strictEqual(isPathInsideDir('/tmp/base', '/tmp/base/../secret'), false)
+            assert.deepStrictEqual(parsePagination('abc', '-5', 30, 100), { page: 0, limit: 30 })
+            assert.deepStrictEqual(parsePagination('2', '500', 30, 100), { page: 2, limit: 100 })
+            assert.deepStrictEqual(parsePagination('-3', '15', 30, 100), { page: 0, limit: 15 })
+        })
+
+        await runTest('isMusicFile: multi-format and false-positive rejection', () => {
+            assert.strictEqual(isMusicFile('/a/b/song.mp3'), true)
+            assert.strictEqual(isMusicFile('/a/b/song.FLAC'), true)
+            assert.strictEqual(isMusicFile('/a/b/song.m4a'), true)
+            assert.strictEqual(isMusicFile('/a/b/song.ogg'), true)
+            assert.strictEqual(isMusicFile('/a/b/song.opus'), true)
+            assert.strictEqual(isMusicFile('/a/b/song.wav'), true)
+            assert.strictEqual(isMusicFile('/a/b/song.mp3.bak'), false)
+            assert.strictEqual(isMusicFile('/a/b/cover.jpg'), false)
+        })
+
+        await runTest('uploadUtil: auto-creates dir, sanitizes traversal name, rejects bad ext & oversize', async () => {
+            const uploadDir = path.join(tmpRoot, 'uploads_auto')
+            const imgData = Buffer.from('fake-jpeg-bytes')
+
+            const badExtReq = buildMultipartRequest('evil.sh', Buffer.from('echo hi'), 'text/plain')
+            const badExtRes = await uploader({ uploadFolder: uploadDir, req: badExtReq })
+            assert.strictEqual(badExtRes.success, false)
+            assert.strictEqual(badExtRes.statusCode, 400)
+
+            const bigReq = buildMultipartRequest('big.jpg', Buffer.alloc(128, 1))
+            const bigRes = await uploader({ uploadFolder: uploadDir, req: bigReq, limitSize: 64 })
+            assert.strictEqual(bigRes.success, false)
+            assert.strictEqual(bigRes.statusCode, 413)
+
+            const traversalReq = buildMultipartRequest('../../pwned.jpg', imgData)
+            const okRes = await uploader({ uploadFolder: uploadDir, req: traversalReq })
+            assert.strictEqual(okRes.success, true)
+            assert.ok(okRes.filename && /^[0-9a-f-]+\.jpg$/.test(okRes.filename))
+            assert.strictEqual(isPathInsideDir(uploadDir, path.join(uploadDir, okRes.filename)), true)
+            const outsideCheck = await fs.stat(path.join(tmpRoot, 'pwned.jpg')).catch(() => null)
+            assert.strictEqual(outsideCheck, null)
+        })
+
+        await runTest('ArtistsUtil: migrates legacy artists.txt, blocks traversal, replaces & deletes old cover', async () => {
+            const artistsDir = path.join(tmpRoot, 'artists_test')
+            const tmpUploadDir = path.join(tmpRoot, 'artists_upload')
+            await fs.mkdir(artistsDir, { recursive: true })
+            await fs.mkdir(tmpUploadDir, { recursive: true })
+
+            const legacyContent = `${encodeURIComponent('周杰伦')} zhoujielun undefined\n${encodeURIComponent('林俊杰')} linjunjie old.jpg\n`
+            await fs.writeFile(path.join(artistsDir, 'artists.txt'), legacyContent, 'utf-8')
+            await fs.writeFile(path.join(artistsDir, 'old.jpg'), 'old-cover')
+
+            const util = new ArtistsUtil({ artistsDir, uploadTmpDir: tmpUploadDir })
+            const loaded = await util.getArtists()
+            assert.strictEqual(loaded.length, 2)
+            assert.strictEqual(loaded[0].cover, undefined)
+            assert.strictEqual(loaded[1].cover, 'old.jpg')
+
+            const traversalBlocked = await util.updateArtist({ name: '周杰伦', covername: '../artists.json' })
+            assert.strictEqual(traversalBlocked, false)
+
+            await fs.writeFile(path.join(tmpUploadDir, 'new.png'), 'new-cover')
+            const updated = await util.updateArtist({ name: '林俊杰', covername: 'new.png' })
+            assert.strictEqual(updated, true)
+            const oldExists = await fs.stat(path.join(artistsDir, 'old.jpg')).catch(() => null)
+            assert.strictEqual(oldExists, null)
+            const stream = await util.getCover('林俊杰')
+            assert.strictEqual(stream, null)
+            const after = await util.getArtists()
+            assert.ok(after[1].cover && after[1].cover.endsWith('.png'))
+            const coverStream = await util.getCover(after[1].cover)
+            assert.ok(coverStream)
+            coverStream.destroy()
+        })
+
+        await runTest('AlbumModel & Album: protects cover, serializes concurrent writes, $or search, deletes empty', async () => {
+            const testAlbumDbDir = path.join(tmpRoot, 'album_db_test')
+            const model = new AlbumModel(testAlbumDbDir)
+            const ctrl = new Album(model)
+
+            await model.updateAlbum({
+                albumInfo: {
+                    albumId: 'alb-1',
+                    name: 'Jay Album',
+                    artist: 'Jay Chou',
+                    coverId: 'cov-1',
+                    coverUrl: '/tmp/cov-1.jpg',
+                    musicIds: ['m1'],
+                },
+                musicId: 'm1',
+            })
+
+            // Incoming track with empty cover and unknown album name must NOT wipe existing metadata
+            await model.updateAlbum({
+                albumInfo: {
+                    albumId: 'alb-1',
+                    name: '未知专辑-Jay',
+                    artist: 'Jay Chou',
+                    coverId: '',
+                    coverUrl: '',
+                    musicIds: ['m2'],
+                },
+                musicId: 'm2',
+            })
+
+            const afterMerge = await model.getAlbum('alb-1')
+            assert.strictEqual(afterMerge?.coverId, 'cov-1')
+            assert.strictEqual(afterMerge?.coverUrl, '/tmp/cov-1.jpg')
+            assert.strictEqual(afterMerge?.name, 'Jay Album')
+            assert.deepStrictEqual(afterMerge?.musicIds.sort(), ['m1', 'm2'])
+
+            // Concurrent writes must not drop track IDs
+            const concurrentIds = Array.from({ length: 15 }, (_, idx) => `c-${idx}`)
+            await Promise.all(concurrentIds.map(id => model.updateAlbum({
+                albumInfo: { albumId: 'alb-conc', name: 'Concurrent', artist: 'Tester', musicIds: [id] },
+                musicId: id,
+            })))
+            const concAlbum = await model.getAlbum('alb-conc')
+            assert.strictEqual(concAlbum?.musicIds.length, 15)
+
+            // $or search with special regex chars must not throw
+            const byName = await ctrl.searchAlbums('Jay', 0, 10)
+            assert.strictEqual(byName.length, 1)
+            const bySpecial = await ctrl.searchAlbums('[a+b*(c)', 0, 10)
+            assert.deepStrictEqual(bySpecial, [])
+
+            // Delete empty albums in one pass (no pagination skip bug)
+            for (let i = 0; i < 40; i++) {
+                await model.updateAlbum({
+                    albumInfo: { albumId: `empty-${i}`, name: `Empty ${i}`, artist: 'None', musicIds: [] },
+                })
+            }
+            const removedCount = await model.deleteEmptyAlbums()
+            assert.strictEqual(removedCount, 40)
+            const remaining = await model.getAlbumListBy({}, { pageNum: 0, limit: 100 })
+            assert.strictEqual(remaining.length, 2)
+        })
+
+        await runTest('library & playlist: safe deleteMusic cascade, ReDoS-safe search, replaceMusicId', async () => {
+            const songPath = path.join(musicDir, 'cascade-song.mp3')
+            await fs.writeFile(songPath, Buffer.alloc(64, 0))
+            await libraryModel.updateMusic({
+                id: 'song-1',
+                path: songPath,
+                title: 'Hello World',
+                artist: 'Tester',
+                album: 'Demo',
+                genre: 'Pop',
+                albumId: 'alb-del',
+                size: 64,
+                extraInfo: {},
+            })
+
+            const { albumModel } = require('../src/model/albumModel') as typeof import('../src/model/albumModel')
+            await albumModel.updateAlbum({
+                albumInfo: { albumId: 'alb-del', name: 'Demo', artist: 'Tester', musicIds: ['song-1'] },
+                musicId: 'song-1',
+            })
+            const pl = await playlistModel.createPlaylist({ title: 'Favorites' })
+            await playlistModel.updatePlaylist(pl.id, { id: 'song-1' })
+
+            // ReDoS / invalid regex input must not throw
+            const regRes = await library.searchMusic('[*(a+)+$', { pageNum: 0, limit: 10 })
+            assert.deepStrictEqual(regRes, [])
+
+            // Multi-word keyword search works
+            const wordRes = await library.searchMusic('world demo hello', { pageNum: 0, limit: 10 })
+            assert.strictEqual(wordRes.length, 1)
+
+            // Replace ID propagates to album & playlist
+            await albumModel.replaceMusicId('song-1', 'song-1-new', 'alb-del')
+            await playlistModel.replaceMusicId('song-1', 'song-1-new')
+            assert.deepStrictEqual((await albumModel.getAlbum('alb-del'))?.musicIds, ['song-1-new'])
+            assert.deepStrictEqual((await playlistModel.getPlaylist(pl.id))?.musicIds, ['song-1-new'])
+
+            // Deleting missing ID does not throw or insert null into deletedMusicdb
+            const missingState = await library.deleteMusic('does-not-exist')
+            assert.strictEqual(missingState, 2)
+
+            // Cascade delete removes from album and playlist
+            await libraryModel.updateMusic({
+                id: 'song-1-new',
+                path: songPath,
+                title: 'Hello World',
+                artist: 'Tester',
+                album: 'Demo',
+                genre: 'Pop',
+                albumId: 'alb-del',
+                size: 64,
+                extraInfo: {},
+            })
+            const delState = await library.deleteMusic('song-1-new')
+            assert.strictEqual(delState, 0)
+            assert.deepStrictEqual((await albumModel.getAlbum('alb-del'))?.musicIds, [])
+            assert.deepStrictEqual((await playlistModel.getPlaylist(pl.id))?.musicIds, [])
+        })
+
+        await runTest('file router: async HTTP Range GET/HEAD + ETag + 416', async () => {
+            const audioPath = path.join(musicDir, 'range-test.mp3')
+            const content = Buffer.from('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+            await fs.writeFile(audioPath, content)
+            await libraryModel.updateMusic({
+                id: 'range-1',
+                path: audioPath,
+                title: 'Range Song',
+                artist: 'Tester',
+                album: 'Test',
+                genre: 'Pop',
+                size: content.length,
+                extraInfo: {},
+            })
+
+            const app = new Koa()
+            const router = new Router()
+            router.get('/file/music/:id', musicFileHandler)
+            router.head('/file/music/:id', musicFileHandler)
+            app.use(router.routes())
+
+            const server = await new Promise<http.Server>(resolve => {
+                const s = app.listen(0, '127.0.0.1', () => resolve(s))
+            })
+            try {
+                const addr = server.address() as { port: number }
+                const baseUrl = `http://127.0.0.1:${addr.port}/file/music/range-1`
+
+                const headRes = await fetch(baseUrl, { method: 'HEAD' })
+                assert.strictEqual(headRes.status, 200)
+                assert.ok(headRes.headers.get('etag'))
+                assert.strictEqual(headRes.headers.get('content-length'), String(content.length))
+
+                const rangeRes = await fetch(baseUrl, { headers: { Range: 'bytes=10-15' } })
+                assert.strictEqual(rangeRes.status, 206)
+                assert.strictEqual(rangeRes.headers.get('content-range'), `bytes 10-15/${content.length}`)
+                assert.strictEqual(await rangeRes.text(), 'ABCDEF')
+
+                const badRangeRes = await fetch(baseUrl, { headers: { Range: 'bytes=999-1000' } })
+                assert.strictEqual(badRangeRes.status, 416)
+            } finally {
+                await new Promise<void>(resolve => server.close(() => resolve()))
+            }
+        })
+
+        await runTest('extractEmbeddedLyric: reads ID3v2 header slice without full file load', async () => {
+            const bigPath = path.join(musicDir, 'big-uslt.mp3')
+            const tagBuf = ID3.write(
+                {
+                    title: 'Header Test',
+                    unsynchronisedLyrics: { language: 'eng', text: '[00:01.00]Slice works' },
+                },
+                Buffer.alloc(16, 0),
+            )
+            const fullBuf = Buffer.concat([tagBuf, Buffer.alloc(1024 * 1024, 0)])
+            await fs.writeFile(bigPath, fullBuf)
+            const lyric = await extractEmbeddedLyric({
+                id: 'big-1',
+                path: bigPath,
+                title: 'Header Test',
+                artist: 'Tester',
+                album: '',
+                genre: '',
+                size: fullBuf.length,
+                extraInfo: {},
+            })
+            assert.strictEqual(lyric, '[00:01.00]Slice works')
+        })
+
+        await runTest('getImgThemeColors: correct height, single getImageData, descending sort, no DOM append', () => {
+            const origDoc = (global as any).document
+            let appendedCount = 0
+            let getImageDataCalls = 0
+            const createdCanvas = {
+                width: 0,
+                height: 0,
+                getContext: () => ({
+                    clearRect: () => {},
+                    drawImage: () => {},
+                    getImageData: (_x: number, _y: number, w: number, h: number) => {
+                        getImageDataCalls++
+                        const data = new Uint8ClampedArray(w * h * 4)
+                        // Fill mostly red (200, 30, 30) and a few blue pixels (30, 30, 200)
+                        for (let i = 0; i < w * h; i++) {
+                            const isBlue = i < 5
+                            data[i * 4] = isBlue ? 30 : 200
+                            data[i * 4 + 1] = 30
+                            data[i * 4 + 2] = isBlue ? 200 : 30
+                            data[i * 4 + 3] = 255
+                        }
+                        return { data }
+                    },
+                }),
+            }
+
+            ;(global as any).document = {
+                createElement: () => createdCanvas,
+                body: { appendChild: () => { appendedCount++ } },
+            }
+            try {
+                const colors = getImgThemeColors({ naturalWidth: 600, naturalHeight: 600, width: 600, height: 600 } as HTMLImageElement)
+                assert.strictEqual(createdCanvas.width, 24)
+                assert.strictEqual(createdCanvas.height, 24)
+                assert.strictEqual(getImageDataCalls, 1)
+                assert.strictEqual(appendedCount, 0)
+                assert.ok(colors.length >= 2)
+                assert.strictEqual(colors[0][0], 200)
+                assert.strictEqual(colors[0][2], 30)
+            } finally {
+                ;(global as any).document = origDoc
+            }
+        })
+
+        await runTest('AudioWave: repeated start() keeps single active RAF and destroy() stops cleanly', () => {
+            const origRaf = (global as any).requestAnimationFrame
+            const origCaf = (global as any).cancelAnimationFrame
+            const origWin = (global as any).window
+            const activeIds = new Set<number>()
+            let nextId = 1
+            let closed = false
+
+            ;(global as any).requestAnimationFrame = () => {
+                const id = nextId++
+                activeIds.add(id)
+                return id
+            }
+            ;(global as any).cancelAnimationFrame = (id: number) => {
+                activeIds.delete(id)
+            }
+            ;(global as any).window = {
+                devicePixelRatio: 1,
+                AudioContext: class {
+                    state = 'running'
+                    destination = {}
+                    createMediaElementSource() { return { connect: () => {}, disconnect: () => {} } }
+                    createAnalyser() {
+                        return {
+                            frequencyBinCount: 512,
+                            connect: () => {},
+                            disconnect: () => {},
+                            getByteFrequencyData: () => {},
+                        }
+                    }
+                    resume() { return Promise.resolve() }
+                    close() { closed = true; this.state = 'closed'; return Promise.resolve() }
+                },
+            }
+
+            try {
+                const mockCtx = {
+                    clearRect: () => {},
+                    beginPath: () => {},
+                    moveTo: () => {},
+                    lineTo: () => {},
+                    fill: () => {},
+                    fillStyle: '',
+                }
+                const mockCanvas = {
+                    offsetWidth: 400,
+                    offsetHeight: 300,
+                    width: 0,
+                    height: 0,
+                    getContext: () => mockCtx,
+                } as unknown as HTMLCanvasElement
+                const wave = new AudioWave(mockCanvas, {} as HTMLAudioElement)
+                for (let i = 0; i < 5; i++) {
+                    wave.start()
+                }
+                assert.strictEqual(activeIds.size, 1)
+                wave.destroy()
+                assert.strictEqual(activeIds.size, 0)
+                assert.strictEqual(closed, true)
+            } finally {
+                ;(global as any).requestAnimationFrame = origRaf
+                ;(global as any).cancelAnimationFrame = origCaf
+                ;(global as any).window = origWin
+            }
+        })
+    } finally {
+        await fs.rm(tmpRoot, { recursive: true, force: true })
+    }
+
+    console.log('\nALL CORE UNIT TESTS PASSED')
+}
+
+main().catch(err => {
+    console.error('CORE TEST FAILED:', err)
+    process.exit(1)
+})

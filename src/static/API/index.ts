@@ -2,8 +2,6 @@ import axios from 'axios'
 import { Album } from '../../types/Album'
 import { Music } from '../../types/Music'
 
-const buildKvStr = (obj) => Object.keys(obj).map(key => `${key}=${obj[key]}`).join('&')
-
 export const getLibrary = (pageNum: number) => {
     const url = '/api/music_list/' + pageNum
 
