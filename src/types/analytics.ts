@@ -108,3 +108,86 @@ export interface UnifiedPlaylist {
     refreshable?: boolean
     updatedAt: string
 }
+
+export type StatsRange = '7d' | '30d' | 'month' | 'year' | 'all'
+
+export type StatsDimension = 'songs' | 'artists' | 'albums'
+
+export interface StatsTrendPoint {
+    key: string
+    label: string
+    playedMs: number
+    effectivePlays: number
+}
+
+export interface StatsOverview {
+    range: StatsRange
+    totalPlayedMs: number
+    effectivePlays: number
+    totalSessions: number
+    uniqueSongs: number
+    uniqueArtists: number
+    uniqueAlbums: number
+    activeDays: number
+    currentStreakDays: number
+    longestStreakDays: number
+    avgCompletionRate: number
+    peakHour: number | null
+    trendSeries: StatsTrendPoint[]
+    hourDistribution: number[]
+    weekdayDistribution: number[]
+}
+
+export interface TopStatsSongItem {
+    kind: 'songs'
+    musicId: string
+    music: Music | null
+    playCount: number
+    playedMs: number
+    avgCompletionRate: number
+}
+
+export interface TopStatsArtistItem {
+    kind: 'artists'
+    artist: string
+    playCount: number
+    playedMs: number
+    uniqueSongs: number
+    coverAlbumId?: string
+}
+
+export interface TopStatsAlbumItem {
+    kind: 'albums'
+    albumId: string
+    album: string
+    artist: string
+    playCount: number
+    playedMs: number
+    uniqueSongs: number
+}
+
+export type TopStatsItem = TopStatsSongItem | TopStatsArtistItem | TopStatsAlbumItem
+
+export type PeriodReportType = 'month' | 'year'
+
+export interface PeriodReportSummary {
+    periodType: PeriodReportType
+    periodKey: string
+    totalPlayedMs: number
+    effectivePlays: number
+    uniqueSongs: number
+    uniqueArtists: number
+    activeDays: number
+    longestStreakDays: number
+    peakHour: number | null
+    peakDay: {
+        localDate: string
+        playedMs: number
+        effectivePlays: number
+    } | null
+    topSongs: TopStatsSongItem[]
+    topArtists: TopStatsArtistItem[]
+    topAlbums: TopStatsAlbumItem[]
+    personaTags: string[]
+    trendSeries: StatsTrendPoint[]
+}

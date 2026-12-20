@@ -16,7 +16,7 @@
     "build-fe": "rm -rf ./dist/static && parcel build ./src/static/index.html --dist-dir=dist/static --no-source-maps",
     "analyzer": "rm -rf ./dist/static && parcel build ./src/static/index.html --dist-dir=dist/static --reporter @parcel/reporter-bundle-analyzer && npx anywhere",
     "typecheck": "tsc --noEmit",
-    "test": "NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' tests/lyrics.test.ts && NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' tests/core.test.ts && NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' tests/analytics.test.ts && NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' tests/recommendations.test.ts",
+    "test": "NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' tests/lyrics.test.ts && NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' tests/core.test.ts && NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' tests/analytics.test.ts && NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' tests/recommendations.test.ts && NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' tests/stats.test.ts",
     "benchmark": "NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/benchmark.ts"
   },
   "dependencies": {
