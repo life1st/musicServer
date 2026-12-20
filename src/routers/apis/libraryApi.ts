@@ -7,10 +7,11 @@ const libraryApiRoute = new Router()
 libraryApiRoute
 .post('/scan', async ctx => {
   try {
-    const [scanning, finishCount] = await library.scan(ctx.body)
+    const [scanning, finishCount] = await library.scan((ctx.request.body || {}) as { skipExist?: boolean; skipDeleted?: boolean })
     ctx.body = { isScan: true, waiting: scanning.slice(0, 10), finishCount }
   } catch (e) {
-      ctx.throw(500, { isScan: false, e })
+    console.error('[api/scan] failed:', e)
+    ctx.throw(500, 'scan failed')
   }
 })
 .get('/music_meta/:id', async ctx => {

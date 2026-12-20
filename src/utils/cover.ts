@@ -9,57 +9,66 @@ import { getDir } from './file'
 import { genAlbumInfo } from './album'
 
 export const genCoverInfo = async (params: {
-  music: Music,
-  id3Tags?: Tags,
-  coverBuf?: Buffer,
+    music: Music;
+    id3Tags?: Tags;
+    coverBuf?: Buffer;
 }): Promise<{
-  coverUrl: string,
-  coverId: string,
+    coverUrl: string;
+    coverId: string;
 }> => {
     let { music, id3Tags, coverBuf } = params
     let coverUrl = ''
     let coverId = ''
 
-    if (!id3Tags && music) {
-      const { path } = music
-      const musicBuf = await fs.readFile(path)
-      id3Tags = await getMusicID3(musicBuf)
+    if (!id3Tags && music?.path) {
+        const musicBuf = await fs.readFile(music.path)
+        id3Tags = await getMusicID3(musicBuf)
     }
     if (id3Tags && !coverBuf) {
-      const { image } = id3Tags
-      if (typeof image !== 'string' && image?.imageBuffer) {
-        coverBuf = image.imageBuffer
-      }
+        const { image } = id3Tags
+        if (typeof image !== 'string' && image?.imageBuffer) {
+            coverBuf = image.imageBuffer
+        }
     }
     if (coverBuf) {
-      const albumInfo = genAlbumInfo(music)
-      const savePath = await saveCoverFile(coverBuf, albumInfo.albumId)
-      if (savePath) {
-        coverUrl = savePath
-        coverId = await getFileId(coverBuf)
-      }
+        const albumInfo = genAlbumInfo(music)
+        const savePath = await saveCoverFile(coverBuf, albumInfo.albumId)
+        if (savePath) {
+            coverUrl = savePath
+            coverId = await getFileId(coverBuf)
+        }
     }
 
     return { coverUrl, coverId }
-  }
-  
-  export const saveCoverFile = async (cover: Buffer, coverName: string, config: {
-    overwrite?: boolean
-  } = {}) => {
-    const { overwrite = false } = config
-    
-    const coverPath = path.join(COVER_DIR, `${coverName}.jpg`)
-    const isExist = existsSync(coverPath)
-    if (overwrite || !isExist) {
-      try {
-        await fs.writeFile(coverPath, cover)
+}
+
+export const saveCoverFile = async (cover: Buffer, coverName: string, config: {
+    overwrite?: boolean;
+    coverDir?: string;
+} = {}): Promise<string | null> => {
+    const { overwrite = false, coverDir = COVER_DIR } = config
+    getDir(coverDir)
+
+    const safeName = path.basename(coverName)
+    const coverPath = path.join(coverDir, `${safeName}.jpg`)
+    if (!overwrite && existsSync(coverPath)) {
         return coverPath
-      } catch(e) {
+    }
+
+    const tmpPath = `${coverPath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
+    try {
+        await fs.writeFile(tmpPath, cover)
+        await fs.rename(tmpPath, coverPath)
+        return coverPath
+    } catch (e) {
+        try {
+            await fs.unlink(tmpPath)
+        } catch {
+            // ignore cleanup failure
+        }
         console.log('saveCoverFile error:', e)
         return null
-      }
     }
-    return coverPath
-  }
-  
-  getDir(COVER_DIR)
+}
+
+getDir(COVER_DIR)

@@ -1,6 +1,7 @@
 import fs from 'fs/promises'
 import path from 'path'
 import { getFileId, getMusicID3 } from './file'
+import { genCoverInfo } from './cover'
 import { Music } from '../types/Music'
 export const genMusicKeyword = (music: Music) => {
   const {
@@ -31,7 +32,10 @@ export const genMusicKeyword = (music: Music) => {
   }).join(' ')
 }
 
-export const getMusicData = async (musicPath: string): Promise<Music> => {
+export const getMusicData = async (
+    musicPath: string,
+    options?: { extractCover?: boolean }
+): Promise<Music> => {
 
   const [ buf, stat ] = await Promise.all([
       fs.readFile(musicPath),
@@ -56,6 +60,12 @@ export const getMusicData = async (musicPath: string): Promise<Music> => {
       extraInfo: {
           trackNumber, unsynchronisedLyrics, 
       }
+  }
+
+  if (options?.extractCover) {
+      const { coverId, coverUrl } = await genCoverInfo({ music: meta, id3Tags: info })
+      if (coverId) meta.coverId = coverId
+      if (coverUrl) meta.coverUrl = coverUrl
   }
   
   return meta

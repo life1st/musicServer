@@ -1,133 +1,264 @@
 import { createReadStream } from 'fs'
-import child_process from 'child_process'
+import child_process, { ChildProcess } from 'child_process'
 import os from 'os'
+import path from 'path'
 import { MUSIC_DIR } from '../utils/path'
 import { updateMusicID3 } from '../utils/file'
 import { getMusicData } from '../utils/music'
 import { libraryModel } from '../model/libraryModel'
-import { albumModel } from '../model/albumModel'
 import { album as albumController } from './album'
 import { Music } from '../types/Music'
 import { RESP_STATE } from '../shareCommon/consts'
 import { excludeProps, filterExistProps } from '../utils/obj'
 import { artistUtil } from '../utils/artists'
 
+const DEFAULT_SCAN_IGNORE = ['._', 'streams', 'thumb', 'Recycle', '@eaDir', '.DS_Store']
+
+const getScanIgnoreKeywords = (): string[] => {
+    const raw = process.env.MUSIC_SERVER_SCAN_IGNORE
+    if (!raw) return DEFAULT_SCAN_IGNORE
+    const parsed = raw.split(',').map(s => s.trim()).filter(Boolean)
+    return parsed.length > 0 ? parsed : DEFAULT_SCAN_IGNORE
+}
+
+interface ScanDirMessage {
+    ok: boolean;
+    dir: string;
+    dirs: string[];
+    musicFiles: string[];
+    error?: string;
+}
+
+interface MusicMetaMessage {
+    ok: boolean;
+    path: string;
+    music?: Music;
+    error?: string;
+}
+
 class Library {
     isScanning = false
     scanningQueue: string[] = []
-    finishQueue: Music[] = []
+    finishCount = 0
 
     async scanMulticore(config: {
-        skipExist?: boolean,
-        skipDeleted?: boolean,
-    }) {
+        skipExist?: boolean;
+        skipDeleted?: boolean;
+    } = {}) {
         const { skipExist = true, skipDeleted = true } = config || {}
         const startTime = Date.now()
-        const processCount = os.cpus().length
+        const ignoreKeywords = getScanIgnoreKeywords()
+        const musicProcessCount = Math.max(os.cpus().length - 1, 1)
+        const scanDirScript = path.resolve('dist/scanDir.js')
+        const getMusicMetaScript = path.resolve('dist/getMusicMeta.js')
 
-        const musicProcessCount = Math.max(processCount - 1, 1)
-        const musicMetaTasks: string[] = Array(musicProcessCount).fill(null)
-        let scanDirs = [MUSIC_DIR]
-        let scanMusicCache: string[] = []
+        this.scanningQueue = []
+        this.finishCount = 0
 
-        let scanProcess = child_process.fork('./dist/scanDir.js')
-        const createMusicMetaProcess = () => child_process.fork('./dist/getMusicMeta.js')
-        let musicMetaProcesses = Array(musicProcessCount).fill(null).map(createMusicMetaProcess)
-        let musicCount = 0
-        const musicMetaTask = (process, pcsi) => {
-            process.on('message', async (music: Music) => {
-                console.log(`message from music process __${pcsi}__: `, music?.path)
-                musicCount++
-                const albumInfo = await albumController.updateAlbumBy({music})
-                if (albumInfo) {
-                    music.albumId = albumInfo.albumId
-                }
-                await libraryModel.updateMusic(music)
-                artistUtil.insertArtist({name: music.artist})
+        let scanDone = false
+        let cleaned = false
+        let scanDirs: string[] = [MUSIC_DIR]
+        let scanProcess: ChildProcess | null = null
+        const workers: Array<ChildProcess | null> = []
+        const workerTasks: Array<string | null> = Array(musicProcessCount).fill(null)
 
-                const i = musicMetaTasks.findIndex(t => t === music.path)
-                if (scanMusicCache.length > 0 && i >= 0) {
-                    musicMetaTasks[i] = scanMusicCache.pop() as string
-                    process.send(musicMetaTasks[i])
-                } else {
-                    // @ts-ignore
-                    musicMetaTasks[i] = null
-                    console.log('scan music cached 0', musicMetaTasks)
-                    if (musicMetaTasks.every(t => !t) && scanMusicCache.length === 0 && !scanProcess) {
-                        console.log(`scan finish. ${musicMetaProcesses.length} Process, ${musicCount} MusicCount, Time:`, (Date.now() - startTime) / 1000 + 's')
-                        musicMetaProcesses = []
-                        this.isScanning = false
-                    }
-                }
-            })
+        const killChild = (child: ChildProcess | null) => {
+            if (!child || child.killed) return
+            try {
+                child.removeAllListeners()
+                child.kill('SIGTERM')
+            } catch {
+                // ignore kill error
+            }
         }
-        musicMetaProcesses.map(musicMetaTask)
-        scanProcess.on('message', async ([dirs, musicFiles]: [string[], string[]]) => {
-            console.log('message from scan process: ', dirs, musicFiles.length)
-            if (dirs.length > 0) {
-                scanDirs = scanDirs.concat(dirs.filter(dir => !['._', 'streams', 'thumb', '陈一发', 'Recycle'].some(k => dir.includes(k))))
+
+        const cleanup = () => {
+            if (cleaned) return
+            cleaned = true
+            killChild(scanProcess)
+            scanProcess = null
+            for (let i = 0; i < workers.length; i++) {
+                killChild(workers[i])
+                workers[i] = null
+                workerTasks[i] = null
             }
-            if (musicFiles.length > 0) {
-                let tmpList: string[] = []
-                for (const musicPath of musicFiles) {
-                    const [
-                        isExist,
-                        isDeled,
-                    ] = await Promise.all([
-                        skipExist ? (await libraryModel.getMusicBy({ path: musicPath }))?.length : false,
-                        skipDeleted ? libraryModel.getDeletedMusic({ path: musicPath }) : false
-                    ])
-                    console.log(isExist, isDeled, musicPath)
-                    if (!isExist && !isDeled) {
-                        tmpList.push(musicPath)
-                    }
+            this.scanningQueue = []
+            this.isScanning = false
+        }
+
+        const tryFinish = () => {
+            if (cleaned) return
+            const allIdle = workerTasks.every(task => task === null)
+            const noAliveWorkers = workers.every(w => w === null)
+            if (scanDone && this.scanningQueue.length === 0 && (allIdle || noAliveWorkers)) {
+                console.log(
+                    `scan finish. ${musicProcessCount} workers, ${this.finishCount} processed, Time: ${((Date.now() - startTime) / 1000).toFixed(2)}s`
+                )
+                cleanup()
+            }
+        }
+
+        const dispatchIdleWorkers = () => {
+            if (cleaned) return
+            for (let i = 0; i < workers.length; i++) {
+                const worker = workers[i]
+                if (!worker || workerTasks[i] !== null || this.scanningQueue.length === 0) {
+                    continue
                 }
-                scanMusicCache = scanMusicCache.concat(tmpList)
+                const nextPath = this.scanningQueue.pop() as string
+                workerTasks[i] = nextPath
+                try {
+                    worker.send(nextPath)
+                } catch (err) {
+                    console.warn('[scan] failed to send task to worker:', nextPath, err)
+                    workerTasks[i] = null
+                    workers[i] = null
+                    this.scanningQueue.push(nextPath)
+                }
             }
-            musicMetaTasks.map((task, i) => {
-                if (!task && scanMusicCache.length > 0) {
-                    const curTask = scanMusicCache.pop() as string
-                    musicMetaTasks[i] = curTask
-                    musicMetaProcesses[i].send(curTask)
+        }
+
+        const bindWorker = (worker: ChildProcess, idx: number) => {
+            worker.on('message', async (msg: MusicMetaMessage) => {
+                if (cleaned) return
+                const currentPath = workerTasks[idx] || msg?.path
+                try {
+                    if (msg?.ok && msg.music) {
+                        const music = msg.music
+                        const albumInfo = await albumController.updateAlbumBy({ music })
+                        if (albumInfo) {
+                            music.albumId = albumInfo.albumId
+                        }
+                        await libraryModel.updateMusic(music)
+                        if (music.artist) {
+                            artistUtil.insertArtist({ name: music.artist })
+                        }
+                    } else {
+                        console.warn('[scan] failed to parse music meta:', currentPath, msg?.error)
+                    }
+                } catch (err) {
+                    console.error('[scan] failed to persist music:', currentPath, err)
+                } finally {
+                    this.finishCount++
+                    workerTasks[idx] = null
+                    if (this.scanningQueue.length > 0 && workers[idx]) {
+                        const nextPath = this.scanningQueue.pop() as string
+                        workerTasks[idx] = nextPath
+                        try {
+                            workers[idx]?.send(nextPath)
+                        } catch {
+                            workerTasks[idx] = null
+                            this.scanningQueue.push(nextPath)
+                        }
+                    }
+                    tryFinish()
                 }
             })
-            if (scanDirs.length > 0) {
-                scanProcess.send(scanDirs.pop() as string)
-            } else {
-                scanProcess.kill('SIGINT')
-                // @ts-ignore
-                scanProcess = null
-                if (scanMusicCache.length > 0) {
-                    const curTask = scanMusicCache.pop() as string
-                    musicMetaProcesses.push(createMusicMetaProcess())
-                    musicMetaTasks.push(curTask)
 
-                    const i = musicMetaTasks.length - 1
-                    const process = musicMetaProcesses[i]
-                    musicMetaTask(process, i)
-                    process.send(curTask)
+            const onWorkerDown = (reason: string) => {
+                if (cleaned) return
+                if (workerTasks[idx]) {
+                    console.warn(`[scan] worker ${idx} exited (${reason}) during:`, workerTasks[idx])
+                    workerTasks[idx] = null
+                    this.finishCount++
                 }
+                workers[idx] = null
+                tryFinish()
+            }
+
+            worker.once('error', (err) => onWorkerDown(err.message))
+            worker.once('exit', (code) => onWorkerDown(`code ${code}`))
+        }
+
+        try {
+            scanProcess = child_process.fork(scanDirScript)
+            for (let i = 0; i < musicProcessCount; i++) {
+                const worker = child_process.fork(getMusicMetaScript)
+                workers.push(worker)
+                bindWorker(worker, i)
+            }
+        } catch (err) {
+            console.error('[scan] failed to spawn scan workers:', err)
+            cleanup()
+            return
+        }
+
+        scanProcess.on('message', async (msg: ScanDirMessage) => {
+            if (cleaned) return
+            if (!msg?.ok) {
+                console.warn('[scan] dir scan error:', msg?.dir, msg?.error)
+            }
+            if (Array.isArray(msg?.dirs) && msg.dirs.length > 0) {
+                const filtered = msg.dirs.filter(dir => !ignoreKeywords.some(k => dir.includes(k)))
+                scanDirs = scanDirs.concat(filtered)
+            }
+            if (Array.isArray(msg?.musicFiles) && msg.musicFiles.length > 0) {
+                for (const musicPath of msg.musicFiles) {
+                    try {
+                        const [existList, isDeleted] = await Promise.all([
+                            skipExist ? libraryModel.getMusicBy({ path: musicPath }) : Promise.resolve([]),
+                            skipDeleted ? libraryModel.getDeletedMusic({ path: musicPath }) : Promise.resolve(null),
+                        ])
+                        if (!existList?.length && !isDeleted) {
+                            this.scanningQueue.push(musicPath)
+                        }
+                    } catch (err) {
+                        console.warn('[scan] failed to check existing music:', musicPath, err)
+                    }
+                }
+            }
+
+            dispatchIdleWorkers()
+
+            if (scanDirs.length > 0 && scanProcess) {
+                try {
+                    scanProcess.send(scanDirs.pop() as string)
+                } catch (err) {
+                    console.warn('[scan] failed to dispatch next dir:', err)
+                    scanDone = true
+                    killChild(scanProcess)
+                    scanProcess = null
+                    tryFinish()
+                }
+            } else {
+                scanDone = true
+                killChild(scanProcess)
+                scanProcess = null
+                tryFinish()
             }
         })
+
+        const onScanProcessDown = (reason: string) => {
+            if (cleaned || scanDone) return
+            console.warn(`[scan] scanDir process stopped unexpectedly: ${reason}`)
+            scanDone = true
+            scanProcess = null
+            tryFinish()
+        }
+
+        scanProcess.once('error', (err) => onScanProcessDown(err.message))
+        scanProcess.once('exit', (code) => onScanProcessDown(`code ${code}`))
+
         scanProcess.send(scanDirs.pop() as string)
     }
 
     async scan(config: {
-        skipExist?: boolean,
-    }): Promise<[scanning: typeof this.scanningQueue, finishCount: number]> {
+        skipExist?: boolean;
+        skipDeleted?: boolean;
+    } = {}): Promise<[scanning: string[], finishCount: number]> {
         if (!this.isScanning) {
-            this.scanMulticore(config)
             this.isScanning = true
+            void this.scanMulticore(config)
         }
-        return [this.scanningQueue.slice(0, 10), this.finishQueue.length]
+        return [this.scanningQueue.slice(0, 10), this.finishCount]
     }
 
-    async getMusicList(pageNum): Promise<Music[]> {
-        const music = await libraryModel.getMusicList(pageNum)
+    async getMusicList(pageNum = 0, limit?: number): Promise<Music[]> {
+        const music = await libraryModel.getMusicList(pageNum, limit)
         return music.map(item => excludeProps(item, ['path', '_id']))
     }
-    
-    async getMusic(id, config?: {
+
+    async getMusic(id: string, config?: {
         needStream: boolean;
     }) {
         const { needStream = true } = config || {}
@@ -148,21 +279,21 @@ class Library {
         return null
     }
 
-    async updateMeta(musicId, info) {
+    async updateMeta(musicId: string, info: Record<string, any>) {
         const {
             title, artist, album, year, genre, trackNumber,
-        } = info
-        let tags = filterExistProps({
+        } = info || {}
+        const tags = filterExistProps({
             title, artist, album, year, genre, trackNumber
         })
         const music = await libraryModel.getMusic(musicId)
 
         let isSuccess = false
         if (music?.path) {
-            const needUpdateId3 = Object.keys(tags).some(k => tags[k] !== music[k])
+            const needUpdateId3 = Object.keys(tags).some(k => tags[k] !== (music as any)[k])
             isSuccess = needUpdateId3 ? await updateMusicID3(music.path, tags) : true
             if (isSuccess) {
-                const musicMeta = needUpdateId3 ? await getMusicData(music.path) : music
+                const musicMeta = needUpdateId3 ? await getMusicData(music.path, { extractCover: true }) : music
                 await albumController.updateAlbumBy({ music: musicMeta })
                 return libraryModel.updateMusic(musicMeta, { prevId: musicId })
             }
@@ -173,30 +304,32 @@ class Library {
     async searchMusic(
         keyword: string,
         conf: {
-            pageNum: number,
+            pageNum: number;
+            limit?: number;
         }) {
         const { pageNum } = conf
         let musicList: Music[] = []
         try {
-            musicList = await libraryModel.getMusicBy({keyword}, pageNum)
-        } catch (e) {
+            musicList = await libraryModel.getMusicBy({ keyword }, pageNum)
+        } catch {
             musicList = []
         }
         if (musicList.length === 0) {
             try {
-                musicList = await libraryModel.getMusicBy({title: keyword}, pageNum)
-            } catch (e) {
+                musicList = await libraryModel.getMusicBy({ title: keyword }, pageNum)
+            } catch {
                 musicList = []
             }
         }
         return musicList.map(item => excludeProps(item, ['path', '_id']))
     }
 
-    async deleteMusic(id) {
+    async deleteMusic(id: string) {
         const deleteNumber = await libraryModel.deleteMusic(id)
         return deleteNumber > 0 ? RESP_STATE.success : RESP_STATE.alreadyDone
     }
 }
+
 const library = new Library()
 
 export { library }

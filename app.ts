@@ -5,11 +5,14 @@ import compress from 'koa-compress'
 import { route } from './src/routers'
 import { STATIC_DIR } from './src/utils/path'
 import { staticHandler } from './src/routers/static'
+import { errorHandler } from './src/middleware/errorHandler'
+import { authMiddleware } from './src/middleware/auth'
 
 const flush = require('zlib').constants.Z_SYNC_FLUSH
 const app = new Koa()
 
 app
+.use(errorHandler)
 .use(compress({
     filter: mime => /text|javascript|json/i.test(mime),
     threshold: 1000,
@@ -22,6 +25,7 @@ app
     maxAge: 1000 * 60 * 60,
 }))
 .use(bodyParser())
+.use(authMiddleware)
 .use(route.routes())
 
 const PORT = Number(process.env.PORT) || 3000
@@ -34,3 +38,24 @@ const server = app.listen(PORT, () => {
 server.keepAliveTimeout = 65_000
 server.headersTimeout = 66_000
 server.requestTimeout = 0
+
+let shuttingDown = false
+const shutdown = (signal: string) => {
+    if (shuttingDown) {
+        return
+    }
+    shuttingDown = true
+    console.log(`[server] received ${signal}, closing gracefully...`)
+    const forceTimer = setTimeout(() => {
+        console.error('[server] forced shutdown after timeout')
+        process.exit(1)
+    }, 10_000)
+    forceTimer.unref()
+    server.close(() => {
+        clearTimeout(forceTimer)
+        process.exit(0)
+    })
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'))
+process.on('SIGTERM', () => shutdown('SIGTERM'))

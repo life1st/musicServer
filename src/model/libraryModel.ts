@@ -5,6 +5,7 @@ import { getDir } from '../utils/file'
 import { genMusicKeyword } from '../utils/music'
 import { Music } from '../types/Music'
 import { DEFAULT_LIMIT } from '../shareCommon/consts'
+import { escapeRegExp, sanitizeSearchQuery } from '../utils/security'
 
 class LibraryModel {
     private dbFile = path.resolve(DB_DIR, 'libraryModel')
@@ -45,15 +46,16 @@ class LibraryModel {
         const { title, keyword, path, paths } = query
         const limit = DEFAULT_LIMIT
         if (keyword) {
-            let words = keyword.toLowerCase().split(' ')
-            if (words.length > 2) {
-                console.log('keywords too mach, only can detect 2.')
-                words = words.slice(0, 2)
+            const safeKeyword = sanitizeSearchQuery(keyword)
+            const words = safeKeyword.toLowerCase().split(/\s+/).filter(Boolean)
+            if (words.length === 0) {
+                return []
             }
-            const regStr1 = `(.*${words.join('.*')}.*)`
-            const regStr2 = `(.*${words.reverse().join('.*')}.*)`
-            const reg = new RegExp(`${regStr1}|${regStr2}`)
-            return this.db.find<Music>({keyword: {$regex: reg}}).skip(pageNum * limit).limit(limit).exec()
+            const conditions = words.map(word => ({
+                keyword: { $regex: new RegExp(escapeRegExp(word), 'i') }
+            }))
+            const filter = conditions.length === 1 ? conditions[0] : { $and: conditions }
+            return this.db.find<Music>(filter).skip(pageNum * limit).limit(limit).exec()
         } else if (title) {
             return this.db.find<Music>({title}).limit(limit).exec()
         } else if (path) {

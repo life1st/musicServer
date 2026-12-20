@@ -29,8 +29,8 @@ const Artists = (props) => {
   })
   const fetchArtists = () => {
     axios.get('/api/artists').then(resp => {
-      if (resp.status === 200) {
-        setArtists(resp.data.sort((a, b) => a.pinyin.charCodeAt(0) - b.pinyin.charCodeAt(0)))
+      if (resp.status === 200 && Array.isArray(resp.data)) {
+        setArtists(resp.data.sort((a, b) => (a.pinyin || a.name || '').localeCompare(b.pinyin || b.name || '')))
       }
     })
   }
@@ -48,8 +48,7 @@ const Artists = (props) => {
     e.stopPropagation()
     const isConfirm = confirm(`删除${name}?`)
     if (isConfirm) {
-      axios.delete(`/api/artist/${name}`).then(resp => {
-        console.log(resp)
+      axios.delete(`/api/artist/${encodeURIComponent(name)}`).then(() => {
         fetchArtists()
       })
     }

@@ -129,7 +129,7 @@ fileRoute
 .get('/album_cover/:albumId', albumCoverFileHandler)
 .get('/artist_cover/:name', async ctx => {
     const { name } = ctx.params
-    const stream = artistUtil.getCover(name)
+    const stream = await artistUtil.getCover(name)
     if (!stream) {
         ctx.status = 404
         return
@@ -140,15 +140,21 @@ fileRoute
     ctx.body = stream
 })
 .post('/cover', async ctx => {
-    let result
     try {
-        result = await uploader({
+        const result = await uploader({
             uploadFolder: UPLOAD_TMP_DIR,
             req: ctx.req
         })
+        if (!result.success) {
+            ctx.status = result.statusCode || 400
+            ctx.body = { success: false, msg: result.msg }
+            return
+        }
+        ctx.body = { success: true, msg: '', filename: result.filename }
     } catch (err) {
-        result = err
+        console.error('[upload] cover upload failed:', err)
+        ctx.status = 500
+        ctx.body = { success: false, msg: 'upload failed.' }
     }
-    ctx.body = result
 })
 export { fileRoute, musicFileHandler, albumCoverFileHandler }
