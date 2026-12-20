@@ -103,7 +103,17 @@ const Albums = () => {
     containerRef
   })
 
-  const sameAlbumCheck = (acc, a) => acc.some(al => al.albumId === a.albumId) ? acc : acc.concat(a)
+  const uniqueAlbums = useMemo(() => {
+    const seen = new Set<string>()
+    const result: IAlbum[] = []
+    for (const album of list) {
+      if (!seen.has(album.albumId)) {
+        seen.add(album.albumId)
+        result.push(album)
+      }
+    }
+    return result
+  }, [list])
 
   return (
     <Fragment>
@@ -122,7 +132,7 @@ const Albums = () => {
         showLoading={hasMore}
         ref={containerRef}
       >
-        { isDomReady ? list.reduce(sameAlbumCheck, []).map(album => (
+        { isDomReady ? uniqueAlbums.map(album => (
           <li key={album.albumId} className={style.albumItem} style={{width: columnWidth}}>
             <Album {...album} width={columnWidth} />
           </li>

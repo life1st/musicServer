@@ -86,6 +86,39 @@ const extractUnsyncedText = (raw: unknown): string => {
     return ''
 }
 
+const readId3TagBuffer = async (filePath: string): Promise<Buffer | null> => {
+    const ext = path.extname(filePath).toLowerCase()
+    if (ext && ext !== '.mp3') {
+        return null
+    }
+
+    const handle = await fs.open(filePath, 'r')
+    try {
+        const header = Buffer.alloc(10)
+        const { bytesRead } = await handle.read(header, 0, 10, 0)
+        if (bytesRead === 10 && header[0] === 0x49 && header[1] === 0x44 && header[2] === 0x33) {
+            const flags = header[5]
+            const tagSize =
+                ((header[6] & 0x7f) << 21) |
+                ((header[7] & 0x7f) << 14) |
+                ((header[8] & 0x7f) << 7) |
+                (header[9] & 0x7f)
+            const footerSize = (flags & 0x10) ? 10 : 0
+            const totalSize = 10 + tagSize + footerSize
+            const tagBuf = Buffer.alloc(totalSize)
+            header.copy(tagBuf, 0, 0, 10)
+            if (totalSize > 10) {
+                const bodyRes = await handle.read(tagBuf, 10, totalSize - 10, 10)
+                return tagBuf.subarray(0, 10 + bodyRes.bytesRead)
+            }
+            return tagBuf
+        }
+        return null
+    } finally {
+        await handle.close()
+    }
+}
+
 export const extractEmbeddedLyric = async (music: Music): Promise<string | null> => {
     if (!music) {
         return null
@@ -104,7 +137,12 @@ export const extractEmbeddedLyric = async (music: Music): Promise<string | null>
     }
 
     try {
-        const buf = await fs.readFile(music.path)
+        const ext = path.extname(music.path).toLowerCase()
+        if (ext && ext !== '.mp3') {
+            return dbPlainText
+        }
+        const tagBuf = await readId3TagBuffer(music.path)
+        const buf = tagBuf ?? await fs.readFile(music.path)
         const tags = await getMusicID3(buf)
 
         if (Array.isArray(tags?.synchronisedLyrics)) {

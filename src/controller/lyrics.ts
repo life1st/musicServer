@@ -12,6 +12,7 @@ import {
 } from '../utils/lyrics'
 
 const MISS_CACHE_TTL_MS = 5 * 60 * 1000
+const MAX_MISS_CACHE_ENTRIES = 1000
 
 class Lyrics {
     private inFlight = new Map<string, Promise<LyricResponse | null>>()
@@ -57,7 +58,21 @@ class Lyrics {
             this.missCache.delete(musicId)
             return false
         }
+        this.missCache.delete(musicId)
+        this.missCache.set(musicId, missedAt)
         return true
+    }
+
+    private setMissCache(musicId: string): void {
+        if (this.missCache.has(musicId)) {
+            this.missCache.delete(musicId)
+        }
+        this.missCache.set(musicId, Date.now())
+        while (this.missCache.size > MAX_MISS_CACHE_ENTRIES) {
+            const oldestKey = this.missCache.keys().next().value
+            if (oldestKey === undefined) break
+            this.missCache.delete(oldestKey)
+        }
     }
 
     private async tryWriteCache(musicPath: string, content: string): Promise<void> {
@@ -139,7 +154,7 @@ class Lyrics {
         }
 
         if (allowOnline) {
-            this.missCache.set(musicId, Date.now())
+            this.setMissCache(musicId)
         }
         return this.buildEmptyResponse(musicId)
     }

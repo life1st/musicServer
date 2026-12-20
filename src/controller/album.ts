@@ -1,4 +1,4 @@
-import { createReadStream, existsSync } from 'fs'
+import { createReadStream } from 'fs'
 import fs from 'fs/promises'
 import { DEFAULT_LIMIT } from '../shareCommon/consts'
 import { albumModel, AlbumModel } from '../model/albumModel'
@@ -47,8 +47,15 @@ export class Album {
         } else {
             this.setCachedCover(albumId, coverUrl)
         }
-        if (coverUrl && existsSync(coverUrl)) {
-            return createReadStream(coverUrl)
+        if (coverUrl) {
+            try {
+                const stat = await fs.stat(coverUrl)
+                if (stat.isFile()) {
+                    return createReadStream(coverUrl)
+                }
+            } catch {
+                this.album2Cover.delete(albumId)
+            }
         }
         return null
     }
@@ -81,6 +88,23 @@ export class Album {
             })))
         }
         return albums
+    }
+
+    async searchAlbums(keyword: string, pageNum = 0, limit = DEFAULT_LIMIT) {
+        const safeKeyword = sanitizeSearchQuery(keyword)
+        if (!safeKeyword) {
+            return []
+        }
+        const regex = new RegExp(escapeRegExp(safeKeyword), 'i')
+        return this.model.getAlbumListBy(
+            {
+                $or: [
+                    { name: { $regex: regex } },
+                    { artist: { $regex: regex } },
+                ],
+            },
+            { pageNum, limit },
+        )
     }
 
     async updateAlbumBy({ music, album }: {

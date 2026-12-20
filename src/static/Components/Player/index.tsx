@@ -24,7 +24,11 @@ import { Playmode, PLAY_MODE } from './Playmode'
 import { getMusicMeta } from '../../API'
 import { getImgThemeColors } from '../../utils/color'
 
-const { Fragment, useRef, useEffect, useState, useMemo, useCallback } = React
+const { Fragment, memo, useRef, useEffect, useState, useMemo, useCallback } = React
+const MemoCover = memo(Cover)
+const MemoAudioWave = memo(AudioWave)
+const MemoPlaymode = memo(Playmode)
+const MemoLyricView = memo(LyricView)
 const { origin } = window.location
 
 const icNext = require('../../imgs/ic-next.svg')
@@ -40,6 +44,37 @@ interface IPlayer {
     onPrevSong?: () => void;
     onNextSong?: () => void;
 }
+
+const ProgressBar = memo(({ progressPercent, progressRef }: {
+    progressPercent: number;
+    progressRef: React.RefObject<HTMLDivElement>;
+}) => (
+    <div className={style.progressContainer} ref={progressRef}>
+        <div className={style.progress} style={{ width: `${progressPercent}%` }} />
+        <div className={style.progressDot} style={{ left: `${progressPercent}%` }} />
+    </div>
+))
+
+const TimeBar = memo(({ hasMusic, current, duration }: {
+    hasMusic: boolean;
+    current: string;
+    duration: string;
+}) => (
+    <div className={style.timeContainer}>
+        {hasMusic ? (
+            <Fragment>
+                <p>{current}</p>
+                <p>{duration}</p>
+            </Fragment>
+        ) : null}
+    </div>
+))
+
+const MiniProgressBar = memo(({ progressPercent }: { progressPercent: number }) => (
+    <div className={style.progressContainer}>
+        <div className={style.progress} style={{ width: `${progressPercent}%` }} />
+    </div>
+))
 
 const Player = (props: IPlayer) => {
     const [ searchParams, setSearchParams ] = useSearchParams()
@@ -393,7 +428,7 @@ const Player = (props: IPlayer) => {
                 classNames={'fullplayer-transition'}
             >
                 <div className={cls(style.fullContainer, showLyric ? style.lyricMode : '', !matchPlaying ? style.hideFull : '')} ref={fullPlayerRef}>
-                    <AudioWave
+                    <MemoAudioWave
                         ref={waveRef}
                         audioRef={audioRef}
                         className={style.AudioWave}
@@ -411,7 +446,7 @@ const Player = (props: IPlayer) => {
                                 ) : <p className={style.lyricTitle}>{info.title}</p> }
                             </div>
                             <div className={style.lyricStage}>
-                                <LyricView
+                                <MemoLyricView
                                     lyric={lyric}
                                     loading={lyricLoading}
                                     error={lyricError}
@@ -425,12 +460,12 @@ const Player = (props: IPlayer) => {
                     ) : (
                         <Fragment>
                             <div className={style.coverContainer}>
-                                <Cover
+                                <MemoCover
                                     onUpdate={handleCoverUpdate}
                                     src={info.cover} 
                                     className={cls(style.fullCover, music ? style.playing : '')} 
                                 />
-                                {music ? <Cover src={info.cover} className={style.fullCoverBlur} /> : null}
+                                {music ? <MemoCover src={info.cover} className={style.fullCoverBlur} /> : null}
                             </div>
                             <div className={style.fullContent}>
                                 { music ? (
@@ -451,21 +486,8 @@ const Player = (props: IPlayer) => {
                             </div>
                         </Fragment>
                     ) }
-                    <div
-                        className={style.progressContainer}
-                        ref={fullProgressRef}
-                    >
-                        <div className={style.progress} style={{width: `${progressPercent}%`}} />
-                        <div className={style.progressDot} style={{left: `${progressPercent}%`}} />
-                    </div>
-                    <div className={style.timeContainer}>
-                        { music ? (
-                            <Fragment>
-                                <p>{displayTimes.time}</p>
-                                <p>{displayTimes.duration}</p>
-                            </Fragment>
-                        ) : null }
-                    </div>
+                    <ProgressBar progressPercent={progressPercent} progressRef={fullProgressRef} />
+                    <TimeBar hasMusic={Boolean(music)} current={displayTimes.time} duration={displayTimes.duration} />
                     <div className={style.controlBtns}>
                         <Svg src={icNext} className={style.btnPrev} onClick={handlePlayPrev} />
                         {
@@ -487,14 +509,14 @@ const Player = (props: IPlayer) => {
                             <div className={style.volumeDot} style={{left: `${volume * 100}%`}} />
                         </div>
                         <Svg src={icCheckList} className={cls(style.icPlayinglist, style.rbside)} onClick={naviToList} />
-                        <Playmode mode={playMode} onChange={setPlayMode} className={style.rbside} />
+                        <MemoPlaymode mode={playMode} onChange={setPlayMode} className={style.rbside} />
                         <Svg src={icLyric} className={cls(style.icLyric, style.rbside, showLyric && style.icLyricActive)} onClick={handleOpenLyric} />
                     </div>
                 </div>
             </CSSTransition>
             { matchPlaying ? null : (
                 <div className={style.miniContainer}>
-                    <Cover 
+                    <MemoCover 
                         src={info.cover} 
                         className={style.cover} 
                         onClick={naviToFullplayer} 
@@ -521,9 +543,7 @@ const Player = (props: IPlayer) => {
                             )}
                         />
                     </div>
-                    <div className={style.progressContainer}>
-                        <div className={style.progress} style={{width: `${progressPercent}%`}} />
-                    </div>
+                    <MiniProgressBar progressPercent={progressPercent} />
                 </div>
             ) }
         </Fragment>

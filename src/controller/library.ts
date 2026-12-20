@@ -6,11 +6,14 @@ import { MUSIC_DIR } from '../utils/path'
 import { updateMusicID3 } from '../utils/file'
 import { getMusicData } from '../utils/music'
 import { libraryModel } from '../model/libraryModel'
+import { albumModel } from '../model/albumModel'
+import { playlistModel } from '../model/playlistModel'
 import { album as albumController } from './album'
 import { Music } from '../types/Music'
 import { RESP_STATE } from '../shareCommon/consts'
 import { excludeProps, filterExistProps } from '../utils/obj'
 import { artistUtil } from '../utils/artists'
+import { deleteCachedLyric } from '../utils/lyrics'
 
 const DEFAULT_SCAN_IGNORE = ['._', 'streams', 'thumb', 'Recycle', '@eaDir', '.DS_Store']
 
@@ -294,6 +297,13 @@ class Library {
             isSuccess = needUpdateId3 ? await updateMusicID3(music.path, tags) : true
             if (isSuccess) {
                 const musicMeta = needUpdateId3 ? await getMusicData(music.path, { extractCover: true }) : music
+                const idChanged = musicMeta.id !== musicId
+                if (idChanged) {
+                    await Promise.all([
+                        albumModel.replaceMusicId(musicId, musicMeta.id, music.albumId),
+                        playlistModel.replaceMusicId(musicId, musicMeta.id),
+                    ])
+                }
                 await albumController.updateAlbumBy({ music: musicMeta })
                 return libraryModel.updateMusic(musicMeta, { prevId: musicId })
             }
@@ -307,16 +317,16 @@ class Library {
             pageNum: number;
             limit?: number;
         }) {
-        const { pageNum } = conf
+        const { pageNum, limit } = conf
         let musicList: Music[] = []
         try {
-            musicList = await libraryModel.getMusicBy({ keyword }, pageNum)
+            musicList = await libraryModel.getMusicBy({ keyword }, pageNum, limit)
         } catch {
             musicList = []
         }
         if (musicList.length === 0) {
             try {
-                musicList = await libraryModel.getMusicBy({ title: keyword }, pageNum)
+                musicList = await libraryModel.getMusicBy({ title: keyword }, pageNum, limit)
             } catch {
                 musicList = []
             }
@@ -325,8 +335,19 @@ class Library {
     }
 
     async deleteMusic(id: string) {
+        const music = await libraryModel.getMusic(id)
         const deleteNumber = await libraryModel.deleteMusic(id)
-        return deleteNumber > 0 ? RESP_STATE.success : RESP_STATE.alreadyDone
+        if (deleteNumber > 0) {
+            if (music) {
+                await Promise.all([
+                    music.albumId ? albumModel.removeMusicFromAlbum(music.albumId, id) : Promise.resolve(false),
+                    playlistModel.removeMusicFromAllPlaylists(id),
+                    music.path ? deleteCachedLyric(music.path).catch(() => false) : Promise.resolve(false),
+                ])
+            }
+            return RESP_STATE.success
+        }
+        return RESP_STATE.alreadyDone
     }
 }
 

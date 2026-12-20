@@ -6,6 +6,8 @@ import { libraryModel } from './libraryModel'
 import { Album } from '../types/Album'
 import { DEFAULT_LIMIT } from '../shareCommon/consts'
 
+const AUTOCOMPACT_INTERVAL_MS = 30 * 60 * 1000
+
 export type AlbumDoc = Album & { _id?: string }
 
 export class AlbumModel {
@@ -17,6 +19,14 @@ export class AlbumModel {
         getDir(dbDir)
         this.dbFile = path.resolve(dbDir, 'albumModel')
         this.db = Nedb.create(this.dbFile)
+        void this.db.ensureIndex({ fieldName: 'albumId' })
+        if (process.env.NODE_ENV !== 'test') {
+            this.db.persistence.setAutocompactionInterval(AUTOCOMPACT_INTERVAL_MS)
+        }
+    }
+
+    stopAutocompaction() {
+        this.db.persistence.stopAutocompaction()
     }
 
     private withAlbumLock<T>(albumId: string, fn: () => Promise<T>): Promise<T> {
@@ -135,6 +145,27 @@ export class AlbumModel {
             const newMusicIds = musicIds.filter(id => id !== musicId)
             return await this.db.update({ albumId }, { ...album, musicIds: newMusicIds }, {}) > 0
         })
+    }
+
+    async replaceMusicId(oldId: string, newId: string, albumId?: string): Promise<number> {
+        if (!oldId || !newId || oldId === newId) {
+            return 0
+        }
+        const query = albumId ? { albumId, musicIds: oldId } : { musicIds: oldId }
+        const matched = await this.db.find<AlbumDoc>(query).exec()
+        let updated = 0
+        for (const doc of matched) {
+            await this.withAlbumLock(doc.albumId, async () => {
+                const latest = await this.db.findOne<AlbumDoc>({ albumId: doc.albumId })
+                if (!latest || !Array.isArray(latest.musicIds) || !latest.musicIds.includes(oldId)) {
+                    return
+                }
+                const nextIds = Array.from(new Set(latest.musicIds.map(id => (id === oldId ? newId : id))))
+                const count = await this.db.update({ albumId: doc.albumId }, { ...latest, musicIds: nextIds }, {})
+                updated += count
+            })
+        }
+        return updated
     }
 
     async deleteEmptyAlbums(): Promise<number> {

@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { ROUTES } from '../consts'
 import { musicState, playingState } from '../model/playing'
 import { useRecoilValue, useSetRecoilState } from 'recoil'
+import { useMemoizedFn } from 'ahooks'
 import cls from 'classnames'
 import { Music } from '../../types/Music'
 import { RESP_STATE } from '../../shareCommon/consts'
@@ -12,125 +13,142 @@ import { Scroller } from './Scroller'
 import { Svg } from './Svg'
 import { parseTrackNumber } from '../utils/music'
 
-const { useMemo } = React
+const { useMemo, memo } = React
+
+const icDelete = require('../imgs/ic-delete.svg')
+const icEdit = require('../imgs/ic-edit.svg')
+const icListAdd = require('../imgs/ic-list-add.svg')
+const icCd = require('../imgs/ic-cd.svg')
 
 interface ItemProps {
-  curPlaying: Music | null;
+  isPlaying: boolean;
   music: Music;
+  indexInList: number;
   showAlbum?: boolean;
   showTrackNumber?: boolean;
-  onClick: () => void;
-  onDelete: (e: React.MouseEvent) => void;
-  onEdit: (e: React.MouseEvent) => void;
-  onAddList?: (e: React.MouseEvent) => void;
+  onItemClick: (music: Music, index: number) => void;
+  onDelete: (e: React.MouseEvent, music: Music, index: number) => void;
+  onEdit: (e: React.MouseEvent, music: Music, index: number) => void;
+  onAddList: (e: React.MouseEvent, music: Music) => void;
 }
-const SongItem = (props: ItemProps) => {
-  const { music, curPlaying, showAlbum = true, showTrackNumber } = props
-  const { onClick = () => {}, onDelete = () => {}, onEdit = () => {}, onAddList = () => {} } = props
-  const isPlaying = curPlaying?.id === music.id
+
+const SongItem = memo((props: ItemProps) => {
+  const { music, indexInList, isPlaying, showAlbum = true, showTrackNumber } = props
+  const { onItemClick, onDelete, onEdit, onAddList } = props
+
   const desc = useMemo(() => {
     const { artist, album } = music
     if (artist && album && showAlbum) {
       return `${artist} - ${album}`
     }
     return artist || '未知歌手'
-  }, [music])
-  const index = parseTrackNumber(music.trackNumber)
+  }, [music, showAlbum])
+
+  const trackIndex = parseTrackNumber(music.trackNumber)
+
   return (
-    <li onClick={onClick} className={style.songItem} title={`${music.title} - ${desc}`}>
-      { showTrackNumber ? <p className={style.index}>{index}</p> : null }
+    <li onClick={() => onItemClick(music, indexInList)} className={style.songItem} title={`${music.title} - ${desc}`}>
+      {showTrackNumber ? <p className={style.index}>{trackIndex}</p> : null}
       <div className={style.content}>
         <p className={style.name} title={music.title}>{music.title}</p>
         <p className={style.desc}>{desc}</p>
       </div>
       <div className={style.opreation}>
-        <Svg src={require('../imgs/ic-delete.svg')} className={style.icDelete} onClick={onDelete} />
-        <Svg src={require('../imgs/ic-edit.svg')} className={style.icEdit} onClick={onEdit} />
-        <Svg src={require('../imgs/ic-list-add.svg')} className={style.icAddList} onClick={onAddList} />
+        <Svg src={icDelete} className={style.icDelete} onClick={(e) => onDelete(e, music, indexInList)} />
+        <Svg src={icEdit} className={style.icEdit} onClick={(e) => onEdit(e, music, indexInList)} />
+        <Svg src={icListAdd} className={style.icAddList} onClick={(e) => onAddList(e, music)} />
       </div>
-      { isPlaying ? (
-        <Svg src={require('../imgs/ic-cd.svg')} className={style.icPlaying} />
-      ) : null }
+      {isPlaying ? (
+        <Svg src={icCd} className={style.icPlaying} />
+      ) : null}
     </li>
   )
-}
-interface ISonglist {
-    onItemClick: (m: Music, n: number) => void;
-    onReachEnd?: () => void;
-    onScroll?: (scrollTop: number) => void;
-    deleteSuccess?: (m: Music, s: RESP_STATE) => void;
-    list: Music[];
-    hasMore?: boolean;
-    showLoading?: boolean;
-    initScrollTop?: number;
-    className?: string;
-    showAlbum?: boolean;
-    startNode?: React.ReactNode;
-    showTrackNumber?: boolean;
-}
-const Songlist = (props: ISonglist) => {
-    const { 
-      list, hasMore, initScrollTop, showLoading, className, showAlbum, showTrackNumber,
-      onItemClick, onReachEnd, onScroll, deleteSuccess
-    } = props
-    const { music: curPlaying } = useRecoilValue(musicState)
-    const { list: playingList } = useRecoilValue(playingState)
-    const setPlayingList = useSetRecoilState(playingState)
-    const naviTo = useNavigate()
-    
-    const handleItemClick = (item, i) => {
-        onItemClick?.(item, i)
-    }
-    const handleItemDelete = async (e, item) => {
-      e.stopPropagation()
-      const ensure = confirm(`确定删除${item.title}吗？`)
-      if (ensure) {
-        const { status, data } = await deleteMusic(item.id)
-        if (status === 200) {
-          deleteSuccess?.(item, data?.status)
-        }
-      }
-    }
-    const handleItemEdit = (e, item, i) => {
-      e.stopPropagation()
-      naviTo(ROUTES.MUSIC_EDITOR.replace(':id', item.id))
-    }
-    const handleAddItemToList = (e, item) => {
-      e.stopPropagation()
-      if (!playingList.some(music => music.id === item.id)) {
-        setPlayingList(_ => ({
-          ..._,
-          list: playingList.concat(item)
-        }))
-      }
-    }
+})
 
-    return (
-      <Scroller
-        onScroll={onScroll}
-        onReachEnd={onReachEnd}
-        hasMore={hasMore}
-        showLoading={showLoading}
-        initScrollTop={initScrollTop}
-        className={cls(style.container, className)}
-      >
-        {props.startNode}
-        { list.map((item, i) => (
-          <SongItem 
-            key={item.id} 
-            music={item} 
-            onClick={() => { handleItemClick(item, i) }}
-            onDelete={(e) => { handleItemDelete(e, item, i) }}
-            onEdit={(e) => { handleItemEdit(e, item, i) }}
-            onAddList={(e) => { handleAddItemToList(e, item) }}
-            curPlaying={curPlaying}
-            showAlbum={showAlbum}
-            showTrackNumber={showTrackNumber}
-          />
-        )) }
-        {list.length ? <p className={style.endCount}>Songs: {list.length}</p> : null}
-      </Scroller>
-    )
+interface ISonglist {
+  onItemClick: (m: Music, n: number) => void;
+  onReachEnd?: () => void;
+  onScroll?: (scrollTop: number) => void;
+  deleteSuccess?: (m: Music, s: RESP_STATE) => void;
+  list: Music[];
+  hasMore?: boolean;
+  showLoading?: boolean;
+  initScrollTop?: number;
+  className?: string;
+  showAlbum?: boolean;
+  startNode?: React.ReactNode;
+  showTrackNumber?: boolean;
+}
+
+const Songlist = (props: ISonglist) => {
+  const {
+    list, hasMore, initScrollTop, showLoading, className, showAlbum, showTrackNumber,
+    onItemClick, onReachEnd, onScroll, deleteSuccess,
+  } = props
+  const { music: curPlaying } = useRecoilValue(musicState)
+  const setPlayingList = useSetRecoilState(playingState)
+  const naviTo = useNavigate()
+
+  const handleItemClick = useMemoizedFn((item: Music, i: number) => {
+    onItemClick?.(item, i)
+  })
+
+  const handleItemDelete = useMemoizedFn(async (e: React.MouseEvent, item: Music, _i: number) => {
+    e.stopPropagation()
+    const ensure = confirm(`确定删除${item.title}吗？`)
+    if (ensure) {
+      const { status, data } = await deleteMusic(item.id)
+      if (status === 200) {
+        deleteSuccess?.(item, data?.status)
+      }
+    }
+  })
+
+  const handleItemEdit = useMemoizedFn((e: React.MouseEvent, item: Music, _i: number) => {
+    e.stopPropagation()
+    naviTo(ROUTES.MUSIC_EDITOR.replace(':id', item.id))
+  })
+
+  const handleAddItemToList = useMemoizedFn((e: React.MouseEvent, item: Music) => {
+    e.stopPropagation()
+    setPlayingList(prev => {
+      if (prev.list.some(music => music.id === item.id)) {
+        return prev
+      }
+      return {
+        ...prev,
+        list: prev.list.concat(item),
+      }
+    })
+  })
+
+  return (
+    <Scroller
+      onScroll={onScroll}
+      onReachEnd={onReachEnd}
+      hasMore={hasMore}
+      showLoading={showLoading}
+      initScrollTop={initScrollTop}
+      className={cls(style.container, className)}
+    >
+      {props.startNode}
+      {list.map((item, i) => (
+        <SongItem
+          key={item.id}
+          music={item}
+          indexInList={i}
+          isPlaying={curPlaying?.id === item.id}
+          onItemClick={handleItemClick}
+          onDelete={handleItemDelete}
+          onEdit={handleItemEdit}
+          onAddList={handleAddItemToList}
+          showAlbum={showAlbum}
+          showTrackNumber={showTrackNumber}
+        />
+      ))}
+      {list.length ? <p className={style.endCount}>Songs: {list.length}</p> : null}
+    </Scroller>
+  )
 }
 
 export default Songlist

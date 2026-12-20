@@ -1,5 +1,4 @@
 import fs from 'fs/promises'
-import { existsSync } from 'fs'
 import path from 'path'
 import { Tags } from 'node-id3'
 import { getMusicID3, getFileId } from './file'
@@ -51,8 +50,15 @@ export const saveCoverFile = async (cover: Buffer, coverName: string, config: {
 
     const safeName = path.basename(coverName)
     const coverPath = path.join(coverDir, `${safeName}.jpg`)
-    if (!overwrite && existsSync(coverPath)) {
-        return coverPath
+    if (!overwrite) {
+        try {
+            const stat = await fs.stat(coverPath)
+            if (stat.isFile()) {
+                return coverPath
+            }
+        } catch {
+            // file does not exist yet
+        }
     }
 
     const tmpPath = `${coverPath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`

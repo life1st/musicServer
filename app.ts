@@ -1,3 +1,4 @@
+import zlib from 'zlib'
 import Koa from 'koa'
 import staticHost from 'koa-static'
 import bodyParser from 'koa-bodyparser'
@@ -8,21 +9,30 @@ import { staticHandler } from './src/routers/static'
 import { errorHandler } from './src/middleware/errorHandler'
 import { authMiddleware } from './src/middleware/auth'
 
-const flush = require('zlib').constants.Z_SYNC_FLUSH
 const app = new Koa()
 
 app
 .use(errorHandler)
 .use(compress({
-    filter: mime => /text|javascript|json/i.test(mime),
-    threshold: 1000,
-    gzip: { flush },
-    deflate: { flush },
-    br: false
+    filter: mime => /text|javascript|json|svg/i.test(mime),
+    threshold: 1024,
+    gzip: {},
+    deflate: {},
+    br: {
+        params: {
+            [zlib.constants.BROTLI_PARAM_QUALITY]: 4,
+        },
+    },
 }))
 .use(staticHandler)
 .use(staticHost(STATIC_DIR, {
-    maxAge: 1000 * 60 * 60,
+    maxAge: 365 * 24 * 60 * 60 * 1000,
+    immutable: true,
+    setHeaders: (res, filePath) => {
+        if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache')
+        }
+    },
 }))
 .use(bodyParser())
 .use(authMiddleware)

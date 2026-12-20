@@ -1,6 +1,7 @@
 import Router from 'koa-router'
 import { library } from '../../controller/library'
 import { musicFileHandler } from '../file'
+import { parsePagination, sanitizeSearchQuery } from '../../utils/security'
 
 const libraryApiRoute = new Router()
 
@@ -21,18 +22,18 @@ libraryApiRoute
 .post('/music_meta/:id', async ctx => {
   const { id } = ctx.params
   const { body } = ctx.request
-  const isSuccess = await library.updateMeta(id, body)
+  const isSuccess = await library.updateMeta(id, body as Record<string, any>)
   ctx.body = { isSuccess }
 })
 .get('/music_list/:pageNum', async ctx => {
-  const { pageNum } = ctx.params
-
-  ctx.body = await library.getMusicList(pageNum)
+  const { page, limit } = parsePagination(ctx.params.pageNum, ctx.query.limit)
+  ctx.body = await library.getMusicList(page, limit)
 })
 .get('/search_music', async ctx => {
-  const { query } = ctx.request
-  const { q, pageNum = 0 } = query as { q: string, pageNum: number }
-  ctx.body = await library.searchMusic(q, { pageNum })
+  const { q, pageNum, limit: rawLimit } = ctx.request.query
+  const keyword = sanitizeSearchQuery(q)
+  const { page, limit } = parsePagination(pageNum, rawLimit)
+  ctx.body = await library.searchMusic(keyword, { pageNum: page, limit })
 })
 .delete('/music/:id', async ctx => {
   const { id } = ctx.params
@@ -40,5 +41,6 @@ libraryApiRoute
   ctx.body = { status }
 })
 .get('/music/:id', musicFileHandler)
+.head('/music/:id', musicFileHandler)
 
 export { libraryApiRoute }

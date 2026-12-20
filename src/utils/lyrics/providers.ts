@@ -15,6 +15,7 @@ export interface LyricProvider {
 }
 
 const REQUEST_TIMEOUT_MS = 5000
+const httpClient = axios.create({ timeout: REQUEST_TIMEOUT_MS })
 const AUDIO_EXT_RE = /\.(mp3|flac|m4a|mp4|wav|ogg|aac|opus)$/i
 const TRACK_PREFIX_RE = /^\d{1,3}\s*[._-]\s*(.+)$/
 const ARTIST_TITLE_SPLIT_RE = /^(.+?)\s+-\s+(.+)$/
@@ -161,9 +162,8 @@ export const lrclibProvider: LyricProvider = {
         }
 
         try {
-            const { data } = await axios.get(`${LRCLIB_BASE_URL}/search`, {
+            const { data } = await httpClient.get(`${LRCLIB_BASE_URL}/search`, {
                 params,
-                timeout: REQUEST_TIMEOUT_MS,
                 headers: { 'User-Agent': LRCLIB_USER_AGENT },
             })
             if (!Array.isArray(data)) {
@@ -209,6 +209,7 @@ export const lrclibProvider: LyricProvider = {
             return null
         }
 
+        let fallbackPlain: string | null = null
         if (normalized.artist) {
             try {
                 const params: Record<string, string> = {
@@ -218,13 +219,15 @@ export const lrclibProvider: LyricProvider = {
                 if (normalized.album) {
                     params.album_name = normalized.album
                 }
-                const { data } = await axios.get(`${LRCLIB_BASE_URL}/get`, {
+                const { data } = await httpClient.get(`${LRCLIB_BASE_URL}/get`, {
                     params,
-                    timeout: REQUEST_TIMEOUT_MS,
                     headers: { 'User-Agent': LRCLIB_USER_AGENT },
                 })
                 if (typeof data?.syncedLyrics === 'string' && data.syncedLyrics.trim()) {
                     return data.syncedLyrics
+                }
+                if (typeof data?.plainLyrics === 'string' && data.plainLyrics.trim()) {
+                    fallbackPlain = data.plainLyrics
                 }
             } catch {
                 // Fall through to search endpoint
@@ -234,9 +237,9 @@ export const lrclibProvider: LyricProvider = {
         const results = await lrclibProvider.search(normalized)
         const best = pickBestCandidate(normalized, results)
         if (!best) {
-            return null
+            return fallbackPlain
         }
-        return best.syncedLyrics || best.plainLyrics || null
+        return best.syncedLyrics || best.plainLyrics || fallbackPlain
     },
 }
 
@@ -254,9 +257,8 @@ export const neteaseProvider: LyricProvider = {
 
         try {
             const keyword = [normalized.title, normalized.artist].filter(Boolean).join(' ')
-            const { data } = await axios.get('https://music.163.com/api/search/get', {
+            const { data } = await httpClient.get('https://music.163.com/api/search/get', {
                 params: { s: keyword, type: 1, limit: 5 },
-                timeout: REQUEST_TIMEOUT_MS,
                 headers: {
                     Referer: 'https://music.163.com/',
                     'User-Agent': 'Mozilla/5.0',
@@ -299,9 +301,8 @@ export const neteaseProvider: LyricProvider = {
                 return null
             }
 
-            const { data } = await axios.get('https://music.163.com/api/song/lyric', {
+            const { data } = await httpClient.get('https://music.163.com/api/song/lyric', {
                 params: { id: best.id, lv: 1, tv: 1 },
-                timeout: REQUEST_TIMEOUT_MS,
                 headers: {
                     Referer: 'https://music.163.com/',
                     'User-Agent': 'Mozilla/5.0',
@@ -324,7 +325,29 @@ export const searchOnlineLyrics = async (query: LyricQuery): Promise<LyricSearch
     if (isOnlineDisabled()) {
         return []
     }
-    return lrclibProvider.search(query)
+    const normalized = normalizeTrackQuery(query.title, query.artist, query.album)
+    const settled = await Promise.allSettled([
+        lrclibProvider.search(normalized),
+        neteaseProvider.search(normalized),
+    ])
+
+    const merged: LyricSearchResult[] = []
+    const seen = new Set<string>()
+    for (const item of settled) {
+        if (item.status !== 'fulfilled' || !Array.isArray(item.value)) {
+            continue
+        }
+        for (const result of item.value) {
+            const key = `${result.provider}:${result.id}`
+            if (!seen.has(key)) {
+                seen.add(key)
+                merged.push(result)
+            }
+        }
+    }
+
+    merged.sort((a, b) => scoreCandidate(normalized, b) - scoreCandidate(normalized, a))
+    return merged
 }
 
 export const fetchOnlineLyric = async (query: LyricQuery): Promise<string | null> => {

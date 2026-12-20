@@ -1,28 +1,26 @@
 import Router from 'koa-router'
 import { album } from '../../controller/album'
 import { excludeProps } from '../../utils/obj'
+import { albumCoverFileHandler } from '../file'
+import { parsePagination, sanitizeSearchQuery } from '../../utils/security'
 
 const albumApiRoute = new Router()
 
 albumApiRoute
 .post('/album_scan', async ctx => {
-  album.createAlbumFromLibrary()
+  const result = album.createAlbumFromLibrary()
+  void result
   ctx.body = { status: 'ok' }
 })
-.get('/album_cover/:albumId', async ctx => {
-  const { albumId } = ctx.params
-  ctx.set('content-type', 'image/jpeg')
-  ctx.body = await album.getCover(albumId)
-})
+.get('/album_cover/:albumId', albumCoverFileHandler)
 .get('/album/:id', async ctx => {
   const { id } = ctx.params
-  const { needSongs } = ctx.request.query
-
+  const needSongs = ctx.request.query.needSongs === 'true' || ctx.request.query.needSongs === '1'
   ctx.body = await album.getAlbum(id, { needSongs })
 })
 .post('/album/:id', async ctx => {
   const { id } = ctx.params
-  const { body } = ctx.request
+  const body = (ctx.request.body || {}) as any
   if (id !== body.albumId) {
     ctx.throw(403, 'albumId not match')
   } else {
@@ -30,18 +28,17 @@ albumApiRoute
   }
 })
 .get('/album_list/:pageNum', async ctx => {
-  const { pageNum } = ctx.params
-  const { artist } = ctx.request.query
-  const albumlist = await album.getAlbumList({pageNum, artist})
-  ctx.body = albumlist.map(album => excludeProps(album, ['_id', 'musicIds']))
+  const { page, limit } = parsePagination(ctx.params.pageNum, ctx.request.query.limit)
+  const artist = sanitizeSearchQuery(ctx.request.query.artist) || undefined
+  const albumlist = await album.getAlbumList({ pageNum: page, artist, limit })
+  ctx.body = albumlist.map(item => excludeProps(item, ['_id', 'musicIds']))
 })
 .get('/search_album', async ctx => {
-  const { query } = ctx.request
-  const { q, pageNum = 0 } = query as { q: string, pageNum: number }
-  const albumsByName = await album.getAlbumList({name: q, pageNum})
-  const albumsByArtist =  await album.getAlbumList({artist: q, pageNum})
-  const albums = [...albumsByName, ...albumsByArtist].map(album => excludeProps(album, ['_id', 'musicIds']))
-  ctx.body = albums.filter((album, i) => albums.findIndex(a => a.albumId === album.albumId) === i)
+  const { q, pageNum, limit: rawLimit } = ctx.request.query
+  const keyword = sanitizeSearchQuery(q)
+  const { page, limit } = parsePagination(pageNum, rawLimit)
+  const albums = await album.searchAlbums(keyword, page, limit)
+  ctx.body = albums.map(item => excludeProps(item, ['_id', 'musicIds']))
 })
 
 export { albumApiRoute }

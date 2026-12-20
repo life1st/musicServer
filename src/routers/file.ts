@@ -1,4 +1,5 @@
-import { createReadStream, statSync } from 'fs'
+import { createReadStream } from 'fs'
+import fs from 'fs/promises'
 import path from 'path'
 import Router from 'koa-router'
 import { library } from '../controller/library'
@@ -63,25 +64,38 @@ const bindStreamCleanup = (ctx: any, stream: ReturnType<typeof createReadStream>
 
 const musicFileHandler = async ctx => {
     const { id } = ctx.params
-    const { music, size } = await library.getMusic(id, { needStream: false }) || {}
+    const { music } = await library.getMusic(id, { needStream: false }) || {}
     if (!music?.path) {
         ctx.throw(404, 'music not found')
         return
     }
 
-    let totalSize = Number(size) || 0
+    let fileStat
     try {
-        totalSize = statSync(music.path).size
+        fileStat = await fs.stat(music.path)
     } catch {
         ctx.throw(404, 'music file missing on disk')
         return
     }
 
+    const totalSize = fileStat.size
+    const etag = `W/"${totalSize}-${Math.floor(fileStat.mtimeMs)}"`
+    const lastModified = fileStat.mtime.toUTCString()
     const contentType = getAudioContentType(music.path)
     const rangeHeader = ctx.headers.range as string | undefined
 
     ctx.set('Content-Type', contentType)
     ctx.set('Accept-Ranges', 'bytes')
+    ctx.set('ETag', etag)
+    ctx.set('Last-Modified', lastModified)
+    ctx.set('Cache-Control', 'private, max-age=3600')
+
+    if (!rangeHeader && ctx.fresh) {
+        ctx.status = 304
+        return
+    }
+
+    const isHead = ctx.method.toUpperCase() === 'HEAD'
 
     if (rangeHeader) {
         const parsed = parseByteRange(rangeHeader, totalSize)
@@ -93,21 +107,27 @@ const musicFileHandler = async ctx => {
 
         const { start, end } = parsed
         const chunkSize = end - start + 1
-        const stream = createReadStream(music.path, { start, end })
-        bindStreamCleanup(ctx, stream)
-
         ctx.status = 206
         ctx.set('Content-Range', `bytes ${start}-${end}/${totalSize}`)
         ctx.set('Content-Length', String(chunkSize))
+        if (isHead) {
+            return
+        }
+
+        const stream = createReadStream(music.path, { start, end })
+        bindStreamCleanup(ctx, stream)
         ctx.body = stream
+        return
+    }
+
+    ctx.status = 200
+    ctx.set('Content-Length', String(totalSize))
+    if (isHead) {
         return
     }
 
     const stream = createReadStream(music.path)
     bindStreamCleanup(ctx, stream)
-
-    ctx.status = 200
-    ctx.set('Content-Length', String(totalSize))
     ctx.body = stream
 }
 
@@ -126,6 +146,7 @@ const albumCoverFileHandler = async ctx => {
 
 fileRoute
 .get('/music/:id', musicFileHandler)
+.head('/music/:id', musicFileHandler)
 .get('/album_cover/:albumId', albumCoverFileHandler)
 .get('/artist_cover/:name', async ctx => {
     const { name } = ctx.params

@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, writeFileSync } from 'fs'
+import crypto from 'crypto'
+import { createReadStream, existsSync, mkdirSync, writeFileSync } from 'fs'
 import path from 'path'
-import md5 from 'md5'
 import ID3 from 'node-id3'
 
 export const AUDIO_EXTENSIONS = new Set([
@@ -14,18 +14,18 @@ export const AUDIO_EXTENSIONS = new Set([
     '.opus',
 ])
 
-export const getDir = (path: string): string => {
-    if (!existsSync(path)){
-        mkdirSync(path, { recursive: true });
+export const getDir = (dirPath: string): string => {
+    if (!existsSync(dirPath)) {
+        mkdirSync(dirPath, { recursive: true })
     }
-    return path
+    return dirPath
 }
 
 export const genFile = async (filePath: string): Promise<string> => {
-    if (!existsSync(filePath)){
+    if (!existsSync(filePath)) {
         writeFileSync(filePath, '')
     }
-    return filePath;
+    return filePath
 }
 
 export const isMusicFile = (filePath: string): boolean => {
@@ -37,22 +37,31 @@ export const isMusicFile = (filePath: string): boolean => {
 
 export const getFileId = async (fileBuf: Buffer): Promise<string> => {
     try {
-        return md5(fileBuf)
-    } catch(e) {
+        return crypto.createHash('md5').update(fileBuf).digest('hex')
+    } catch {
         return ''
     }
 }
 
+export const getFileIdFromStream = (filePath: string): Promise<string> => {
+    return new Promise((resolve, reject) => {
+        const hash = crypto.createHash('md5')
+        const stream = createReadStream(filePath)
+        stream.on('data', chunk => hash.update(chunk))
+        stream.on('end', () => resolve(hash.digest('hex')))
+        stream.on('error', err => reject(err))
+    })
+}
+
 export const getMusicID3 = async (fileBuf: Buffer): Promise<ID3.Tags> => {
     try {
-        const tags = ID3.read(fileBuf)
-        return tags
-    } catch (e) {
+        return ID3.read(fileBuf)
+    } catch {
         console.log('get ID3 fail')
         return {}
     }
 }
 
-export const updateMusicID3 = async (path: string, tags: ID3.Tags): Promise<boolean> => {
-    return Boolean(ID3.update(tags, path))
+export const updateMusicID3 = async (filePath: string, tags: ID3.Tags): Promise<boolean> => {
+    return Boolean(ID3.update(tags, filePath))
 }

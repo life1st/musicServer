@@ -3,7 +3,7 @@ import { Playlist } from '../../types/Playlist'
 export const getPlaylists = (pageNum: number) => {
     const url = '/api/playlists'
 
-    return axios.get(url, { params: {pageNum} })
+    return axios.get(url, { params: { page: pageNum } })
 }
 
 export const getPlaylist = (id) => {
