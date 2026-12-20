@@ -1,7 +1,7 @@
 import * as React from 'react'
 import * as style from './styles/Albums.module.less'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { useRecoilValue, useSetRecoilState } from 'recoil'
+import { useAtomValue, useSetAtom } from 'jotai'
 import { albumState, albumScrollState, albumPageState } from '../model/album'
 import { globalData } from '../model/global'
 import { getAlbums, searchAlbum } from '../API'
@@ -55,11 +55,11 @@ const Album = (props: IAlbum & {
 }
 
 const Albums = () => {
-  const memScrollTop = useRecoilValue(albumScrollState)
-  const setAlbumScroll = useSetRecoilState(albumScrollState)
-  const { searchText } = useRecoilValue(albumPageState)
-  const { isWideScreen } = useRecoilValue(globalData)
-  const setAlbumPageState = useSetRecoilState(albumPageState)
+  const memScrollTop = useAtomValue(albumScrollState)
+  const setAlbumScroll = useSetAtom(albumScrollState)
+  const { searchText } = useAtomValue(albumPageState)
+  const { isWideScreen } = useAtomValue(globalData)
+  const setAlbumPageState = useSetAtom(albumPageState)
 
   const fetchData = useCallback((pageNum: number) => {
     if (searchText) {

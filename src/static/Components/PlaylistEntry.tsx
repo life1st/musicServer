@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import { ROUTES } from '../consts'
 import { getPlaylists } from '../API/playlistApi'
 import { handleCreate } from '../utils/playlistHelper'
-import { useRecoilValue, useSetRecoilState } from 'recoil'
+import { useAtomValue, useSetAtom } from 'jotai'
 import { playlistState } from '../model/playlist'
 import { Playlist as IPlaylist } from '../../types/Playlist'
 import { Svg } from './Svg'
@@ -33,8 +33,8 @@ const PlaylistItem = (props: IPlaylist & {
 }
 
 const PlaylistEntry = (props) => {
-    const { list: playlists, loading } = useRecoilValue(playlistState)
-    const setPlaylists = useSetRecoilState(playlistState)
+    const { list: playlists, loading } = useAtomValue(playlistState)
+    const setPlaylists = useSetAtom(playlistState)
     const fetchData = async () => {
         setPlaylists(prev => ({
             ...prev,

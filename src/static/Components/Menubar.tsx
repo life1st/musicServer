@@ -1,8 +1,7 @@
 import * as React from 'react'
 import * as style from './styles/Menubar.module.less'
 import cls from 'classnames'
-import { useRecoilValue } from 'recoil'
-import { CSSTransition } from 'react-transition-group'
+import { useAtomValue } from 'jotai'
 import { Svg } from './Svg'
 import { useNavigate, useMatch } from 'react-router-dom'
 import { albumDetailState } from '../model/albumDetail'
@@ -12,7 +11,7 @@ const { useMemo, useRef } = React
 
 const MenuBar = (props) => {
   const navigator = useNavigate()
-  const albumDetail = useRecoilValue(albumDetailState)
+  const albumDetail = useAtomValue(albumDetailState)
 
   const matchAlbumDetail = useMatch(ROUTES.ALBUM_DETAIL)
   const matchAlbums = useMatch(ROUTES.ALBUMS)
@@ -51,21 +50,18 @@ const MenuBar = (props) => {
   const menubarRef = useRef<HTMLDivElement>(null)
   const TRANS_TIME = 180
   return (
-    <CSSTransition
-      in={!matchPlaying}
-      nodeRef={menubarRef}
-      timeout={TRANS_TIME}
-      classNames='menubar-transition'
+    <div
+      className={cls(style.container, matchPlaying ? style.hide : '')}
+      ref={menubarRef}
+      style={{ transition: `all ${TRANS_TIME}ms` }}
     >
-      <div className={cls(style.container, matchPlaying ? style.hide : '')} ref={menubarRef} style={{transition: `all ${TRANS_TIME}ms`}}>
-        {menus.map(menu => (
-          <div key={menu.title} className={style.menuItem} onClick={menu.onClick}>
-            <Svg src={menu.icon} className={style.menuIcon} />
-            <span className={style.menuText}>{menu.title}</span>
-          </div>
-        ))}
-      </div>
-    </CSSTransition>
+      {menus.map(menu => (
+        <div key={menu.title} className={style.menuItem} onClick={menu.onClick}>
+          <Svg src={menu.icon} className={style.menuIcon} />
+          <span className={style.menuText}>{menu.title}</span>
+        </div>
+      ))}
+    </div>
   )
 }
 

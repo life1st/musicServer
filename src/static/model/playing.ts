@@ -1,24 +1,18 @@
-import { atom, selector } from 'recoil'
+import { atom } from 'jotai'
 import { Music } from '../../types/Music'
 
 export const playingState = atom<{
-  list: Music[],
-  curIndex: number | null,
+  list: Music[];
+  curIndex: number | null;
 }>({
-  key: 'playingState',
-  default: {
-    list: [],
-    curIndex: null,
-  }
+  list: [],
+  curIndex: null,
 })
 
-export const musicState = selector({
-  key: 'musicState',
-  get: ({ get }) => {
-    const {list, curIndex} = get(playingState)
+export const musicState = atom((get) => {
+  const { list, curIndex } = get(playingState)
 
-    return {
-      music: curIndex === null ? null : list[curIndex]
-    }
+  return {
+    music: curIndex === null ? null : list[curIndex],
   }
 })

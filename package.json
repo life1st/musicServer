@@ -27,6 +27,7 @@
     "classnames": "^2.3.2",
     "darkreader": "^4.9.58",
     "dayjs": "^1.11.9",
+    "jotai": "^3.1.0",
     "koa": "^2.14.2",
     "koa-bodyparser": "^4.4.1",
     "koa-compress": "^5.1.1",
@@ -36,11 +37,9 @@
     "nedb-promises": "^6.2.1",
     "node-id3": "^0.2.6",
     "pinyinlite": "^1.2.1",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.8",
-    "react-transition-group": "^4.4.5",
-    "recoil": "^0.7.7",
     "reset-css": "^5.0.1"
   },
   "devDependencies": {
@@ -49,13 +48,13 @@
     "@parcel/transformer-less": "^2.9.3",
     "@parcel/transformer-raw": "^2.9.3",
     "@types/node": "^22.20.8",
-    "@types/react": "^18.2.14",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.2",
     "nodemon": "^3.1.14",
     "parcel": "^2.9.3",
     "postcss": "^8.4.24",
     "postcss-modules": "^6.0.0",
-    "process": "^0.11.10",
     "ts-node": "^10.9.1",
     "typescript": "^5.9.3"
   }

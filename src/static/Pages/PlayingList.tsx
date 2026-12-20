@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useRecoilValue, useSetRecoilState } from 'recoil'
+import { useAtomValue, useSetAtom } from 'jotai'
 import { playingState } from '../model/playing'
 import Songlist from '../Components/Songlist'
 import Navibar from '../Components/Navibar'
@@ -8,8 +8,8 @@ import { Music } from '../../types/Music'
 const { Fragment } = React
 
 const PlayingList = () => {
-    const { list } = useRecoilValue(playingState)
-    const setPlayingState = useSetRecoilState(playingState)
+    const { list } = useAtomValue(playingState)
+    const setPlayingState = useSetAtom(playingState)
 
     const handleItemClick = (_music: Music, i: number) => {
         setPlayingState(prev => ({

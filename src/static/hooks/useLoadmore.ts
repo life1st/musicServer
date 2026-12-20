@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { RecoilState, useRecoilValue, useSetRecoilState } from 'recoil'
+import { PrimitiveAtom, useAtomValue, useSetAtom } from 'jotai'
 
 export interface listState<T> {
   list: T[];
@@ -13,7 +13,7 @@ export const useLoadmore = <T>({
   listState,
 }: {
   fetchData: (page: number, limit?: number) => Promise<any>;
-  listState: RecoilState<listState<T>>;
+  listState: PrimitiveAtom<listState<T>>;
 }, dep?: string): {
   loadNextPage: (n?: number, config?: { deps?: Array<string | undefined> }) => Promise<boolean>;
   curPage: number | null;
@@ -21,8 +21,8 @@ export const useLoadmore = <T>({
   hasMore: boolean;
   loading: boolean;
 } => {
-  const { list, curPage, loadedPages, hasMore } = useRecoilValue(listState)
-  const setListState = useSetRecoilState(listState)
+  const { list, curPage, loadedPages, hasMore } = useAtomValue(listState)
+  const setListState = useSetAtom(listState)
   const [loading, setLoading] = useState(false)
   const loadDepsRef = useRef<Array<string | undefined>>([''])
   const reqIdRef = useRef(0)

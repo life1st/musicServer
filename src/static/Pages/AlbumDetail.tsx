@@ -3,7 +3,7 @@ import * as style from './styles/AlbumDetail.module.less'
 import { useParams, useNavigate } from 'react-router-dom'
 import { ROUTES } from '../consts'
 import { useInViewport } from 'ahooks'
-import { useRecoilValue, useSetRecoilState } from 'recoil'
+import { useAtomValue, useSetAtom } from 'jotai'
 import { albumDetailState } from '../model/albumDetail'
 import { playingState } from '../model/playing'
 import { Album } from '../../types/Album'
@@ -19,9 +19,9 @@ const { Fragment, useEffect, useRef } = React
 
 const AlbumDetail = (props) => {
   const { albumId } = useParams()
-  const albumDetail = useRecoilValue(albumDetailState)
-  const setAlbumDetail = useSetRecoilState(albumDetailState)
-  const setPlaying = useSetRecoilState(playingState)
+  const albumDetail = useAtomValue(albumDetailState)
+  const setAlbumDetail = useSetAtom(albumDetailState)
+  const setPlaying = useSetAtom(playingState)
   const naviTo = useNavigate()
 
   const handleBack = () => {

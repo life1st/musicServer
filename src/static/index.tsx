@@ -2,7 +2,7 @@ import * as React from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter as Router, useMatch } from 'react-router-dom'
 import debounce from 'lodash.debounce'
-import { RecoilRoot, useRecoilState } from 'recoil'
+import { Provider, useAtom } from 'jotai'
 import { globalData } from './model/global'
 import Menubar from './Components/Menubar'
 import { useGlobalTitle } from './hooks/useGlobalTitle'
@@ -31,7 +31,7 @@ const App = () => {
         }
         return {}
     }, [matchPlayer])
-    const [{ isWideScreen }, setGlobalData] = useRecoilState(globalData)
+    const [{ isWideScreen }, setGlobalData] = useAtom(globalData)
     const getScreenWidth = useCallback(debounce(() => {
         const { width } = document.body.getBoundingClientRect() || {}
         setGlobalData((_state) => ({
@@ -68,11 +68,11 @@ const App = () => {
     )
 }
 
-const root = createRoot(document.querySelector('.root'))
+const root = createRoot(document.querySelector('.root')!)
 root.render(
-    <RecoilRoot>
+    <Provider>
         <Router>
             <App />
         </Router>
-    </RecoilRoot>
+    </Provider>
 )

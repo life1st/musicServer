@@ -1,9 +1,9 @@
-import { atom } from 'recoil'
+import { atom } from 'jotai'
 
-export const artistState = atom({
-  key: 'artistState',
-  default: {
-    name: '',
-    cover: '',
-  }
+export const artistState = atom<{
+  name: string;
+  cover: string;
+}>({
+  name: '',
+  cover: '',
 })

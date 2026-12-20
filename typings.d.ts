@@ -44,7 +44,3 @@ declare module 'lodash.debounce' {
   const debounce: <T extends (...args: any[]) => any>(fn: T, wait?: number) => T & { cancel?: () => void };
   export default debounce;
 }
-
-declare module 'react-transition-group' {
-  export const CSSTransition: any;
-}

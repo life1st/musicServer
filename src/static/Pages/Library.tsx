@@ -1,7 +1,7 @@
 import * as React from 'react'
 import * as style from './styles/Library.module.less'
 import { useNavigate } from 'react-router-dom'
-import { useSetRecoilState, useRecoilValue } from 'recoil'
+import { useSetAtom, useAtomValue } from 'jotai'
 import { libraryState, libraryScrollState } from '../model/library'
 import { playingState } from '../model/playing'
 import { globalData } from '../model/global'
@@ -13,11 +13,11 @@ import { ROUTES } from '../consts'
 
 const { Fragment } = React
 const Library = (props) => {
-  const setPlaying = useSetRecoilState(playingState)
-  const memScrollTop = useRecoilValue(libraryScrollState)
-  const { isWideScreen } = useRecoilValue(globalData)
-  const setLibraryScroll = useSetRecoilState(libraryScrollState)
-  const setLibraryState = useSetRecoilState(libraryState)
+  const setPlaying = useSetAtom(playingState)
+  const memScrollTop = useAtomValue(libraryScrollState)
+  const { isWideScreen } = useAtomValue(globalData)
+  const setLibraryScroll = useSetAtom(libraryScrollState)
+  const setLibraryState = useSetAtom(libraryState)
 
   const navi = useNavigate()
 

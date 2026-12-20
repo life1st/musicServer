@@ -1,6 +1,6 @@
 import * as React from 'react'
 import * as style from './styles/Search.module.less'
-import { useRecoilValue, useSetRecoilState } from 'recoil'
+import { useAtomValue, useSetAtom } from 'jotai'
 import { playingState } from '../model/playing'
 import { searchPageState, searchListState } from '../model/search'
 import { searchMusic, scanAlbumsFromMusic } from '../API'
@@ -24,10 +24,10 @@ const Search = (props) => {
   const {
     scrollTop: memScrollTop,
     searchText,
-  } = useRecoilValue(searchPageState)
-  const setSearchState = useSetRecoilState(searchPageState)
-  const setSearchListState = useSetRecoilState(searchListState)
-  const setPlaying = useSetRecoilState(playingState)
+  } = useAtomValue(searchPageState)
+  const setSearchState = useSetAtom(searchPageState)
+  const setSearchListState = useSetAtom(searchListState)
+  const setPlaying = useSetAtom(playingState)
   const [ isEnableDark, setDark ] = useState(darkEnableStatus)
 
   const fetchData = useCallback((pageNum) => {

@@ -2,7 +2,7 @@ import * as React from 'react'
 import * as style from './styles/Artists.module.less'
 import axios from 'axios'
 import { useNavigate } from 'react-router-dom'
-import { useSetRecoilState } from 'recoil'
+import { useSetAtom } from 'jotai'
 import Cover from '../Components/Cover'
 import { Scroller } from '../Components/Scroller'
 import { albumPageState } from '../model/album'
@@ -15,11 +15,11 @@ const { useState, useEffect, useRef } = React
 
 const Artists = (props) => {
   const naviTo = useNavigate()
-  const setAlbumPageState = useSetRecoilState(albumPageState)
-  const setArtistState = useSetRecoilState(artistState)
+  const setAlbumPageState = useSetAtom(albumPageState)
+  const setArtistState = useSetAtom(artistState)
   const [ artists, setArtists ] = useState([])
   
-  const containerRef = useRef()
+  const containerRef = useRef<HTMLElement>(null)
   const BASE_WIDTH = 140
   const MIN_COLUMN = 3
   const { columnWidth, isDomReady } = useCalColumn({

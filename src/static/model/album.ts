@@ -1,31 +1,22 @@
-import { atom } from 'recoil'
+import { atom } from 'jotai'
 import { Album } from '../../types/Album'
 
 export const albumState = atom<{
   list: Album[];
   curPage: number | null;
   loadedPages: number[];
-  hasMore: boolean
+  hasMore: boolean;
 }>({
-  key: 'albumState',
-  default: {
-    list: [],
-    curPage: null,
-    loadedPages: [],
-    hasMore: true,
-  },
+  list: [],
+  curPage: null,
+  loadedPages: [],
+  hasMore: true,
 })
 
 export const albumPageState = atom<{
   searchText: string;
 }>({
-  key: 'albumPageState',
-  default: {
-    searchText: '',
-  }
+  searchText: '',
 })
 
-export const albumScrollState = atom<number>({
-  key: 'albumScrollState',
-  default: 0
-})
+export const albumScrollState = atom<number>(0)

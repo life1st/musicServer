@@ -1,7 +1,7 @@
 import * as React from 'react'
 import * as style from './styles/EditorCommon.module.less'
 import { useParams, useNavigate } from 'react-router-dom'
-import { useSetRecoilState, useRecoilValue } from 'recoil'
+import { useSetAtom, useAtomValue } from 'jotai'
 import { albumDetailState } from '../model/albumDetail'
 import { getAlbumDetail, updateAlbumDetail } from '../API'
 import Navibar from '../Components/Navibar'
@@ -12,8 +12,8 @@ const EditorForAlbum = (props) => {
   const { id } = useParams()
   const naviTo = useNavigate()
 
-  const albumMeta = useRecoilValue(albumDetailState)
-  const setAlbumMeta = useSetRecoilState(albumDetailState)
+  const albumMeta = useAtomValue(albumDetailState)
+  const setAlbumMeta = useSetAtom(albumDetailState)
   const [ meta, setMeta ] = useState<Album | null>(albumMeta)
   
   const fetchMeta = async id => {

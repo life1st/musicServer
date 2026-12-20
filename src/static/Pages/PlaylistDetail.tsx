@@ -2,7 +2,7 @@ import * as React from 'react'
 import * as style from './styles/PlaylistDetail.module.less'
 import dayJs from 'dayjs'
 import { useParams, useNavigate } from 'react-router-dom'
-import { useSetRecoilState } from 'recoil'
+import { useSetAtom } from 'jotai'
 import { playingState } from '../model/playing'
 import { getPlaylist, deletePlaylist } from '../API/playlistApi'
 import { Playlist as IPlaylist } from '../../types/Playlist'
@@ -19,7 +19,7 @@ const { useEffect, useState } = React
 const Playlist = (props) => {
     const { id } = useParams()
     const [ playlist, setPlaylist ] = useState<IPlaylist | null>(null)
-    const setPlaying = useSetRecoilState(playingState)
+    const setPlaying = useSetAtom(playingState)
     const naviTo = useNavigate()
     const fetchData = async () => {
         if (!id) return

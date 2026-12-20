@@ -3,8 +3,7 @@ import * as style from './Player.module.less'
 import { useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import cls from 'classnames'
 import { useMemoizedFn } from 'ahooks'
-import { useRecoilValue, useSetRecoilState, useRecoilState } from 'recoil'
-import { CSSTransition } from 'react-transition-group'
+import { useAtomValue, useSetAtom, useAtom } from 'jotai'
 import { ROUTES } from '../../consts'
 import { musicState, playingState } from '../../model/playing'
 import { globalData } from '../../model/global'
@@ -81,10 +80,10 @@ const Player = (props: IPlayer) => {
     const matchPlayingRoute = useMatch(ROUTES.PLAYING)
     const naviTo = useNavigate()
 
-    const { music } = useRecoilValue(musicState)
-    const { curIndex, list } = useRecoilValue(playingState)
-    const [ { themeColors, isWideScreen }, setGlobalData ] = useRecoilState(globalData)
-    const setPlaying = useSetRecoilState(playingState)
+    const { music } = useAtomValue(musicState)
+    const { curIndex, list } = useAtomValue(playingState)
+    const [ { themeColors, isWideScreen }, setGlobalData ] = useAtom(globalData)
+    const setPlaying = useSetAtom(playingState)
     const [ isPlaying, setIsPlaying ] = useState(false)
     const [ time, setTime ] = useState(0)
     const [ volume, setVolume ] = useState(1)
@@ -421,13 +420,7 @@ const Player = (props: IPlayer) => {
     return (
         <Fragment>
             <audio controls src={info.src || undefined} ref={audioRef} className={style.audioRef} />
-            <CSSTransition 
-                in={Boolean(matchPlaying)}
-                nodeRef={fullPlayerRef}
-                timeout={350}
-                classNames={'fullplayer-transition'}
-            >
-                <div className={cls(style.fullContainer, showLyric ? style.lyricMode : '', !matchPlaying ? style.hideFull : '')} ref={fullPlayerRef}>
+            <div className={cls(style.fullContainer, showLyric ? style.lyricMode : '', !matchPlaying ? style.hideFull : '')} ref={fullPlayerRef}>
                     <MemoAudioWave
                         ref={waveRef}
                         audioRef={audioRef}
@@ -513,7 +506,6 @@ const Player = (props: IPlayer) => {
                         <Svg src={icLyric} className={cls(style.icLyric, style.rbside, showLyric && style.icLyricActive)} onClick={handleOpenLyric} />
                     </div>
                 </div>
-            </CSSTransition>
             { matchPlaying ? null : (
                 <div className={style.miniContainer}>
                     <MemoCover 

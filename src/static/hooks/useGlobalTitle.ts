@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useTitle } from 'ahooks'
-import { useRecoilValue } from 'recoil'
+import { useAtomValue } from 'jotai'
 import { albumDetailState } from '../model/albumDetail'
 import { musicState } from '../model/playing'
 import { ROUTES } from '../consts'
@@ -41,8 +41,8 @@ export const useGlobalTitle = (params: {
 }) => {
   const { useMatch } = params
   const isMatchAlbumDetail = useMatch(ROUTES.ALBUM_DETAIL)
-  const albumDetail = useRecoilValue(albumDetailState)
-  const { music } = useRecoilValue(musicState)
+  const albumDetail = useAtomValue(albumDetailState)
+  const { music } = useAtomValue(musicState)
   const [ title, coverUrl ] = useMemo(() => {
     const genCoverUrl = albumId =>  `/file/album_cover/${albumId}`
     let _coverUrl = defaultFavicon

@@ -18,7 +18,7 @@ export const SearchInput = (props: Props) => {
   const { onSearch, onClear, autoFocus = true, initText = '', className } = props
   const [ searchText, setSearchText ] = useState<string>(initText)
 
-  const searchInputRef = useRef<HTMLInputElement>()
+  const searchInputRef = useRef<HTMLInputElement>(null)
   useFocus(autoFocus ? searchInputRef : undefined)
 
   useEffect(() => {

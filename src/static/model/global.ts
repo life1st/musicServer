@@ -1,12 +1,9 @@
-import { atom } from 'recoil'
+import { atom } from 'jotai'
 
 export const globalData = atom<{
   themeColors: number[][];
   isWideScreen: boolean;
 }>({
-  key: 'globalData',
-  default: {
-    themeColors: [],
-    isWideScreen: false,
-  }
+  themeColors: [],
+  isWideScreen: false,
 })

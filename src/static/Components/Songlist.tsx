@@ -3,7 +3,7 @@ import * as style from './styles/Songlist.module.less'
 import { useNavigate } from 'react-router-dom'
 import { ROUTES } from '../consts'
 import { musicState, playingState } from '../model/playing'
-import { useRecoilValue, useSetRecoilState } from 'recoil'
+import { useAtomValue, useSetAtom } from 'jotai'
 import { useMemoizedFn } from 'ahooks'
 import cls from 'classnames'
 import { Music } from '../../types/Music'
@@ -85,8 +85,8 @@ const Songlist = (props: ISonglist) => {
     list, hasMore, initScrollTop, showLoading, className, showAlbum, showTrackNumber,
     onItemClick, onReachEnd, onScroll, deleteSuccess,
   } = props
-  const { music: curPlaying } = useRecoilValue(musicState)
-  const setPlayingList = useSetRecoilState(playingState)
+  const { music: curPlaying } = useAtomValue(musicState)
+  const setPlayingList = useSetAtom(playingState)
   const naviTo = useNavigate()
 
   const handleItemClick = useMemoizedFn((item: Music, i: number) => {

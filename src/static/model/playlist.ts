@@ -1,13 +1,10 @@
-import { atom } from 'recoil'
+import { atom } from 'jotai'
 import { Playlist } from '../../types/Playlist'
 
 export const playlistState = atom<{
-    list: Playlist[];
-    loading: boolean;
+  list: Playlist[];
+  loading: boolean;
 }>({
-    key: 'playlistState',
-    default: {
-        list: [],
-        loading: false,
-    },
+  list: [],
+  loading: false,
 })

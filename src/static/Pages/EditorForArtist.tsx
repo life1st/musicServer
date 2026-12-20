@@ -2,7 +2,7 @@ import * as React from 'react'
 import * as style from './styles/EditorCommon.module.less'
 import axios from 'axios'
 import { useNavigate } from 'react-router-dom'
-import { useRecoilState } from 'recoil'
+import { useAtom } from 'jotai'
 import { artistState } from '../model/artistEditor'
 import { ROUTES } from '../consts'
 import Navibar from '../Components/Navibar'
@@ -11,7 +11,7 @@ import { toast } from '../Components/ModalBox/Toast'
 
 const { useEffect, useState } = React
 const EditorForArtist = (props) => {
-  const [artist, setArtist] = useRecoilState(artistState)
+  const [artist, setArtist] = useAtom(artistState)
   const [ covername, setCovername ] = useState('')
   const naviTo = useNavigate()
   useEffect(() => {
