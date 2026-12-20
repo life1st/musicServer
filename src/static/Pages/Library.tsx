@@ -23,25 +23,8 @@ import { ROUTES } from '../consts'
 const { Fragment, useState, useEffect, useRef, useCallback } = React
 
 const MAX_CLIENT_LOGS = 500
-const LOGS_OPEN_STORAGE_KEY = 'musicServer_scanLogsOpen'
 
 type SseState = 'connecting' | 'connected' | 'reconnecting'
-
-const readLogsOpenPref = (): boolean => {
-  try {
-    return window.sessionStorage.getItem(LOGS_OPEN_STORAGE_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-const writeLogsOpenPref = (open: boolean) => {
-  try {
-    window.sessionStorage.setItem(LOGS_OPEN_STORAGE_KEY, open ? '1' : '0')
-  } catch {
-    // ignore storage errors
-  }
-}
 
 const formatScanSummary = (status: ScanStatus) => {
   const parts = [`+${status.added}`]
@@ -91,7 +74,7 @@ const Library = () => {
   const setLibraryState = useSetAtom(libraryState)
   const [scanStatus, setScanStatus] = useState<ScanStatus | null>(null)
   const [logs, setLogs] = useState<ScanLogEntry[]>([])
-  const [logsOpen, setLogsOpen] = useState<boolean>(() => readLogsOpenPref())
+  const [logsOpen, setLogsOpen] = useState<boolean>(false)
   const [pruneMissing, setPruneMissing] = useState(false)
   const [sseState, setSseState] = useState<SseState>('connecting')
   const [refreshKey, setRefreshKey] = useState(0)
@@ -113,7 +96,6 @@ const Library = () => {
 
   const updateLogsOpen = useCallback((open: boolean) => {
     setLogsOpen(open)
-    writeLogsOpenPref(open)
   }, [])
 
   const finishScanIfNeeded = useCallback((nextStatus: ScanStatus) => {
@@ -121,8 +103,9 @@ const Library = () => {
       wasScanningRef.current = false
       toast({ text: `Scan done: ${formatScanSummary(nextStatus)}` })
       setRefreshKey(k => k + 1)
+      updateLogsOpen(false)
     }
-  }, [])
+  }, [updateLogsOpen])
 
   useEffect(() => {
     mountedRef.current = true
@@ -363,7 +346,16 @@ const Library = () => {
             <span className={sseState === 'connected' ? style.sseConnected : style.sseReconnecting}>
               {SSE_STATE_LABEL[sseState]}
             </span>
-            <span className={style.logCount}>{logs.length} lines</span>
+            <div className={style.logHeaderRight}>
+              <span className={style.logCount}>{logs.length} lines</span>
+              <button
+                type="button"
+                className={style.logCloseBtn}
+                onClick={() => updateLogsOpen(false)}
+              >
+                收起
+              </button>
+            </div>
           </div>
           <div className={style.logPanel} ref={logBoxRef}>
             {logs.length === 0 ? (
