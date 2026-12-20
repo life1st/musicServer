@@ -383,7 +383,7 @@ const Library = () => {
       <Songlist
         startNode={(
           <Fragment>
-            <li style={{ display: 'block', height: 'auto', padding: 0 }}>
+            <li style={{ display: 'block', width: '100%', maxWidth: '100%', minWidth: 0, flexShrink: 0, height: 'auto', padding: 0 }}>
               <RecommendationsHomeSection />
             </li>
             <li>

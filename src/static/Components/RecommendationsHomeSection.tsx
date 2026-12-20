@@ -15,6 +15,13 @@ import * as style from '../Pages/styles/Analytics.module.less'
 
 const { useEffect, useState, useCallback } = React
 
+function getRecommendationPath(playlist: UnifiedPlaylist): string {
+    const slug = playlist.scene
+        ? `rec-${playlist.scene}`
+        : playlist.id.replace(/:/g, '-').replace(/\s+/g, '')
+    return ROUTES.PLAYLIST.replace(':id', slug)
+}
+
 export const RecommendationsHomeSection: React.FC = () => {
     const navi = useNavigate()
     const setPlaying = useSetAtom(playingState)
@@ -43,7 +50,7 @@ export const RecommendationsHomeSection: React.FC = () => {
         e.stopPropagation()
         const songs = playlist.songs || []
         if (songs.length === 0) {
-            navi(ROUTES.PLAYLIST.replace(':id', encodeURIComponent(playlist.id)))
+            navi(getRecommendationPath(playlist))
             return
         }
         setPlaying({ list: songs, curIndex: 0 })
@@ -69,7 +76,7 @@ export const RecommendationsHomeSection: React.FC = () => {
     }
 
     return (
-        <div>
+        <div className={style.homeRoot}>
             {recommendations.length > 0 ? (
                 <div className={style.homeSection}>
                     <div className={style.sectionHeader}>
@@ -90,9 +97,7 @@ export const RecommendationsHomeSection: React.FC = () => {
                                 <div
                                     key={playlist.id}
                                     className={style.recCard}
-                                    onClick={() =>
-                                        navi(ROUTES.PLAYLIST.replace(':id', encodeURIComponent(playlist.id)))
-                                    }
+                                    onClick={() => navi(getRecommendationPath(playlist))}
                                 >
                                     <div className={style.recCardCoverWrap}>
                                         {coverAlbumId ? (
@@ -151,9 +156,7 @@ export const RecommendationsHomeSection: React.FC = () => {
                             <div
                                 key={playlist.id}
                                 className={style.pinnedRow}
-                                onClick={() =>
-                                    navi(ROUTES.PLAYLIST.replace(':id', encodeURIComponent(playlist.id)))
-                                }
+                                onClick={() => navi(getRecommendationPath(playlist))}
                             >
                                 <div className={style.pinnedCover}>
                                     {coverAlbumId ? (

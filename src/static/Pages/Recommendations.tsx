@@ -18,6 +18,13 @@ import * as style from './styles/Analytics.module.less'
 
 const { useEffect, useState, useCallback } = React
 
+function getRecommendationPath(playlist: UnifiedPlaylist): string {
+    const slug = playlist.scene
+        ? `rec-${playlist.scene}`
+        : playlist.id.replace(/:/g, '-').replace(/\s+/g, '')
+    return ROUTES.PLAYLIST.replace(':id', slug)
+}
+
 const Recommendations: React.FC = () => {
     const navi = useNavigate()
     const setPlaying = useSetAtom(playingState)
@@ -70,7 +77,7 @@ const Recommendations: React.FC = () => {
     const handlePlay = (playlist: UnifiedPlaylist) => {
         const songs = playlist.songs || []
         if (songs.length === 0) {
-            navi(ROUTES.PLAYLIST.replace(':id', encodeURIComponent(playlist.id)))
+            navi(getRecommendationPath(playlist))
             return
         }
         setPlaying({ list: songs, curIndex: 0 })
@@ -138,9 +145,7 @@ const Recommendations: React.FC = () => {
                                 <div key={playlist.id} className={style.hubCard}>
                                     <div
                                         className={style.hubMain}
-                                        onClick={() =>
-                                            navi(ROUTES.PLAYLIST.replace(':id', encodeURIComponent(playlist.id)))
-                                        }
+                                        onClick={() => navi(getRecommendationPath(playlist))}
                                     >
                                         <div className={style.hubCover}>
                                             {coverAlbumId ? (

@@ -1,6 +1,10 @@
 .pageWrap {
+  display: flex;
+  flex-direction: column;
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding-bottom: 32px;
 }
 
@@ -11,7 +15,18 @@
   gap: 14px;
 }
 
+.homeRoot {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
 .homeSection {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   padding: 10px 12px 6px;
 }
 
@@ -45,13 +60,25 @@
 
 .cardStrip {
   display: flex;
+  flex-wrap: nowrap;
   gap: 12px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
-  padding-bottom: 6px;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 8px;
+  box-sizing: border-box;
 }
 
 .recCard {
   flex: 0 0 138px;
+  width: 138px;
+  min-width: 138px;
+  max-width: 138px;
+  box-sizing: border-box;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -116,6 +143,7 @@
 }
 
 .recCardTitle {
+  width: 100%;
   font-size: 14px;
   font-weight: 600;
   color: #1f2328;
@@ -125,16 +153,26 @@
 }
 
 .recCardSub {
+  width: 100%;
   font-size: 12px;
+  line-height: 1.4;
+  min-height: 2.8em;
   color: #666;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
   overflow: hidden;
   text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 
 .moreCard {
   flex: 0 0 138px;
-  height: 182px;
+  width: 138px;
+  min-width: 138px;
+  max-width: 138px;
+  height: 202px;
   border-radius: 12px;
   border: 1px dashed rgba(75, 107, 251, 0.45);
   background: #f6f8ff;

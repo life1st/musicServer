@@ -34,10 +34,16 @@ const REC_SCENES = new Set<RecommendationScene>([
 
 function parseRecScene(rawId?: string): RecommendationScene | null {
     if (!rawId) return null
-    const decoded = decodeURIComponent(rawId)
-    if (!decoded.startsWith('rec:')) return null
-    const scene = decoded.slice(4) as RecommendationScene
-    return REC_SCENES.has(scene) ? scene : null
+    const decoded = decodeURIComponent(rawId).trim()
+    if (decoded.startsWith('rec:')) {
+        const scene = decoded.slice(4).trim() as RecommendationScene
+        return REC_SCENES.has(scene) ? scene : null
+    }
+    if (decoded.startsWith('rec-')) {
+        const scene = decoded.slice(4).trim() as RecommendationScene
+        return REC_SCENES.has(scene) ? scene : null
+    }
+    return null
 }
 
 const Playlist = () => {
@@ -155,7 +161,7 @@ const Playlist = () => {
     const loaded = isRecommended ? Boolean(recPlaylist) : Boolean(playlist)
 
     return (
-        <div>
+        <div className={style.pageContainer}>
             <Navibar title={isRecommended ? recPlaylist?.name || '推荐歌单' : playlist?.title || '歌单详情'} />
             {loaded ? (
                 <Songlist
