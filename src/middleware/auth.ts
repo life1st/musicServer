@@ -1,7 +1,17 @@
 import crypto from 'crypto'
 import { Context, Next } from 'koa'
+import type { AuthMode, AuthUserInfo } from '../types/analytics'
+import { parseUserTokensEnv, sanitizeUserId } from '../utils/analytics'
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+const PERSONALIZED_PREFIXES = [
+    '/api/auth',
+    '/api/play-events',
+    '/api/stats',
+    '/api/recommendations',
+    '/api/reports',
+]
 
 const timingSafeMatch = (expected: string, actual: string): boolean => {
     const expectedBuf = Buffer.from(expected, 'utf-8')
@@ -12,29 +22,139 @@ const timingSafeMatch = (expected: string, actual: string): boolean => {
     return crypto.timingSafeEqual(expectedBuf, actualBuf)
 }
 
-export const authMiddleware = async (ctx: Context, next: Next) => {
-    const token = process.env.MUSIC_SERVER_AUTH_TOKEN
-    if (!token) {
-        await next()
-        return
-    }
-
-    const reqPath = ctx.path || ''
-    const isProtectedPrefix = reqPath.startsWith('/api') || reqPath.startsWith('/file')
-    if (!isProtectedPrefix || SAFE_METHODS.has(ctx.method.toUpperCase())) {
-        await next()
-        return
-    }
-
+function extractRequestToken(ctx: Context): string {
     const authHeader = typeof ctx.headers.authorization === 'string'
         ? ctx.headers.authorization
         : ''
     const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader.trim())
-    const headerToken = bearerMatch
-        ? bearerMatch[1].trim()
-        : (typeof ctx.headers['x-auth-token'] === 'string' ? ctx.headers['x-auth-token'].trim() : '')
+    if (bearerMatch) {
+        return bearerMatch[1].trim()
+    }
+    return typeof ctx.headers['x-auth-token'] === 'string'
+        ? ctx.headers['x-auth-token'].trim()
+        : ''
+}
 
-    if (!headerToken || !timingSafeMatch(token, headerToken)) {
+export function resolveRequestAuth(ctx: Context): {
+    authorized: boolean
+    user: AuthUserInfo
+} {
+    const multiUsers = parseUserTokensEnv(process.env.MUSIC_SERVER_USER_TOKENS)
+    const singleToken = (process.env.MUSIC_SERVER_AUTH_TOKEN || '').trim()
+    const headerToken = extractRequestToken(ctx)
+
+    if (multiUsers.length > 0) {
+        for (const entry of multiUsers) {
+            if (headerToken && timingSafeMatch(entry.token, headerToken)) {
+                return {
+                    authorized: true,
+                    user: {
+                        userId: entry.userId,
+                        displayName: entry.displayName,
+                        authMode: 'multi_user',
+                    },
+                }
+            }
+        }
+        // 兼容同时配置了 MUSIC_SERVER_AUTH_TOKEN 的过渡期
+        if (singleToken && headerToken && timingSafeMatch(singleToken, headerToken)) {
+            return {
+                authorized: true,
+                user: {
+                    userId: 'default',
+                    displayName: 'default',
+                    authMode: 'multi_user',
+                },
+            }
+        }
+        return {
+            authorized: false,
+            user: {
+                userId: 'default',
+                displayName: 'default',
+                authMode: 'multi_user',
+            },
+        }
+    }
+
+    if (singleToken) {
+        const matched = Boolean(headerToken && timingSafeMatch(singleToken, headerToken))
+        const rawUserHeader = typeof ctx.headers['x-music-user'] === 'string'
+            ? ctx.headers['x-music-user']
+            : ''
+        const resolvedId = matched && rawUserHeader ? sanitizeUserId(rawUserHeader) : 'default'
+        return {
+            authorized: matched,
+            user: {
+                userId: resolvedId,
+                displayName: rawUserHeader.trim() || resolvedId,
+                authMode: 'single_token',
+            },
+        }
+    }
+
+    // 无鉴权模式：允许通过 X-Music-User 区分本地多成员，默认 default
+    const rawUserHeader = typeof ctx.headers['x-music-user'] === 'string'
+        ? ctx.headers['x-music-user']
+        : ''
+    const userId = sanitizeUserId(rawUserHeader)
+    return {
+        authorized: true,
+        user: {
+            userId,
+            displayName: rawUserHeader.trim() || userId,
+            authMode: 'open',
+        },
+    }
+}
+
+export function getRequestUserId(ctx: Context): string {
+    return typeof ctx.state?.userId === 'string' && ctx.state.userId
+        ? ctx.state.userId
+        : 'default'
+}
+
+export function getRequestAuthUser(ctx: Context): AuthUserInfo {
+    const authMode: AuthMode =
+        ctx.state?.authMode === 'multi_user' || ctx.state?.authMode === 'single_token'
+            ? ctx.state.authMode
+            : 'open'
+    const userId = getRequestUserId(ctx)
+    const displayName =
+        typeof ctx.state?.userDisplayName === 'string' && ctx.state.userDisplayName
+            ? ctx.state.userDisplayName
+            : userId
+    return { userId, displayName, authMode }
+}
+
+export const authMiddleware = async (ctx: Context, next: Next) => {
+    const reqPath = ctx.path || ''
+    const { authorized, user } = resolveRequestAuth(ctx)
+
+    if (authorized) {
+        ctx.state.userId = user.userId
+        ctx.state.userDisplayName = user.displayName
+        ctx.state.authMode = user.authMode
+    } else {
+        ctx.state.userId = 'default'
+        ctx.state.userDisplayName = 'default'
+        ctx.state.authMode = user.authMode
+    }
+
+    if (user.authMode === 'open') {
+        await next()
+        return
+    }
+
+    const isPersonalized = PERSONALIZED_PREFIXES.some(
+        (prefix) => reqPath === prefix || reqPath.startsWith(`${prefix}/`)
+    )
+    const isProtectedPrefix = reqPath.startsWith('/api') || reqPath.startsWith('/file')
+    const isWriteMethod = !SAFE_METHODS.has(ctx.method.toUpperCase())
+
+    // 个性化接口读写均需鉴权；其余接口保持原有“写操作需鉴权、GET 兼容放行”策略
+    const requiresAuth = isPersonalized || (isProtectedPrefix && isWriteMethod)
+    if (requiresAuth && !authorized) {
         ctx.status = 401
         ctx.body = { error: 'Unauthorized' }
         return

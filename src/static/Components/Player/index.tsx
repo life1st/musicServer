@@ -22,6 +22,7 @@ import { AudioWave, IAudioWave } from '../AudioWave'
 import { Playmode, PLAY_MODE } from './Playmode'
 import { getMusicMeta } from '../../API'
 import { getImgThemeColors } from '../../utils/color'
+import { webPlayTracker } from '../../utils/playTracker'
 
 const { Fragment, memo, useRef, useEffect, useState, useMemo, useCallback } = React
 const MemoCover = memo(Cover)
@@ -148,7 +149,11 @@ const Player = (props: IPlayer) => {
     const handlePlayPrev = useMemoizedFn(handleSwitchPlaying(PLAY_CONTROL.prev))
     const handlePlayNext = useMemoizedFn(handleSwitchPlaying(PLAY_CONTROL.next))
     const handlePlayEnd = useMemoizedFn(() => {
+        webPlayTracker.finish('completed')
         if (playMode === PLAY_MODE.singleLoop && audioRef.current) {
+            if (music) {
+                webPlayTracker.startTrack(music, (curDuration.current || 0) * 1000)
+            }
             audioRef.current.currentTime = 0
             setTimeout(handlePlay, 0);
         } else {
@@ -157,6 +162,7 @@ const Player = (props: IPlayer) => {
     })
     const handlePlayError = useMemoizedFn(async () => {
         if (!music) return
+        webPlayTracker.finish('error')
         const isSure = confirm(`play ${music.title + '-' + music.artist} error, delete it?`)
         if (isSure) {
             const {status, data} = await deleteMusic(music.id)
@@ -228,6 +234,7 @@ const Player = (props: IPlayer) => {
         setProgressPercent(0)
         curDuration.current = 0
         if (music && audio) {
+            webPlayTracker.startTrack(music)
             if (audio.readyState > 0) {
                 audio.currentTime = 0
             }
@@ -253,19 +260,30 @@ const Player = (props: IPlayer) => {
         const { duration, currentTime } = audioRef.current || {}
         if (duration && Number.isFinite(duration) && duration > 0) {
             curDuration.current = duration
+            webPlayTracker.updateDuration(duration * 1000)
             setTime(typeof currentTime === 'number' ? currentTime : 0)
         }
     })
     useEffect(() => {
         const audio = audioRef.current
         const handlePlayStatusChange = () => {
-            setIsPlaying(!audio?.paused)
+            const playing = !audio?.paused
+            setIsPlaying(playing)
+            if (playing) {
+                webPlayTracker.onPlaying()
+            } else {
+                webPlayTracker.onPaused()
+            }
+        }
+        const handlePageHide = () => {
+            webPlayTracker.finish('stopped', { keepalive: true })
         }
         audio?.addEventListener('pause', handlePlayStatusChange)
         audio?.addEventListener('play', handlePlayStatusChange)
         audio?.addEventListener('timeupdate', handlePlayTimeupdate)
         audio?.addEventListener('loadedmetadata', handleLoadedMetadata)
         audio?.addEventListener('error', handlePlayError)
+        window.addEventListener('pagehide', handlePageHide)
 
         return () => {
             audio?.removeEventListener('pause', handlePlayStatusChange)
@@ -273,6 +291,7 @@ const Player = (props: IPlayer) => {
             audio?.removeEventListener('timeupdate', handlePlayTimeupdate)
             audio?.removeEventListener('loadedmetadata', handleLoadedMetadata)
             audio?.removeEventListener('error', handlePlayError)
+            window.removeEventListener('pagehide', handlePageHide)
         }
     }, [audioRef])
 
