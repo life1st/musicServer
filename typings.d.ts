@@ -40,11 +40,6 @@ declare module 'koa-compress' {
   export default compress;
 }
 
-declare module 'md5' {
-  const md5: (input: string | Buffer) => string;
-  export default md5;
-}
-
 declare module 'pinyinlite' {
   const pinyin: (input: string) => string[][];
   export default pinyin;

@@ -1,5 +1,5 @@
+import crypto from 'crypto'
 import path from 'path'
-import md5 from 'md5'
 import { Music } from "../types/Music"
 import { Album } from "../types/Album"
 
@@ -11,13 +11,11 @@ const getPathList = (p: string) => {
 }
 
 export const getAlbumId = (music: Music) => {
-    const { album, artist, path: musicPath } = music
+    const { path: musicPath } = music
     const dirs = getPathList(musicPath)
-    const id = md5(dirs.reduce((acc, dir, i) => acc + dir, '') || 'root')
-
-    return id
+    const rawKey = dirs.reduce((acc, dir) => acc + dir, '') || 'root'
+    return crypto.createHash('md5').update(rawKey).digest('hex')
     // TODO: use config.json decide use path gen id || use mediatag
-    // return md5(`${album}${artist}`)
 }
 
 export const genAlbumInfo = (music: Music): Album => {

@@ -56,7 +56,7 @@ const run = async () => {
                 entryPoints: [entry],
                 bundle: true,
                 platform: 'node',
-                target: 'node18',
+                target: 'node22',
                 outfile,
                 minify: isBuild,
                 sourcemap: isWatch ? 'inline' : false,
@@ -64,25 +64,32 @@ const run = async () => {
             }
 
             if (isWatch) {
-                options.watch = {
-                    onRebuild(error) {
-                        if (error) {
-                            console.error(`[build ${label}] watch rebuild failed:`, error)
-                        } else {
-                            console.log(`[build ${label}] rebuilt`)
-                            if (label === 'app.js') {
-                                runServer()
+                const plugin: esbuild.Plugin = {
+                    name: `watch-${label}`,
+                    setup(build) {
+                        build.onEnd(result => {
+                            if (result.errors.length > 0) {
+                                console.error(`[build ${label}] watch rebuild failed (${result.errors.length} errors)`)
+                            } else {
+                                console.log(`[build ${label}] rebuilt`)
+                                if (label === 'app.js') {
+                                    runServer()
+                                }
                             }
-                        }
+                        })
                     },
                 }
+                const ctx = await esbuild.context({
+                    ...options,
+                    plugins: [plugin],
+                })
+                await ctx.watch()
+                console.log(`[build ${label}] watching`)
+                return
             }
 
             await esbuild.build(options)
             console.log(`[build ${label}] ok`)
-            if (isWatch && label === 'app.js') {
-                runServer()
-            }
         })
     )
 }

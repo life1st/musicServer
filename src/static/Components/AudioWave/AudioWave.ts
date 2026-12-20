@@ -21,7 +21,7 @@ class AudioWave {
   }
   audioSource?: MediaElementAudioSourceNode
   audioAnalyser?: AnalyserNode
-  private frequencyData: Uint8Array | null = null
+  private frequencyData: Uint8Array<ArrayBuffer> | null = null
   size: { width: number; height: number } = { width: 0, height: 0 }
   ratio = (typeof window !== 'undefined' && window.devicePixelRatio) || 2
   baseY = 0

@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "ahooks": "^3.7.8",
-    "axios": "^0.27.2",
+    "axios": "^1.22.0",
     "busboy": "^1.6.0",
     "classnames": "^2.3.2",
     "darkreader": "^4.9.58",
@@ -29,7 +29,6 @@
     "koa-router": "^12.0.0",
     "koa-static": "^5.0.0",
     "lodash.debounce": "^4.0.8",
-    "md5": "^2.3.0",
     "nedb-promises": "^6.2.1",
     "node-id3": "^0.2.6",
     "pinyinlite": "^1.2.1",
@@ -40,35 +39,22 @@
     "react-svg": "^15.1.21",
     "react-transition-group": "^4.4.5",
     "recoil": "^0.7.7",
-    "reset-css": "^5.0.1",
-    "zlib": "^1.0.5"
+    "reset-css": "^5.0.1"
   },
   "devDependencies": {
     "@parcel/config-default": "^2.9.3",
     "@parcel/reporter-bundle-analyzer": "^2.9.3",
     "@parcel/transformer-less": "^2.9.3",
     "@parcel/transformer-raw": "^2.9.3",
-    "@types/node": "^18.16.19",
+    "@types/node": "^22.20.8",
     "@types/react": "^18.2.14",
-    "assert": "^2.0.0",
-    "browserify-zlib": "^0.2.0",
-    "buffer": "^6.0.3",
-    "console-browserify": "^1.2.0",
-    "crypto-browserify": "^3.12.0",
-    "esbuild": "^0.14.54",
-    "events": "^3.3.0",
-    "nodemon": "^2.0.22",
+    "esbuild": "^0.28.2",
+    "nodemon": "^3.1.14",
     "parcel": "^2.9.3",
-    "path-browserify": "^1.0.1",
     "postcss": "^8.4.24",
     "postcss-modules": "^6.0.0",
     "process": "^0.11.10",
-    "querystring-es3": "^0.2.1",
-    "stream-browserify": "^3.0.0",
-    "stream-http": "^3.2.0",
     "ts-node": "^10.9.1",
-    "typescript": "^4.9.5",
-    "url": "^0.11.1",
-    "util": "^0.12.5"
+    "typescript": "^5.9.3"
   }
 }

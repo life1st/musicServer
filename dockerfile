@@ -1,11 +1,11 @@
-FROM node:20 AS builder
+FROM node:22 AS builder
 WORKDIR /usr/app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN npm install -g pnpm@12 && pnpm i --frozen-lockfile
 COPY . .
 RUN pnpm run typecheck && pnpm run test && pnpm run build && pnpm run build-fe
 
-FROM node:20-alpine
+FROM node:22-alpine
 WORKDIR /usr/app
 ENV NODE_ENV=production
 COPY --from=builder --chown=node:node /usr/app/dist ./dist
