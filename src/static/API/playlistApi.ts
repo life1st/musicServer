@@ -31,3 +31,9 @@ export const deletePlaylist = (id) => {
 
     return axios.delete(url)
 }
+
+export const addMusicToPlaylist = (playlistId: string, musicId: string) => {
+    const url = `/api/playlist/${encodeURIComponent(playlistId)}`
+
+    return axios.post(url, { id: musicId })
+}

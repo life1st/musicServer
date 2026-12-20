@@ -1,0 +1,581 @@
+.pageWrap {
+  flex: 1;
+  overflow-y: auto;
+  padding-bottom: 32px;
+}
+
+.pageInner {
+  padding: 14px 16px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.homeSection {
+  padding: 10px 12px 6px;
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.sectionTitle {
+  font-size: 16px;
+  font-weight: 700;
+  color: #1f2328;
+}
+
+.sectionHint {
+  font-size: 12px;
+  color: #777;
+}
+
+.moreBtn {
+  border: none;
+  background: transparent;
+  color: #4b6bfb;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.cardStrip {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+
+.recCard {
+  flex: 0 0 138px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.recCardCoverWrap {
+  position: relative;
+  width: 138px;
+  height: 138px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #eef1ff;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.recCardCover {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.recCardFallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  color: #4b6bfb;
+  background: linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%);
+}
+
+.recPinBadge {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.56);
+  color: #fff;
+}
+
+.recPlayBtn {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: #4b6bfb;
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(75, 107, 251, 0.35);
+}
+
+.recCardTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1f2328;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.recCardSub {
+  font-size: 12px;
+  color: #666;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.moreCard {
+  flex: 0 0 138px;
+  height: 182px;
+  border-radius: 12px;
+  border: 1px dashed rgba(75, 107, 251, 0.45);
+  background: #f6f8ff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  box-sizing: border-box;
+  cursor: pointer;
+  text-align: center;
+}
+
+.moreCardTitle {
+  font-size: 14px;
+  font-weight: 700;
+  color: #1f2328;
+}
+
+.moreCardSub {
+  font-size: 11px;
+  color: #666;
+  line-height: 1.4;
+}
+
+.pinnedSection {
+  padding: 4px 12px 6px;
+}
+
+.pinnedRow {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  cursor: pointer;
+}
+
+.pinnedCover {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #eef2ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #4b6bfb;
+  font-size: 14px;
+}
+
+.pinnedInfo {
+  flex: 1;
+  min-width: 0;
+}
+
+.pinnedTitleLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pinnedTitle {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1f2328;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #eef2ff;
+  color: #4b6bfb;
+  flex-shrink: 0;
+}
+
+.pinnedSub {
+  font-size: 12px;
+  color: #666;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ghostBtn {
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  background: #fff;
+  color: #444;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.primaryBtn {
+  border: none;
+  background: #4b6bfb;
+  color: #fff;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dangerBtn {
+  border: 1px solid #dc2626;
+  background: #fff;
+  color: #dc2626;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.card {
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.statsEntryCard {
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.statsEntryMain {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  cursor: pointer;
+}
+
+.statsEntryIcon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #eef2ff;
+  color: #4b6bfb;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  flex-shrink: 0;
+}
+
+.statsQuickRow {
+  display: flex;
+  gap: 10px;
+  padding: 0 14px 12px;
+}
+
+.statsQuickPill {
+  flex: 1;
+  border: none;
+  background: #eef2ff;
+  color: #4b6bfb;
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hubList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hubCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.hubMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.hubCover {
+  width: 58px;
+  height: 58px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #eef2ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #4b6bfb;
+  font-size: 22px;
+}
+
+.hubActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.pillRow {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.pill {
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: #fff;
+  color: #555;
+  border-radius: 9px;
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pillActive {
+  border-color: #4b6bfb;
+  background: #eef2ff;
+  color: #4b6bfb;
+  font-weight: 700;
+}
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.kpiCard {
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kpiLabel {
+  font-size: 12px;
+  color: #666;
+}
+
+.kpiValue {
+  font-size: 19px;
+  font-weight: 700;
+  color: #1f2328;
+}
+
+.kpiSub {
+  font-size: 11px;
+  color: #888;
+}
+
+.trendScroll {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  overflow-x: auto;
+  padding-top: 8px;
+}
+
+.barCol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 28px;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.barTrack {
+  height: 92px;
+  display: flex;
+  align-items: flex-end;
+}
+
+.barFill {
+  width: 14px;
+  border-radius: 4px;
+  background: #4b6bfb;
+}
+
+.barLabel {
+  font-size: 10px;
+  color: #888;
+}
+
+.hourGrid {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding-top: 8px;
+}
+
+.hourCol {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.hourTrack {
+  height: 68px;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.hourBar {
+  width: 72%;
+  border-radius: 3px;
+}
+
+.hourLabel {
+  font-size: 10px;
+  color: #888;
+  height: 14px;
+}
+
+.rankRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+  cursor: pointer;
+}
+
+.rankNum {
+  width: 22px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: #888;
+  flex-shrink: 0;
+}
+
+.rankTop {
+  color: #4b6bfb;
+  font-weight: 700;
+}
+
+.rankCover {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: #eef2ff;
+}
+
+.rankInfo {
+  flex: 1;
+  min-width: 0;
+}
+
+.rankTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1f2328;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rankSub {
+  font-size: 12px;
+  color: #666;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rankCount {
+  font-size: 12px;
+  font-weight: 600;
+  color: #555;
+  flex-shrink: 0;
+}
+
+.tagsRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.personaTag {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #eef2ff;
+  color: #4b6bfb;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.emptyText {
+  text-align: center;
+  color: #888;
+  font-size: 14px;
+  padding: 40px 12px;
+}
+
+.dateHeader {
+  font-size: 12px;
+  font-weight: 700;
+  color: #666;
+  padding: 12px 0 6px;
+}
+
+.recDetailActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}

@@ -16,6 +16,7 @@ import {
 } from '../API'
 import Songlist from '../Components/Songlist'
 import { PlaylistEntry } from '../Components/PlaylistEntry'
+import { RecommendationsHomeSection } from '../Components/RecommendationsHomeSection'
 import { toast } from '../Components/ModalBox/Toast'
 import { ROUTES } from '../consts'
 
@@ -382,6 +383,9 @@ const Library = () => {
       <Songlist
         startNode={(
           <Fragment>
+            <li style={{ display: 'block', height: 'auto', padding: 0 }}>
+              <RecommendationsHomeSection />
+            </li>
             <li>
               <PlaylistEntry />
             </li>
