@@ -150,7 +150,7 @@ const runWorker = async (targetDir: string, fixtureDir: string, configDir: strin
 }
 
 const getBundleSizes = async (distDir: string) => {
-    const files = ['app.js', 'scanDir.js', 'getMusicMeta.js']
+    const files = ['app.js', 'getMusicMeta.js']
     const result: Record<string, number> = {}
     for (const file of files) {
         try {
@@ -230,7 +230,7 @@ const main = async () => {
             ['AudioWave 100 帧绘制', `${b.audioWave100Ms} ms`, `${n.audioWave100Ms} ms`, `${current.audioWave.draw100FramesMs} ms`, `RAF=${current.audioWave.activeRafAfter10Starts}`],
             ['Albums 去重 (2,000×20)', `${b.albumDedupMs} ms`, `${n.albumDedupMs} ms`, `${current.albumDedup.totalMs} ms`, `${(b.albumDedupMs / Math.max(0.01, current.albumDedup.totalMs)).toFixed(1)}x vs 基线`],
             ['TypeScript 错误 / 单测通过数', `${b.tscErrors} / ${b.testsPassed}`, `${n.tscErrors} / ${n.testsPassed}`, `${report.engineering.tscErrors} / ${report.engineering.testsPassed}`, '零报错'],
-            ['构建产物体积 app / scanDir / getMusicMeta', '1842.0 / 512.7 / 513.0 KB', '1827.0 / 507.7 / 515.2 KB', `${formatKb(bundles['app.js'])} / ${formatKb(bundles['scanDir.js'])} / ${formatKb(bundles['getMusicMeta.js'])}`, '@seald-io/nedb + music-metadata'],
+            ['构建产物体积 app / getMusicMeta', '1842.0 / 513.0 KB', '1827.0 / 515.2 KB', `${formatKb(bundles['app.js'])} / ${formatKb(bundles['getMusicMeta.js'])}`, '@seald-io/nedb + music-metadata'],
         ]
 
         console.log('| 指标 | Baseline (`5def149`) | NeDB 索引版 (`8d3fba1`) | 当前 `@seald-io/nedb` + 现代栈 | 对比 |')

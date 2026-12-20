@@ -1,9 +1,22 @@
 import fs from 'fs/promises'
 import path from 'path'
+import { Tags } from 'node-id3'
 import { getFileId, getFileIdFromStream, getMusicID3 } from './file'
 import { genCoverInfo } from './cover'
 import { isMp3File, parseAudioMetadata } from './audioMetadata'
+import { getAlbumId } from './album'
+import { COVER_DIR } from './path'
 import { Music } from '../types/Music'
+
+const LARGE_MP3_THRESHOLD = 16 * 1024 * 1024
+
+export interface GetMusicDataOptions {
+  extractCover?: boolean;
+  fallbackCoverPath?: string;
+  knownAlbumCovers?: Set<string>;
+  stat?: { size: number; mtimeMs: number };
+  musicDir?: string;
+}
 
 export const genMusicKeyword = (music: Music) => {
   const {
@@ -34,16 +47,96 @@ export const genMusicKeyword = (music: Music) => {
   }).join(' ')
 }
 
+const hasEmbeddedId3Image = (id3Tags?: Tags): boolean => {
+  if (!id3Tags) return false
+  const { image } = id3Tags
+  return typeof image !== 'string' && Boolean(image?.imageBuffer)
+}
+
+const applyCover = async (params: {
+  meta: Music;
+  albumId: string;
+  shouldExtractCover: boolean;
+  existingCoverUrl: string;
+  id3Tags?: Tags;
+  coverBuf?: Buffer;
+  fallbackCoverPath?: string;
+  knownAlbumCovers?: Set<string>;
+}) => {
+  const {
+    meta,
+    albumId,
+    shouldExtractCover,
+    existingCoverUrl,
+    id3Tags,
+    coverBuf,
+    fallbackCoverPath,
+    knownAlbumCovers,
+  } = params
+
+  if (existingCoverUrl) {
+    meta.coverUrl = existingCoverUrl
+    return
+  }
+
+  if (!shouldExtractCover) {
+    return
+  }
+
+  if (coverBuf || hasEmbeddedId3Image(id3Tags)) {
+    const { coverId, coverUrl } = await genCoverInfo({
+      music: meta,
+      id3Tags,
+      coverBuf,
+      albumId,
+    })
+    if (coverId) meta.coverId = coverId
+    if (coverUrl) {
+      meta.coverUrl = coverUrl
+      knownAlbumCovers?.add(albumId)
+    }
+    return
+  }
+
+  if (fallbackCoverPath) {
+    try {
+      const extCoverBuf = await fs.readFile(fallbackCoverPath)
+      const { coverId, coverUrl } = await genCoverInfo({
+        music: meta,
+        coverBuf: extCoverBuf,
+        albumId,
+      })
+      if (coverId) meta.coverId = coverId
+      if (coverUrl) {
+        meta.coverUrl = coverUrl
+        knownAlbumCovers?.add(albumId)
+      }
+    } catch {
+      // ignore unreadable fallback cover file
+    }
+  }
+}
+
 export const getMusicData = async (
   musicPath: string,
-  options?: { extractCover?: boolean }
+  options?: GetMusicDataOptions
 ): Promise<Music> => {
-  if (!isMp3File(musicPath)) {
-    const [id, stat, parsed] = await Promise.all([
-      getFileIdFromStream(musicPath),
-      fs.stat(musicPath),
-      parseAudioMetadata(musicPath, { skipCovers: !options?.extractCover }).catch(() => ({})),
-    ])
+  const stat = options?.stat ?? await fs.stat(musicPath)
+  const albumId = getAlbumId({ path: musicPath } as Music, options?.musicDir)
+  let shouldExtractCover = Boolean(options?.extractCover)
+  let existingCoverUrl = ''
+
+  if (shouldExtractCover && options?.knownAlbumCovers?.has(albumId)) {
+    shouldExtractCover = false
+    existingCoverUrl = path.join(COVER_DIR, `${albumId}.jpg`)
+  }
+
+  const mtimeMs = Math.floor(stat.mtimeMs)
+
+  if (!isMp3File(musicPath) || stat.size > LARGE_MP3_THRESHOLD) {
+    const parsed = await parseAudioMetadata(musicPath, { skipCovers: !shouldExtractCover })
+      .catch(() => ({} as Awaited<ReturnType<typeof parseAudioMetadata>>))
+    const id = await getFileIdFromStream(musicPath)
 
     const {
       title,
@@ -54,7 +147,7 @@ export const getMusicData = async (
       trackNumber = '',
       unsynchronisedLyrics = '',
       coverBuf,
-    } = parsed as Awaited<ReturnType<typeof parseAudioMetadata>>
+    } = parsed
 
     const meta: Music = {
       id,
@@ -65,6 +158,7 @@ export const getMusicData = async (
       genre,
       year,
       size: stat.size,
+      mtimeMs,
       trackNumber,
       extraInfo: {
         trackNumber,
@@ -72,20 +166,20 @@ export const getMusicData = async (
       },
     }
 
-    if (options?.extractCover && coverBuf) {
-      const { coverId, coverUrl } = await genCoverInfo({ music: meta, coverBuf })
-      if (coverId) meta.coverId = coverId
-      if (coverUrl) meta.coverUrl = coverUrl
-    }
+    await applyCover({
+      meta,
+      albumId,
+      shouldExtractCover,
+      existingCoverUrl,
+      coverBuf,
+      fallbackCoverPath: options?.fallbackCoverPath,
+      knownAlbumCovers: options?.knownAlbumCovers,
+    })
 
     return meta
   }
 
-  const [buf, stat] = await Promise.all([
-    fs.readFile(musicPath),
-    fs.stat(musicPath),
-  ])
-
+  const buf = await fs.readFile(musicPath)
   const [id, info] = await Promise.all([
     getFileId(buf),
     getMusicID3(buf),
@@ -99,7 +193,7 @@ export const getMusicData = async (
   let fallbackCoverBuf: Buffer | undefined
   if (!title && !artist && !album) {
     try {
-      const parsed = await parseAudioMetadata(musicPath, { skipCovers: !options?.extractCover })
+      const parsed = await parseAudioMetadata(musicPath, { skipCovers: !shouldExtractCover })
       title = parsed.title || title
       artist = parsed.artist || artist
       album = parsed.album || album
@@ -122,6 +216,7 @@ export const getMusicData = async (
     genre,
     year,
     size: stat.size,
+    mtimeMs,
     trackNumber,
     extraInfo: {
       trackNumber,
@@ -129,15 +224,16 @@ export const getMusicData = async (
     },
   }
 
-  if (options?.extractCover) {
-    const { coverId, coverUrl } = await genCoverInfo({
-      music: meta,
-      id3Tags: info,
-      coverBuf: fallbackCoverBuf,
-    })
-    if (coverId) meta.coverId = coverId
-    if (coverUrl) meta.coverUrl = coverUrl
-  }
+  await applyCover({
+    meta,
+    albumId,
+    shouldExtractCover,
+    existingCoverUrl,
+    id3Tags: info,
+    coverBuf: fallbackCoverBuf,
+    fallbackCoverPath: options?.fallbackCoverPath,
+    knownAlbumCovers: options?.knownAlbumCovers,
+  })
 
   return meta
 }

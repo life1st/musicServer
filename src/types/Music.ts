@@ -7,6 +7,7 @@ export interface Music {
     genre: string;
     year?: string;
     size: string | number;
+    mtimeMs?: number;
     albumId?: string;
     coverId?: string;
     coverUrl?: string;

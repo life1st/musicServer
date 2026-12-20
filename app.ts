@@ -8,6 +8,7 @@ import { STATIC_DIR } from './src/utils/path'
 import { staticHandler } from './src/routers/static'
 import { errorHandler } from './src/middleware/errorHandler'
 import { authMiddleware } from './src/middleware/auth'
+import { library } from './src/controller/library'
 
 const app = new Koa()
 
@@ -49,6 +50,16 @@ server.keepAliveTimeout = 65_000
 server.headersTimeout = 66_000
 server.requestTimeout = 0
 
+const rawScanIntervalMin = process.env.MUSIC_SERVER_SCAN_INTERVAL_MIN
+const scanIntervalMin = rawScanIntervalMin ? Number.parseInt(rawScanIntervalMin, 10) : 0
+let scanTimer: NodeJS.Timeout | null = null
+if (Number.isFinite(scanIntervalMin) && scanIntervalMin > 0) {
+    scanTimer = setInterval(() => {
+        void library.scan({ skipExist: true, skipDeleted: true, checkModified: true })
+    }, scanIntervalMin * 60_000)
+    scanTimer.unref()
+}
+
 let shuttingDown = false
 const shutdown = (signal: string) => {
     if (shuttingDown) {
@@ -56,6 +67,11 @@ const shutdown = (signal: string) => {
     }
     shuttingDown = true
     console.log(`[server] received ${signal}, closing gracefully...`)
+    if (scanTimer) {
+        clearInterval(scanTimer)
+        scanTimer = null
+    }
+    library.stopScan()
     const forceTimer = setTimeout(() => {
         console.error('[server] forced shutdown after timeout')
         process.exit(1)

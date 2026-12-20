@@ -2,16 +2,46 @@ import axios from 'axios'
 import { Album } from '../../types/Album'
 import { Music } from '../../types/Music'
 
+export interface ScanConfig {
+    skipExist?: boolean;
+    skipDeleted?: boolean;
+    checkModified?: boolean;
+    pruneMissing?: boolean;
+}
+
+export interface ScanStatus {
+    isScanning: boolean;
+    phase: 'idle' | 'discovering' | 'parsing' | 'pruning' | 'compacting';
+    discovered: number;
+    queued: number;
+    processed: number;
+    added: number;
+    updated: number;
+    skipped: number;
+    pruned: number;
+    failed: number;
+    workerCount: number;
+    startedAt: number | null;
+    lastFinishedAt: number | null;
+    lastDurationMs: number | null;
+    waiting: string[];
+    errors: Array<{ path: string; error: string }>;
+}
+
 export const getLibrary = (pageNum: number) => {
     const url = '/api/music_list/' + pageNum
 
     return axios.get(url)
 }
 
-export const scanLibrary = () => {
+export const scanLibrary = (config?: ScanConfig) => {
     const url = '/api/scan'
 
-    return axios.post(url)
+    return axios.post(url, config)
+}
+
+export const getScanStatus = () => {
+    return axios.get<ScanStatus>('/api/scan/status')
 }
 
 export const scanAlbumsFromMusic = () => {

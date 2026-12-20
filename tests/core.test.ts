@@ -627,6 +627,178 @@ const main = async () => {
                 ;(global as any).window = origWin
             }
         })
+
+        await runTest('computeScanWorkerCount: low-spec safe caps and env override', () => {
+            const { computeScanWorkerCount } = require('../src/utils/scanner') as typeof import('../src/utils/scanner')
+            const mb = 1024 * 1024
+            assert.strictEqual(computeScanWorkerCount({ envConcurrency: '', cpuCount: 1, totalMemBytes: 2048 * mb }), 1)
+            assert.strictEqual(computeScanWorkerCount({ envConcurrency: '', cpuCount: 2, totalMemBytes: 2048 * mb }), 1)
+            assert.strictEqual(computeScanWorkerCount({ envConcurrency: '', cpuCount: 4, totalMemBytes: 512 * mb }), 1)
+            assert.strictEqual(computeScanWorkerCount({ envConcurrency: '', cpuCount: 4, totalMemBytes: 2048 * mb }), 3)
+            assert.strictEqual(computeScanWorkerCount({ envConcurrency: '', cpuCount: 8, totalMemBytes: 16384 * mb }), 4)
+            assert.strictEqual(computeScanWorkerCount({ envConcurrency: '6', cpuCount: 2, totalMemBytes: 512 * mb }), 6)
+            assert.strictEqual(computeScanWorkerCount({ envConcurrency: '99', cpuCount: 8, totalMemBytes: 16384 * mb }), 16)
+        })
+
+        await runTest('scanDirectoryTree & shouldIgnoreEntry: ignores junk/dot files, keeps normal albums, detects covers, breaks symlink loops', async () => {
+            const { scanDirectoryTree, shouldIgnoreEntry } = require('../src/utils/scanner') as typeof import('../src/utils/scanner')
+            assert.strictEqual(shouldIgnoreEntry('._track.mp3'), true)
+            assert.strictEqual(shouldIgnoreEntry('.DS_Store'), true)
+            assert.strictEqual(shouldIgnoreEntry('@eaDir'), true)
+            assert.strictEqual(shouldIgnoreEntry('My Streams Album'), false)
+            assert.strictEqual(shouldIgnoreEntry('customIgnore', new Set(['customIgnore'])), true)
+
+            const treeRoot = path.join(tmpRoot, 'scan_tree_test')
+            const albumDir = path.join(treeRoot, 'My Streams Album')
+            const eaDir = path.join(treeRoot, '@eaDir')
+            await fs.mkdir(albumDir, { recursive: true })
+            await fs.mkdir(eaDir, { recursive: true })
+            await fs.writeFile(path.join(albumDir, 'keep.mp3'), Buffer.alloc(16, 1))
+            await fs.writeFile(path.join(albumDir, '._fake.mp3'), Buffer.alloc(16, 2))
+            await fs.writeFile(path.join(albumDir, '.DS_Store'), Buffer.alloc(8, 0))
+            await fs.writeFile(path.join(albumDir, 'cover.jpg'), Buffer.from('best-cover'))
+            await fs.writeFile(path.join(albumDir, 'folder.png'), Buffer.from('fallback-cover'))
+            await fs.writeFile(path.join(eaDir, 'skip.mp3'), Buffer.alloc(16, 3))
+            await fs.symlink(treeRoot, path.join(albumDir, 'loop'))
+
+            const res = await scanDirectoryTree(treeRoot, { dirConcurrency: 4 })
+            assert.strictEqual(res.rootReadable, true)
+            assert.strictEqual(res.errors.length, 0)
+            assert.deepStrictEqual(res.musicFiles, [path.join(albumDir, 'keep.mp3')])
+            assert.strictEqual(res.dirCovers.get(albumDir), path.join(albumDir, 'cover.jpg'))
+        })
+
+        await runTest('getAlbumId: preserves legacy /music MD5 and supports custom musicDir', () => {
+            const crypto = require('crypto') as typeof import('crypto')
+            const { getAlbumId } = require('../src/utils/album') as typeof import('../src/utils/album')
+            const md5 = (s: string) => crypto.createHash('md5').update(s).digest('hex')
+
+            assert.strictEqual(
+                getAlbumId({ path: '/music/Artist/Album/track.mp3' } as any, '/music'),
+                md5('ArtistAlbum'),
+            )
+            assert.strictEqual(
+                getAlbumId({ path: '/music/track.mp3' } as any, '/music'),
+                md5('root'),
+            )
+            assert.strictEqual(
+                getAlbumId({ path: '/tmp/custom-lib/Jazz/Night/track.mp3' } as any, '/tmp/custom-lib'),
+                md5('JazzNight'),
+            )
+        })
+
+        await runTest('library.runScan: e2e initial scan, coverless no-reread, incremental skip, modify update, and pruneMissing', async () => {
+            const coverUtil = require('../src/utils/cover') as any
+            const { albumModel } = require('../src/model/albumModel') as typeof import('../src/model/albumModel')
+
+            const makeFlac = (title: string, artist: string, album: string) => {
+                const encodeVorbisString = (str: string) => {
+                    const buf = Buffer.from(str, 'utf-8')
+                    const len = Buffer.alloc(4)
+                    len.writeUInt32LE(buf.length, 0)
+                    return Buffer.concat([len, buf])
+                }
+                const comments = [`TITLE=${title}`, `ARTIST=${artist}`, `ALBUM=${album}`]
+                const commentCount = Buffer.alloc(4)
+                commentCount.writeUInt32LE(comments.length, 0)
+                const vorbisBody = Buffer.concat([
+                    encodeVorbisString('scanTest'),
+                    commentCount,
+                    ...comments.map(encodeVorbisString),
+                ])
+                const streamInfoHeader = Buffer.from([0x00, 0x00, 0x00, 0x22])
+                const streamInfoBody = Buffer.alloc(34, 0)
+                streamInfoBody[10] = 0x0a
+                streamInfoBody[11] = 0xc4
+                streamInfoBody[12] = 0x42
+                streamInfoBody[13] = 0xf0
+                const vorbisHeader = Buffer.alloc(4)
+                vorbisHeader[0] = 0x84
+                vorbisHeader[1] = (vorbisBody.length >>> 16) & 0xff
+                vorbisHeader[2] = (vorbisBody.length >>> 8) & 0xff
+                vorbisHeader[3] = vorbisBody.length & 0xff
+                return Buffer.concat([Buffer.from('fLaC', 'ascii'), streamInfoHeader, streamInfoBody, vorbisHeader, vorbisBody])
+            }
+
+            const scanRoot = path.join(tmpRoot, 'e2e_scan_music')
+            const albumADir = path.join(scanRoot, 'ArtistA', 'AlbumA')
+            const albumBDir = path.join(scanRoot, 'ArtistB', 'AlbumB')
+            await fs.mkdir(albumADir, { recursive: true })
+            await fs.mkdir(albumBDir, { recursive: true })
+
+            const mp3Path = path.join(albumADir, 'song1.mp3')
+            const flacPath = path.join(albumBDir, 'song2.flac')
+            const extCoverPath = path.join(albumADir, 'cover.jpg')
+            const mp3Buf = ID3.write({ title: 'Scan One', artist: 'ArtistA', album: 'AlbumA' }, Buffer.alloc(1024, 0x33))
+            await fs.writeFile(mp3Path, mp3Buf)
+            await fs.writeFile(extCoverPath, Buffer.from('external-cover-jpeg-data'))
+            await fs.writeFile(flacPath, makeFlac('Scan Two', 'ArtistB', 'AlbumB'))
+
+            const origGenCoverInfo = coverUtil.genCoverInfo
+            const coverCalls: string[] = []
+            coverUtil.genCoverInfo = async (params: any) => {
+                coverCalls.push(params.music.path)
+                return origGenCoverInfo(params)
+            }
+
+            try {
+                // Remove tracks inserted by earlier tests so pruneMissing only sees scanRoot tracks
+                await libraryModel.deleteMusic('song-1', { saveToDel: false })
+                await libraryModel.deleteMusic('range-1', { saveToDel: false })
+
+                // 1. Initial scan (serial in-process)
+                const s1 = await library.runScan({ musicDir: scanRoot, workerCount: 1, pruneMissing: true })
+                assert.strictEqual(s1.isScanning, false)
+                assert.strictEqual(s1.phase, 'idle')
+                assert.strictEqual(s1.discovered, 2)
+                assert.strictEqual(s1.added, 2)
+                assert.strictEqual(s1.updated, 0)
+                assert.strictEqual(s1.skipped, 0)
+                assert.strictEqual(s1.failed, 0)
+                assert.strictEqual(s1.pruned, 0)
+
+                // genCoverInfo must NOT be called for coverless FLAC
+                assert.deepStrictEqual(coverCalls, [mp3Path])
+                const [song1] = await libraryModel.getMusicBy({ path: mp3Path })
+                const [song2] = await libraryModel.getMusicBy({ path: flacPath })
+                assert.ok(song1?.coverUrl)
+                assert.strictEqual(typeof song1?.mtimeMs, 'number')
+                assert.strictEqual(song2?.title, 'Scan Two')
+                assert.strictEqual(song2?.coverUrl, undefined)
+
+                // 2. Incremental rescan skips both unchanged tracks
+                const s2 = await library.runScan({ musicDir: scanRoot, workerCount: 1, pruneMissing: true })
+                assert.strictEqual(s2.discovered, 2)
+                assert.strictEqual(s2.added, 0)
+                assert.strictEqual(s2.updated, 0)
+                assert.strictEqual(s2.skipped, 2)
+                assert.strictEqual(s2.pruned, 0)
+
+                // 3. Modified track triggers update
+                await fs.writeFile(flacPath, makeFlac('Scan Two Modified', 'ArtistB', 'AlbumB'))
+                const future = new Date(Date.now() + 5000)
+                await fs.utimes(flacPath, future, future)
+                const s3 = await library.runScan({ musicDir: scanRoot, workerCount: 1, pruneMissing: true })
+                assert.strictEqual(s3.updated, 1)
+                assert.strictEqual(s3.skipped, 1)
+                assert.strictEqual(s3.added, 0)
+                const [song2Updated] = await libraryModel.getMusicBy({ path: flacPath })
+                assert.strictEqual(song2Updated?.title, 'Scan Two Modified')
+
+                // 4. Prune missing track and empty album
+                const albumBId = song2Updated?.albumId
+                assert.ok(albumBId)
+                await fs.unlink(flacPath)
+                const s4 = await library.runScan({ musicDir: scanRoot, workerCount: 1, pruneMissing: true })
+                assert.strictEqual(s4.pruned, 1)
+                assert.strictEqual(s4.skipped, 1)
+                assert.strictEqual((await libraryModel.getMusicBy({ path: flacPath })).length, 0)
+                assert.strictEqual(await libraryModel.getDeletedMusic({ path: flacPath }), null)
+                assert.strictEqual(await albumModel.getAlbum(albumBId!), null)
+            } finally {
+                coverUtil.genCoverInfo = origGenCoverInfo
+            }
+        })
     } finally {
         await fs.rm(tmpRoot, { recursive: true, force: true })
     }

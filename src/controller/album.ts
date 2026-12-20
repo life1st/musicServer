@@ -107,9 +107,10 @@ export class Album {
         )
     }
 
-    async updateAlbumBy({ music, album }: {
+    async updateAlbumBy({ music, album, skipCoverExtract }: {
         music?: Music;
         album?: IAlbum;
+        skipCoverExtract?: boolean;
     }) {
         let hasUpdate = false
         let albumInfo: IAlbum | null = null
@@ -120,10 +121,12 @@ export class Album {
             if (music.coverId && music.coverUrl) {
                 albumInfo.coverId = music.coverId
                 albumInfo.coverUrl = music.coverUrl
-            } else if (!albumInfo.coverId) {
+            } else if (!skipCoverExtract && !albumInfo.coverId) {
                 const { coverId, coverUrl } = await genCoverInfo({ music })
                 if (coverId) albumInfo.coverId = coverId
                 if (coverUrl) albumInfo.coverUrl = coverUrl
+            } else if (music.coverUrl) {
+                albumInfo.coverUrl = music.coverUrl
             }
             musicId = music.id
         } else if (album) {
@@ -138,6 +141,55 @@ export class Album {
         }
 
         return hasUpdate ? albumInfo : null
+    }
+
+    async updateAlbumsBatch(items: Array<{ music: Music }>, musicDir?: string): Promise<Map<string, IAlbum>> {
+        const aggregated = new Map<string, { albumInfo: IAlbum; musicIds: Set<string> }>()
+
+        for (const { music } of items) {
+            const info = genAlbumInfo(music, musicDir)
+            if (music.coverId) info.coverId = music.coverId
+            if (music.coverUrl) info.coverUrl = music.coverUrl
+
+            const existing = aggregated.get(info.albumId)
+            if (!existing) {
+                aggregated.set(info.albumId, {
+                    albumInfo: info,
+                    musicIds: new Set(music.id ? [music.id] : []),
+                })
+                continue
+            }
+
+            if (music.id) {
+                existing.musicIds.add(music.id)
+            }
+            const cur = existing.albumInfo
+            if (info.name && (!cur.name || (cur.name.includes('未知专辑') && !info.name.includes('未知专辑')))) {
+                cur.name = info.name
+            }
+            if (!cur.artist && info.artist) cur.artist = info.artist
+            if (!cur.year && info.year) cur.year = info.year
+            if (!cur.coverId && info.coverId) cur.coverId = info.coverId
+            if (!cur.coverUrl && info.coverUrl) cur.coverUrl = info.coverUrl
+        }
+
+        const entries = Array.from(aggregated.values()).map(({ albumInfo, musicIds }) => ({
+            albumInfo: { ...albumInfo, musicIds: Array.from(musicIds) },
+            musicIds: Array.from(musicIds),
+        }))
+
+        if (entries.length > 0) {
+            await this.model.bulkUpdateAlbums(entries)
+            for (const { albumInfo } of entries) {
+                this.album2Cover.delete(albumInfo.albumId)
+            }
+        }
+
+        const result = new Map<string, IAlbum>()
+        for (const [albumId, { albumInfo }] of aggregated.entries()) {
+            result.set(albumId, albumInfo)
+        }
+        return result
     }
 
     async deleteAlbum(albumId: string) {

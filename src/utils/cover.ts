@@ -12,11 +12,12 @@ export const genCoverInfo = async (params: {
     music: Music;
     id3Tags?: Tags;
     coverBuf?: Buffer;
+    albumId?: string;
 }): Promise<{
     coverUrl: string;
     coverId: string;
 }> => {
-    let { music, id3Tags, coverBuf } = params
+    let { music, id3Tags, coverBuf, albumId } = params
     let coverUrl = ''
     let coverId = ''
 
@@ -40,8 +41,8 @@ export const genCoverInfo = async (params: {
         }
     }
     if (coverBuf) {
-        const albumInfo = genAlbumInfo(music)
-        const savePath = await saveCoverFile(coverBuf, albumInfo.albumId)
+        const targetAlbumId = albumId || genAlbumInfo(music).albumId
+        const savePath = await saveCoverFile(coverBuf, targetAlbumId)
         if (savePath) {
             coverUrl = savePath
             coverId = await getFileId(coverBuf)

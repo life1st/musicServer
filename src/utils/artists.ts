@@ -57,6 +57,7 @@ export class ArtistsUtil {
     private legacyStorePath: string
     private saveTimer: NodeJS.Timeout | null = null
     private saveChain: Promise<void> = Promise.resolve()
+    private dirty = false
     artists: Artist[] = []
     ready: Promise<void>
 
@@ -151,7 +152,7 @@ export class ArtistsUtil {
         return null
     }
 
-    insertArtist({ name }: { name?: string }) {
+    insertArtist({ name }: { name?: string }, options?: { deferSave?: boolean }) {
         if (!name || typeof name !== 'string' || !name.trim()) {
             return
         }
@@ -163,7 +164,17 @@ export class ArtistsUtil {
             name: trimmed,
             pinyin: computePinyin(trimmed),
         })
-        this.scheduleSave()
+        this.dirty = true
+        if (!options?.deferSave) {
+            this.scheduleSave()
+        }
+    }
+
+    async flush(): Promise<void> {
+        await this.ready
+        if (this.dirty || this.saveTimer) {
+            await this.persistNow()
+        }
     }
 
     async updateArtist({ name, covername }: { name?: string; covername?: string }): Promise<boolean> {
@@ -259,6 +270,7 @@ export class ArtistsUtil {
             clearTimeout(this.saveTimer)
             this.saveTimer = null
         }
+        this.dirty = false
         const writeTask = async () => {
             getDir(this.artistsDir)
             const tmpPath = `${this.storePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`

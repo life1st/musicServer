@@ -6,10 +6,29 @@ import { parsePagination, sanitizeSearchQuery } from '../../utils/security'
 const libraryApiRoute = new Router()
 
 libraryApiRoute
+.get('/scan/status', async ctx => {
+  ctx.body = library.getScanStatus()
+})
 .post('/scan', async ctx => {
   try {
-    const [scanning, finishCount] = await library.scan((ctx.request.body || {}) as { skipExist?: boolean; skipDeleted?: boolean })
-    ctx.body = { isScan: true, waiting: scanning.slice(0, 10), finishCount }
+    const body = (ctx.request.body || {}) as {
+      skipExist?: boolean;
+      skipDeleted?: boolean;
+      checkModified?: boolean;
+      pruneMissing?: boolean;
+    }
+    const [scanning, finishCount] = await library.scan({
+      skipExist: body.skipExist,
+      skipDeleted: body.skipDeleted,
+      checkModified: body.checkModified,
+      pruneMissing: body.pruneMissing,
+    })
+    ctx.body = {
+      isScan: true,
+      waiting: scanning.slice(0, 10),
+      finishCount,
+      status: library.getScanStatus(),
+    }
   } catch (e) {
     console.error('[api/scan] failed:', e)
     ctx.throw(500, 'scan failed')

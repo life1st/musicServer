@@ -29,6 +29,76 @@ export class AlbumModel {
         this.db.stopAutocompaction()
     }
 
+    private async ensureLoaded(): Promise<void> {
+        if (this.db.autoloadPromise) {
+            await this.db.autoloadPromise
+        }
+    }
+
+    async compactDatafile(): Promise<void> {
+        await this.ensureLoaded()
+        await this.db.compactDatafileAsync()
+    }
+
+    private mergeAlbumDoc(
+        existAlbum: AlbumDoc,
+        incoming: Partial<Album>,
+        musicIds: string[] | undefined,
+        isExplicitEdit: boolean,
+    ): { merged: AlbumDoc; changed: boolean } {
+        const merged: AlbumDoc = { ...existAlbum }
+        let changed = false
+
+        for (const key of Object.keys(incoming) as Array<keyof Album>) {
+            if (key === 'musicIds' || key === 'songs') continue
+            const val = incoming[key]
+            if (key === 'coverId' || key === 'coverUrl') {
+                if (typeof val === 'string' && val.trim()) {
+                    if ((isExplicitEdit || !existAlbum[key]) && existAlbum[key] !== val) {
+                        merged[key] = val
+                        changed = true
+                    }
+                }
+                continue
+            }
+            if (key === 'name') {
+                if (typeof val === 'string' && val.trim()) {
+                    const existName = existAlbum.name || ''
+                    const incomingIsUnknown = val.includes('未知专辑')
+                    const existIsUnknown = !existName || existName.includes('未知专辑')
+                    if ((isExplicitEdit || !incomingIsUnknown || existIsUnknown) && existAlbum.name !== val) {
+                        merged.name = val
+                        changed = true
+                    }
+                }
+                continue
+            }
+            if (val !== undefined && val !== null && val !== '' && (existAlbum as any)[key] !== val) {
+                ;(merged as any)[key] = val
+                changed = true
+            }
+        }
+
+        const existingIds = Array.isArray(existAlbum.musicIds) ? existAlbum.musicIds : []
+        const toAdd = musicIds ?? (Array.isArray(incoming.musicIds) ? incoming.musicIds : undefined)
+        if (toAdd && toAdd.length > 0) {
+            const nextSet = new Set(existingIds)
+            for (const id of toAdd) {
+                if (id) nextSet.add(id)
+            }
+            if (nextSet.size !== existingIds.length) {
+                merged.musicIds = Array.from(nextSet)
+                changed = true
+            } else {
+                merged.musicIds = existingIds
+            }
+        } else {
+            merged.musicIds = existingIds
+        }
+
+        return { merged, changed }
+    }
+
     private withAlbumLock<T>(albumId: string, fn: () => Promise<T>): Promise<T> {
         const prev = this.albumLocks.get(albumId) || Promise.resolve()
         const next = prev.then(fn, fn)
@@ -89,44 +159,15 @@ export class AlbumModel {
             const isExplicitEdit = !musicId
 
             if (existAlbum) {
-                const merged: AlbumDoc = { ...existAlbum }
-
-                for (const key of Object.keys(incoming) as Array<keyof Album>) {
-                    if (key === 'musicIds' || key === 'songs') continue
-                    const val = incoming[key]
-                    if (key === 'coverId' || key === 'coverUrl') {
-                        if (typeof val === 'string' && val.trim()) {
-                            if (isExplicitEdit || !existAlbum[key]) {
-                                merged[key] = val
-                            }
-                        }
-                        continue
-                    }
-                    if (key === 'name') {
-                        if (typeof val === 'string' && val.trim()) {
-                            const existName = existAlbum.name || ''
-                            const incomingIsUnknown = val.includes('未知专辑')
-                            const existIsUnknown = !existName || existName.includes('未知专辑')
-                            if (isExplicitEdit || !incomingIsUnknown || existIsUnknown) {
-                                merged.name = val
-                            }
-                        }
-                        continue
-                    }
-                    if (val !== undefined && val !== null && val !== '') {
-                        ;(merged as any)[key] = val
-                    }
+                const { merged, changed } = this.mergeAlbumDoc(
+                    existAlbum,
+                    incoming,
+                    musicId ? [musicId] : undefined,
+                    isExplicitEdit,
+                )
+                if (!changed) {
+                    return true
                 }
-
-                const existingIds = Array.isArray(existAlbum.musicIds) ? existAlbum.musicIds : []
-                if (musicId) {
-                    merged.musicIds = Array.from(new Set(existingIds.concat(musicId)))
-                } else if (Array.isArray(incoming.musicIds)) {
-                    merged.musicIds = Array.from(new Set(existingIds.concat(incoming.musicIds)))
-                } else {
-                    merged.musicIds = existingIds
-                }
-
                 const { numAffected } = await this.db.updateAsync({ albumId }, merged, {})
                 return numAffected > 0
             }
@@ -144,6 +185,47 @@ export class AlbumModel {
             }
             return (await this.db.insertAsync(newDoc)) !== null
         })
+    }
+
+    async bulkUpdateAlbums(entries: Array<{ albumInfo: Album; musicIds: string[] }>): Promise<number> {
+        if (!Array.isArray(entries) || entries.length === 0) {
+            return 0
+        }
+        await this.ensureLoaded()
+        let changedCount = 0
+
+        for (const entry of entries) {
+            const albumId = entry?.albumInfo?.albumId
+            if (!albumId) continue
+            const updated = await this.withAlbumLock(albumId, async () => {
+                const existAlbum = await this.db.findOneAsync<AlbumDoc>({ albumId })
+                if (existAlbum) {
+                    const { merged, changed } = this.mergeAlbumDoc(
+                        existAlbum,
+                        entry.albumInfo,
+                        entry.musicIds,
+                        false,
+                    )
+                    if (!changed) return false
+                    const { numAffected } = await this.db.updateAsync({ albumId }, merged, {})
+                    return numAffected > 0
+                }
+                const newDoc: Album = {
+                    albumId,
+                    name: entry.albumInfo.name || '',
+                    artist: entry.albumInfo.artist || '',
+                    ...(entry.albumInfo.year ? { year: entry.albumInfo.year } : {}),
+                    ...(entry.albumInfo.coverId ? { coverId: entry.albumInfo.coverId } : {}),
+                    ...(entry.albumInfo.coverUrl ? { coverUrl: entry.albumInfo.coverUrl } : {}),
+                    musicIds: Array.from(new Set(entry.musicIds.filter(Boolean))),
+                }
+                return (await this.db.insertAsync(newDoc)) !== null
+            })
+            if (updated) {
+                changedCount++
+            }
+        }
+        return changedCount
     }
 
     async removeMusicFromAlbum(albumId: string, musicId: string): Promise<boolean> {
