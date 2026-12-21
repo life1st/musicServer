@@ -333,7 +333,7 @@ class Library {
                 loadKnownAlbumCovers(),
             ])
 
-            const { musicFiles, dirCovers, errors: dirErrors, rootReadable } = await scanDirectoryTree(musicDir, {
+            const { musicFiles, dirCovers, artistCovers, errors: dirErrors, rootReadable } = await scanDirectoryTree(musicDir, {
                 dirConcurrency,
                 extraIgnore,
                 signal,
@@ -639,7 +639,7 @@ class Library {
             if (!signal.aborted) {
                 this.status.phase = 'compacting'
                 this.emitStatus(true)
-                await artistUtil.flush()
+                const rebuildStats = await artistUtil.rebuildFromLibrary({ dirArtistCovers: artistCovers })
                 if (wroteLibrary) {
                     await libraryModel.compactDatafile()
                 }
@@ -647,7 +647,10 @@ class Library {
                     await albumModel.compactDatafile()
                 }
                 if (wroteLibrary || wroteAlbums) {
-                    this.emitLog('info', 'Compacted database files and flushed artists')
+                    this.emitLog(
+                        'info',
+                        `Compacted database files and rebuilt artists (${rebuildStats.total} active, ${rebuildStats.pruned} pruned)`,
+                    )
                 }
             }
         } catch (err: any) {
@@ -934,7 +937,9 @@ class Library {
                     ])
                 }
                 await albumController.updateAlbumBy({ music: musicMeta })
-                return libraryModel.updateMusic(musicMeta, { prevId: musicId })
+                const updatedResult = await libraryModel.updateMusic(musicMeta, { prevId: musicId })
+                await artistUtil.rebuildFromLibrary().catch(() => {})
+                return updatedResult
             }
         }
         return isSuccess
@@ -973,6 +978,7 @@ class Library {
                     playlistModel.removeMusicFromAllPlaylists(id),
                     music.path ? deleteCachedLyric(music.path).catch(() => false) : Promise.resolve(false),
                 ])
+                await artistUtil.rebuildFromLibrary().catch(() => {})
             }
             return RESP_STATE.success
         }

@@ -5,11 +5,22 @@ const artistsApiRoute = new Router()
 
 artistsApiRoute
 .get('/artists', async ctx => {
-  ctx.body = await artistUtil.getArtists()
+  const includeCompilation = ctx.query.includeCompilation === '1' || ctx.query.includeCompilation === 'true'
+  const albumArtistsOnly = ctx.query.albumArtistsOnly === '1' || ctx.query.albumArtistsOnly === 'true'
+  const rawSortBy = String(ctx.query.sortBy || 'pinyin')
+  const sortBy = (rawSortBy === 'songCount' || rawSortBy === 'albumCount') ? rawSortBy : 'pinyin'
+  const q = typeof ctx.query.q === 'string' ? ctx.query.q : undefined
+
+  ctx.body = await artistUtil.getArtists({
+    includeCompilation,
+    albumArtistsOnly,
+    sortBy,
+    q,
+  })
 })
 .post('/artists/scan', async ctx => {
-  await artistUtil.scan()
-  ctx.body = { status: true }
+  const result = await artistUtil.scan()
+  ctx.body = { status: true, ...result }
 })
 .post('/artist/:name', async ctx => {
   const { name } = ctx.params

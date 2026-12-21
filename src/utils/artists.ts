@@ -3,22 +3,69 @@ import fs from 'fs/promises'
 import { createReadStream } from 'fs'
 import path from 'path'
 import pinyin from 'pinyinlite'
-import { ARTISTS_DIR, UPLOAD_TMP_DIR } from './path'
+import { ARTISTS_DIR, COVER_DIR, UPLOAD_TMP_DIR } from './path'
 import { getDir } from './file'
 import { isPathInsideDir } from './security'
 import { ALLOWED_IMAGE_EXTENSIONS } from './uploadUtil'
 import { libraryModel } from '../model/libraryModel'
+import { albumModel } from '../model/albumModel'
+import {
+    computeArtistId,
+    isCompilationArtistName,
+    isUnknownArtistName,
+    normalizeArtistKey,
+    parseArtistMetadata,
+    splitArtistNames,
+} from './artistParser'
+
+export type ArtistCoverSource = 'manual' | 'local' | 'online' | 'album_fallback' | 'none'
 
 export interface Artist {
+    artistId: string;
     name: string;
+    normalizedName?: string;
     pinyin: string;
     cover?: string;
+    coverSource?: ArtistCoverSource;
+    fallbackAlbumId?: string;
+    songCount?: number;
+    albumCount?: number;
+    isAlbumArtist?: boolean;
+    isCompilation?: boolean;
+    aliases?: string[];
+    coverFetchedAt?: number;
+    coverMissAt?: number;
+}
+
+export interface ArtistOverride {
+    artistId: string;
+    name: string;
+    cover?: string;
+    coverSource?: 'manual' | 'local' | 'online';
+    aliases?: string[];
+    coverFetchedAt?: number;
+    coverMissAt?: number;
 }
 
 export interface ArtistsUtilOptions {
     artistsDir?: string;
     uploadTmpDir?: string;
+    coverDir?: string;
 }
+
+export interface GetArtistsOptions {
+    includeCompilation?: boolean;
+    albumArtistsOnly?: boolean;
+    sortBy?: 'pinyin' | 'songCount' | 'albumCount';
+    q?: string;
+}
+
+export interface RebuildArtistsOptions {
+    dirArtistCovers?: Map<string, string>;
+    pruneOrphans?: boolean;
+}
+
+const ALBUM_FALLBACK_COVER_RE = /^album_([a-f0-9]{16,64})\.(?:jpg|jpeg|png|webp)$/i
 
 const fileExists = async (filePath: string): Promise<boolean> => {
     try {
@@ -29,7 +76,7 @@ const fileExists = async (filePath: string): Promise<boolean> => {
     }
 }
 
-const computePinyin = (name: string): string => {
+export const computePinyin = (name: string): string => {
     if (!name) return ''
     try {
         return pinyin(name).reduce((acc: string, cur: string[]) => {
@@ -50,44 +97,121 @@ const safeDecode = (value: string): string => {
     }
 }
 
+const makeAlbumFallbackCoverName = (albumId: string): string => `album_${albumId}.jpg`
+
 export class ArtistsUtil {
     private artistsDir: string
     private uploadTmpDir: string
+    private coverDir: string
     private storePath: string
+    private overridesPath: string
     private legacyStorePath: string
     private saveTimer: NodeJS.Timeout | null = null
     private saveChain: Promise<void> = Promise.resolve()
     private dirty = false
+    private overrides = new Map<string, ArtistOverride>()
     artists: Artist[] = []
     ready: Promise<void>
 
     constructor(options?: ArtistsUtilOptions) {
         this.artistsDir = path.resolve(options?.artistsDir ?? ARTISTS_DIR)
         this.uploadTmpDir = path.resolve(options?.uploadTmpDir ?? UPLOAD_TMP_DIR)
+        this.coverDir = path.resolve(options?.coverDir ?? COVER_DIR)
         this.storePath = path.join(this.artistsDir, 'artists.json')
+        this.overridesPath = path.join(this.artistsDir, 'artist_overrides.json')
         this.legacyStorePath = path.join(this.artistsDir, 'artists.txt')
         getDir(this.artistsDir)
         this.ready = this.init()
     }
 
+    private normalizeLoadedArtist(item: any): Artist | null {
+        if (!item || typeof item.name !== 'string' || !item.name.trim()) return null
+        const name = item.name.trim()
+        const normalizedName = typeof item.normalizedName === 'string' && item.normalizedName.trim()
+            ? item.normalizedName.trim()
+            : normalizeArtistKey(name)
+        const artistId = typeof item.artistId === 'string' && item.artistId.trim()
+            ? item.artistId.trim()
+            : computeArtistId(name)
+        const cover = typeof item.cover === 'string' && item.cover && item.cover !== 'undefined' && item.cover !== 'null'
+            ? item.cover
+            : undefined
+        const coverSource: ArtistCoverSource = item.coverSource
+            ? item.coverSource
+            : cover
+                ? (ALBUM_FALLBACK_COVER_RE.test(cover) ? 'album_fallback' : 'manual')
+                : 'none'
+        const aliases: string[] | undefined = Array.isArray(item.aliases)
+            ? Array.from(new Set<string>(item.aliases.filter((a: unknown): a is string => typeof a === 'string' && Boolean(a.trim())).map((a: string) => a.trim())))
+            : undefined
+
+        return {
+            artistId,
+            name,
+            normalizedName,
+            pinyin: typeof item.pinyin === 'string' && item.pinyin ? item.pinyin : computePinyin(name),
+            ...(cover ? { cover } : {}),
+            coverSource,
+            ...(typeof item.fallbackAlbumId === 'string' && item.fallbackAlbumId ? { fallbackAlbumId: item.fallbackAlbumId } : {}),
+            ...(typeof item.songCount === 'number' ? { songCount: item.songCount } : {}),
+            ...(typeof item.albumCount === 'number' ? { albumCount: item.albumCount } : {}),
+            ...(typeof item.isAlbumArtist === 'boolean' ? { isAlbumArtist: item.isAlbumArtist } : {}),
+            ...(typeof item.isCompilation === 'boolean' ? { isCompilation: item.isCompilation } : {}),
+            ...(aliases && aliases.length > 0 ? { aliases } : {}),
+            ...(typeof item.coverFetchedAt === 'number' ? { coverFetchedAt: item.coverFetchedAt } : {}),
+            ...(typeof item.coverMissAt === 'number' ? { coverMissAt: item.coverMissAt } : {}),
+        }
+    }
+
     private async init(): Promise<void> {
         try {
+            if (await fileExists(this.overridesPath)) {
+                const rawOverrides = await fs.readFile(this.overridesPath, { encoding: 'utf-8' })
+                const parsedOverrides = JSON.parse(rawOverrides)
+                if (Array.isArray(parsedOverrides)) {
+                    for (const item of parsedOverrides) {
+                        if (!item || typeof item.name !== 'string' || !item.name.trim()) continue
+                        const artistId = item.artistId || computeArtistId(item.name)
+                        this.overrides.set(artistId, {
+                            artistId,
+                            name: item.name.trim(),
+                            ...(item.cover ? { cover: item.cover } : {}),
+                            ...(item.coverSource ? { coverSource: item.coverSource } : {}),
+                            ...(Array.isArray(item.aliases) && item.aliases.length > 0 ? { aliases: item.aliases } : {}),
+                            ...(typeof item.coverFetchedAt === 'number' ? { coverFetchedAt: item.coverFetchedAt } : {}),
+                            ...(typeof item.coverMissAt === 'number' ? { coverMissAt: item.coverMissAt } : {}),
+                        })
+                    }
+                }
+            }
+
             if (await fileExists(this.storePath)) {
                 const raw = await fs.readFile(this.storePath, { encoding: 'utf-8' })
                 const parsed = JSON.parse(raw)
                 if (Array.isArray(parsed)) {
                     this.artists = parsed
-                        .filter(item => item && typeof item.name === 'string' && item.name.trim())
-                        .map(item => {
-                            const cover = typeof item.cover === 'string' && item.cover && item.cover !== 'undefined'
-                                ? item.cover
-                                : undefined
-                            return {
-                                name: item.name,
-                                pinyin: typeof item.pinyin === 'string' ? item.pinyin : computePinyin(item.name),
-                                ...(cover ? { cover } : {}),
-                            }
-                        })
+                        .map(item => this.normalizeLoadedArtist(item))
+                        .filter((item): item is Artist => item !== null)
+
+                    // Seed overrides from existing manual/online/local covers if overrides file wasn't created yet
+                    for (const artist of this.artists) {
+                        if (
+                            !this.overrides.has(artist.artistId) &&
+                            ((artist.cover && artist.coverSource && artist.coverSource !== 'album_fallback' && artist.coverSource !== 'none') ||
+                                (artist.aliases && artist.aliases.length > 0))
+                        ) {
+                            this.overrides.set(artist.artistId, {
+                                artistId: artist.artistId,
+                                name: artist.name,
+                                ...(artist.cover && artist.coverSource && artist.coverSource !== 'album_fallback' && artist.coverSource !== 'none'
+                                    ? { cover: artist.cover, coverSource: artist.coverSource }
+                                    : {}),
+                                ...(artist.aliases && artist.aliases.length > 0 ? { aliases: artist.aliases } : {}),
+                                ...(artist.coverFetchedAt ? { coverFetchedAt: artist.coverFetchedAt } : {}),
+                                ...(artist.coverMissAt ? { coverMissAt: artist.coverMissAt } : {}),
+                            })
+                        }
+                    }
                     return
                 }
             }
@@ -106,11 +230,22 @@ export class ArtistsUtil {
                             const cover = rawCover && rawCover !== 'undefined' && rawCover !== 'null'
                                 ? rawCover
                                 : undefined
-                            return {
+                            const artist: Artist = {
+                                artistId: computeArtistId(name),
                                 name,
+                                normalizedName: normalizeArtistKey(name),
                                 pinyin: rawPinyin && rawPinyin !== 'undefined' ? rawPinyin : computePinyin(name),
-                                ...(cover ? { cover } : {}),
+                                ...(cover ? { cover, coverSource: 'manual' as const } : { coverSource: 'none' as const }),
                             }
+                            if (cover) {
+                                this.overrides.set(artist.artistId, {
+                                    artistId: artist.artistId,
+                                    name,
+                                    cover,
+                                    coverSource: 'manual',
+                                })
+                            }
+                            return artist
                         })
                         .filter((item): item is Artist => item !== null)
                     await this.persistNow()
@@ -121,9 +256,58 @@ export class ArtistsUtil {
         }
     }
 
-    async getArtists(): Promise<Artist[]> {
+    getAliasMap(): Map<string, string> {
+        const aliasMap = new Map<string, string>()
+        for (const override of this.overrides.values()) {
+            if (!override.aliases) continue
+            for (const alias of override.aliases) {
+                const key = normalizeArtistKey(alias)
+                if (key) {
+                    aliasMap.set(key, override.name)
+                }
+            }
+        }
+        return aliasMap
+    }
+
+    async getArtists(options?: GetArtistsOptions): Promise<Artist[]> {
         await this.ready
-        return this.artists
+        let list = this.artists.slice()
+
+        if (!options?.includeCompilation) {
+            list = list.filter(a => !a.isCompilation && !isCompilationArtistName(a.name) && !isUnknownArtistName(a.name))
+        }
+        if (options?.albumArtistsOnly) {
+            list = list.filter(a => a.isAlbumArtist)
+        }
+        if (options?.q && options.q.trim()) {
+            const lower = options.q.trim().toLowerCase()
+            list = list.filter(a =>
+                a.name.toLowerCase().includes(lower) ||
+                (a.pinyin || '').toLowerCase().includes(lower) ||
+                (a.aliases || []).some(al => al.toLowerCase().includes(lower)),
+            )
+        }
+
+        if (options?.sortBy === 'songCount') {
+            list.sort((a, b) => (b.songCount ?? 0) - (a.songCount ?? 0) || (a.pinyin || a.name).localeCompare(b.pinyin || b.name))
+        } else if (options?.sortBy === 'albumCount') {
+            list.sort((a, b) => (b.albumCount ?? 0) - (a.albumCount ?? 0) || (b.songCount ?? 0) - (a.songCount ?? 0) || (a.pinyin || a.name).localeCompare(b.pinyin || b.name))
+        } else if (options?.sortBy === 'pinyin') {
+            list.sort((a, b) => (a.pinyin || a.name || '').localeCompare(b.pinyin || b.name || ''))
+        }
+
+        return list
+    }
+
+    async getArtistByIdOrName(idOrName: string): Promise<Artist | null> {
+        await this.ready
+        if (!idOrName) return null
+        const decoded = safeDecode(idOrName).trim()
+        const byId = this.artists.find(a => a.artistId === decoded)
+        if (byId) return byId
+        const key = normalizeArtistKey(decoded)
+        return this.artists.find(a => a.name === decoded || normalizeArtistKey(a.name) === key) || null
     }
 
     async getCover(coverName?: string) {
@@ -132,9 +316,23 @@ export class ArtistsUtil {
             return null
         }
 
+        const decoded = safeDecode(coverName)
+        const baseName = path.basename(decoded)
+
+        // Support album fallback cover: album_<albumId>.jpg -> COVER_DIR/<albumId>.jpg
+        const albumFallbackMatch = ALBUM_FALLBACK_COVER_RE.exec(baseName)
+        if (albumFallbackMatch) {
+            const albumId = albumFallbackMatch[1]
+            const albumCoverPath = path.resolve(this.coverDir, `${albumId}.jpg`)
+            if (isPathInsideDir(this.coverDir, albumCoverPath) && await fileExists(albumCoverPath)) {
+                return createReadStream(albumCoverPath)
+            }
+            return null
+        }
+
         const candidates = Array.from(new Set([
             path.basename(coverName),
-            path.basename(safeDecode(coverName)),
+            baseName,
             encodeURIComponent(coverName),
         ]))
 
@@ -156,17 +354,33 @@ export class ArtistsUtil {
         if (!name || typeof name !== 'string' || !name.trim()) {
             return
         }
-        const trimmed = name.trim()
-        if (this.artists.some(artist => artist.name === trimmed)) {
-            return
+        const aliasMap = this.getAliasMap()
+        const splitNames = splitArtistNames(name, { aliases: aliasMap })
+        const targets = splitNames.length > 0 ? splitNames : []
+
+        let changed = false
+        for (const target of targets) {
+            const artistId = computeArtistId(target)
+            if (this.artists.some(artist => artist.artistId === artistId || artist.name === target)) {
+                continue
+            }
+            const override = this.overrides.get(artistId)
+            this.artists.push({
+                artistId,
+                name: override?.name || target,
+                normalizedName: normalizeArtistKey(override?.name || target),
+                pinyin: computePinyin(override?.name || target),
+                ...(override?.cover ? { cover: override.cover, coverSource: override.coverSource || 'manual' } : { coverSource: 'none' }),
+                ...(override?.aliases ? { aliases: override.aliases } : {}),
+            })
+            changed = true
         }
-        this.artists.push({
-            name: trimmed,
-            pinyin: computePinyin(trimmed),
-        })
-        this.dirty = true
-        if (!options?.deferSave) {
-            this.scheduleSave()
+
+        if (changed) {
+            this.dirty = true
+            if (!options?.deferSave) {
+                this.scheduleSave()
+            }
         }
     }
 
@@ -177,9 +391,90 @@ export class ArtistsUtil {
         }
     }
 
-    async updateArtist({ name, covername }: { name?: string; covername?: string }): Promise<boolean> {
+    async setArtistCoverFromBuffer(params: {
+        artistIdOrName: string;
+        buffer: Buffer;
+        ext?: string;
+        source: 'local' | 'online';
+    }): Promise<boolean> {
         await this.ready
-        if (!name || !covername || typeof covername !== 'string') {
+        const ext = (params.ext || '.jpg').toLowerCase()
+        if (!ALLOWED_IMAGE_EXTENSIONS.has(ext)) return false
+
+        const index = this.artists.findIndex(
+            a => a.artistId === params.artistIdOrName || a.name === params.artistIdOrName,
+        )
+        if (index < 0) return false
+        const target = this.artists[index]
+        if (target.coverSource === 'manual') {
+            return false
+        }
+
+        const safeHash = crypto.createHash('md5').update(target.artistId || target.name).digest('hex')
+        const savedCoverName = `${safeHash}${ext}`
+        const coverPath = path.resolve(this.artistsDir, savedCoverName)
+        if (!isPathInsideDir(this.artistsDir, coverPath)) return false
+
+        getDir(this.artistsDir)
+        const tmpPath = `${coverPath}.${process.pid}.${Date.now()}.tmp`
+        try {
+            await fs.writeFile(tmpPath, params.buffer)
+            await fs.rename(tmpPath, coverPath)
+        } catch {
+            try { await fs.unlink(tmpPath) } catch { /* ignore */ }
+            return false
+        }
+
+        const now = Date.now()
+        this.artists[index] = {
+            ...target,
+            cover: savedCoverName,
+            coverSource: params.source,
+            coverFetchedAt: now,
+            coverMissAt: undefined,
+        }
+
+        const prevOverride = this.overrides.get(target.artistId)
+        this.overrides.set(target.artistId, {
+            artistId: target.artistId,
+            name: target.name,
+            ...(prevOverride?.aliases ? { aliases: prevOverride.aliases } : {}),
+            cover: savedCoverName,
+            coverSource: params.source,
+            coverFetchedAt: now,
+        })
+
+        await this.persistNow()
+        return true
+    }
+
+    async markCoverMiss(artistId: string): Promise<void> {
+        await this.ready
+        const now = Date.now()
+        const index = this.artists.findIndex(a => a.artistId === artistId)
+        if (index >= 0) {
+            this.artists[index] = {
+                ...this.artists[index],
+                coverMissAt: now,
+            }
+        }
+        const prev = this.overrides.get(artistId)
+        if (prev) {
+            this.overrides.set(artistId, { ...prev, coverMissAt: now })
+        } else if (index >= 0) {
+            this.overrides.set(artistId, {
+                artistId,
+                name: this.artists[index].name,
+                coverMissAt: now,
+            })
+        }
+        this.dirty = true
+        this.scheduleSave()
+    }
+
+    async updateArtist({ name, artistId, covername }: { name?: string; artistId?: string; covername?: string }): Promise<boolean> {
+        await this.ready
+        if ((!name && !artistId) || !covername || typeof covername !== 'string') {
             return false
         }
         if (path.basename(covername) !== covername) {
@@ -191,10 +486,14 @@ export class ArtistsUtil {
             return false
         }
 
-        const index = this.artists.findIndex(artist => artist.name === name)
+        const index = this.artists.findIndex(artist =>
+            (artistId && artist.artistId === artistId) ||
+            (name && (artist.name === name || artist.artistId === name)),
+        )
         if (index < 0) {
             return false
         }
+        const target = this.artists[index]
 
         const coverTmpPath = path.resolve(this.uploadTmpDir, covername)
         if (!isPathInsideDir(this.uploadTmpDir, coverTmpPath)) {
@@ -204,7 +503,7 @@ export class ArtistsUtil {
             return false
         }
 
-        const safeHash = crypto.createHash('md5').update(name).digest('hex')
+        const safeHash = crypto.createHash('md5').update(target.name).digest('hex')
         const savedCoverName = `${safeHash}${ext}`
         const coverPath = path.resolve(this.artistsDir, savedCoverName)
         if (!isPathInsideDir(this.artistsDir, coverPath)) {
@@ -214,8 +513,13 @@ export class ArtistsUtil {
         getDir(this.artistsDir)
         await fs.rename(coverTmpPath, coverPath)
 
-        const prevCover = this.artists[index].cover
-        if (prevCover && prevCover !== savedCoverName && prevCover !== 'undefined') {
+        const prevCover = target.cover
+        if (
+            prevCover &&
+            prevCover !== savedCoverName &&
+            prevCover !== 'undefined' &&
+            !ALBUM_FALLBACK_COVER_RE.test(prevCover)
+        ) {
             const prevPath = path.resolve(this.artistsDir, path.basename(prevCover))
             if (isPathInsideDir(this.artistsDir, prevPath)) {
                 try {
@@ -227,18 +531,36 @@ export class ArtistsUtil {
         }
 
         this.artists[index] = {
-            ...this.artists[index],
+            ...target,
             cover: savedCoverName,
+            coverSource: 'manual',
+            coverFetchedAt: Date.now(),
+            coverMissAt: undefined,
         }
+
+        const prevOverride = this.overrides.get(target.artistId)
+        this.overrides.set(target.artistId, {
+            artistId: target.artistId,
+            name: target.name,
+            ...(prevOverride?.aliases ? { aliases: prevOverride.aliases } : {}),
+            cover: savedCoverName,
+            coverSource: 'manual',
+            coverFetchedAt: Date.now(),
+        })
+
         await this.persistNow()
         return true
     }
 
-    async deleteArtist({ name }: { name?: string }): Promise<boolean> {
+    async deleteArtist({ name, artistId }: { name?: string; artistId?: string }): Promise<boolean> {
         await this.ready
-        if (!name) return false
+        if (!name && !artistId) return false
         const prevLen = this.artists.length
-        this.artists = this.artists.filter(artist => artist.name !== name)
+        this.artists = this.artists.filter(artist => {
+            if (artistId && artist.artistId === artistId) return false
+            if (name && (artist.name === name || artist.artistId === name)) return false
+            return true
+        })
         if (this.artists.length !== prevLen) {
             await this.persistNow()
             return true
@@ -246,23 +568,219 @@ export class ArtistsUtil {
         return false
     }
 
-    async scan() {
+    /**
+     * Rebuilds the derived artist index from libraryModel + albumModel.
+     * - Splits multi-artist credits & cleans mojibake/compilation noise
+     * - Preserves manual/online/local covers & aliases
+     * - Assigns representative album cover fallback when no artist portrait exists
+     * - Removes orphan/ghost artists with 0 songs
+     */
+    async rebuildFromLibrary(options?: RebuildArtistsOptions): Promise<{ total: number; pruned: number }> {
         await this.ready
-        let pageNum = 0
-        const limit = 50
-        while (true) {
-            const musics = await libraryModel.getMusicList(pageNum, limit)
-            musics.forEach(music => {
-                if (music.artist) {
-                    this.insertArtist({ name: music.artist })
-                }
-            })
-            if (musics.length < limit) {
-                break
+        const aliasMap = this.getAliasMap()
+        const prevCount = this.artists.length
+
+        const [allMusic, allAlbums] = await Promise.all([
+            libraryModel.getMusicList(0, 100_000),
+            albumModel.getAlbumListBy({}, { pageNum: 0, limit: 100_000 }),
+        ])
+
+        const albumById = new Map(allAlbums.map(a => [a.albumId, a]))
+        const albumHasCover = new Map<string, boolean>()
+        for (const alb of allAlbums) {
+            let hasCover = false
+            if (alb.coverUrl) {
+                hasCover = await fileExists(alb.coverUrl)
             }
-            pageNum++
+            if (!hasCover && alb.albumId) {
+                const defaultPath = path.resolve(this.coverDir, `${alb.albumId}.jpg`)
+                if (isPathInsideDir(this.coverDir, defaultPath)) {
+                    hasCover = await fileExists(defaultPath)
+                }
+            }
+            albumHasCover.set(alb.albumId, hasCover)
         }
+
+        interface AggArtist {
+            artistId: string;
+            name: string;
+            songIds: Set<string>;
+            primaryAlbumIds: Set<string>;
+            allAlbumIds: Set<string>;
+            albumTrackCounts: Map<string, number>;
+            parentDirs: Map<string, number>;
+        }
+
+        const aggMap = new Map<string, AggArtist>()
+
+        const ensureAgg = (rawName: string): AggArtist => {
+            const mapped = aliasMap.get(normalizeArtistKey(rawName)) || rawName
+            const artistId = computeArtistId(mapped)
+            let entry = aggMap.get(artistId)
+            if (!entry) {
+                const override = this.overrides.get(artistId)
+                entry = {
+                    artistId,
+                    name: override?.name || mapped,
+                    songIds: new Set(),
+                    primaryAlbumIds: new Set(),
+                    allAlbumIds: new Set(),
+                    albumTrackCounts: new Map(),
+                    parentDirs: new Map(),
+                }
+                aggMap.set(artistId, entry)
+            }
+            return entry
+        }
+
+        for (const music of allMusic) {
+            let names: string[]
+            if (Array.isArray(music.artists) && music.artists.length > 0) {
+                names = splitArtistNames(music.artists, { aliases: aliasMap })
+            } else {
+                const parsed = parseArtistMetadata(
+                    { artist: music.artist, albumArtist: music.albumArtist },
+                    { aliases: aliasMap },
+                )
+                names = parsed.artistNames
+            }
+
+            const albumDir = music.path ? path.dirname(music.path) : ''
+            const parentDir = albumDir ? path.dirname(albumDir) : ''
+
+            for (const name of names) {
+                const agg = ensureAgg(name)
+                agg.songIds.add(music.id)
+                if (music.albumId) {
+                    agg.allAlbumIds.add(music.albumId)
+                    agg.albumTrackCounts.set(music.albumId, (agg.albumTrackCounts.get(music.albumId) || 0) + 1)
+                }
+                if (parentDir) {
+                    agg.parentDirs.set(parentDir, (agg.parentDirs.get(parentDir) || 0) + 1)
+                }
+            }
+        }
+
+        // Link album-artist ownership
+        for (const alb of allAlbums) {
+            if (alb.isCompilation || isCompilationArtistName(alb.artist || '')) continue
+            const names = splitArtistNames(alb.albumArtist || alb.artist, { aliases: aliasMap })
+            for (const name of names) {
+                const artistId = computeArtistId(name)
+                const agg = aggMap.get(artistId)
+                if (agg) {
+                    agg.primaryAlbumIds.add(alb.albumId)
+                }
+            }
+        }
+
+        const dirArtistCovers = options?.dirArtistCovers
+        const nextArtists: Artist[] = []
+
+        for (const agg of aggMap.values()) {
+            const override = this.overrides.get(agg.artistId)
+            let cover: string | undefined
+            let coverSource: ArtistCoverSource = 'none'
+            let coverFetchedAt = override?.coverFetchedAt
+            let coverMissAt = override?.coverMissAt
+
+            // P1 & P3: Preserve existing manual / online / local cover if file still exists
+            if (override?.cover && override.coverSource) {
+                const candidatePath = path.resolve(this.artistsDir, path.basename(override.cover))
+                if (isPathInsideDir(this.artistsDir, candidatePath) && await fileExists(candidatePath)) {
+                    cover = override.cover
+                    coverSource = override.coverSource
+                }
+            }
+
+            // P2: Local artist directory cover (artist.jpg / artist.png)
+            if (!cover && dirArtistCovers && dirArtistCovers.size > 0 && agg.parentDirs.size > 0) {
+                const sortedDirs = Array.from(agg.parentDirs.entries()).sort((a, b) => b[1] - a[1])
+                for (const [dir] of sortedDirs) {
+                    const localCoverPath = dirArtistCovers.get(dir)
+                    if (!localCoverPath) continue
+                    try {
+                        const buf = await fs.readFile(localCoverPath)
+                        const ext = path.extname(localCoverPath).toLowerCase() || '.jpg'
+                        if (ALLOWED_IMAGE_EXTENSIONS.has(ext)) {
+                            const safeHash = crypto.createHash('md5').update(agg.artistId).digest('hex')
+                            const savedName = `${safeHash}${ext}`
+                            const destPath = path.resolve(this.artistsDir, savedName)
+                            if (isPathInsideDir(this.artistsDir, destPath)) {
+                                getDir(this.artistsDir)
+                                await fs.writeFile(destPath, buf)
+                                cover = savedName
+                                coverSource = 'local'
+                                coverFetchedAt = Date.now()
+                                this.overrides.set(agg.artistId, {
+                                    artistId: agg.artistId,
+                                    name: agg.name,
+                                    ...(override?.aliases ? { aliases: override.aliases } : {}),
+                                    cover: savedName,
+                                    coverSource: 'local',
+                                    coverFetchedAt,
+                                })
+                                break
+                            }
+                        }
+                    } catch {
+                        // ignore unreadable local artist cover
+                    }
+                }
+            }
+
+            // Pick best fallback album with cover (prefer primary album with cover, then most tracks)
+            const candidateAlbums = Array.from(agg.allAlbumIds)
+                .filter(id => albumHasCover.get(id))
+                .sort((a, b) => {
+                    const aPrimary = agg.primaryAlbumIds.has(a) ? 1 : 0
+                    const bPrimary = agg.primaryAlbumIds.has(b) ? 1 : 0
+                    if (aPrimary !== bPrimary) return bPrimary - aPrimary
+                    const aCount = agg.albumTrackCounts.get(a) || 0
+                    const bCount = agg.albumTrackCounts.get(b) || 0
+                    if (aCount !== bCount) return bCount - aCount
+                    const aYear = Number(albumById.get(a)?.year || 0)
+                    const bYear = Number(albumById.get(b)?.year || 0)
+                    return bYear - aYear
+                })
+            const fallbackAlbumId = candidateAlbums[0]
+
+            // P4: Album cover fallback when no artist portrait exists
+            if (!cover && fallbackAlbumId) {
+                cover = makeAlbumFallbackCoverName(fallbackAlbumId)
+                coverSource = 'album_fallback'
+            }
+
+            nextArtists.push({
+                artistId: agg.artistId,
+                name: agg.name,
+                normalizedName: normalizeArtistKey(agg.name),
+                pinyin: computePinyin(agg.name),
+                ...(cover ? { cover } : {}),
+                coverSource,
+                ...(fallbackAlbumId ? { fallbackAlbumId } : {}),
+                songCount: agg.songIds.size,
+                albumCount: agg.primaryAlbumIds.size,
+                isAlbumArtist: agg.primaryAlbumIds.size > 0,
+                isCompilation: false,
+                ...(override?.aliases && override.aliases.length > 0 ? { aliases: override.aliases } : {}),
+                ...(coverFetchedAt ? { coverFetchedAt } : {}),
+                ...(coverMissAt ? { coverMissAt } : {}),
+            })
+        }
+
+        nextArtists.sort((a, b) => (a.pinyin || a.name).localeCompare(b.pinyin || b.name))
+        this.artists = nextArtists
         await this.persistNow()
+
+        return {
+            total: nextArtists.length,
+            pruned: Math.max(0, prevCount - nextArtists.length),
+        }
+    }
+
+    async scan(options?: RebuildArtistsOptions) {
+        return this.rebuildFromLibrary(options)
     }
 
     private async persistNow(): Promise<void> {
@@ -273,17 +791,19 @@ export class ArtistsUtil {
         this.dirty = false
         const writeTask = async () => {
             getDir(this.artistsDir)
-            const tmpPath = `${this.storePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
+            const suffix = `${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
+            const tmpStorePath = `${this.storePath}.${suffix}`
+            const tmpOverridesPath = `${this.overridesPath}.${suffix}`
             const payload = JSON.stringify(this.artists, null, 2)
+            const overridesPayload = JSON.stringify(Array.from(this.overrides.values()), null, 2)
             try {
-                await fs.writeFile(tmpPath, payload, { encoding: 'utf-8' })
-                await fs.rename(tmpPath, this.storePath)
+                await fs.writeFile(tmpStorePath, payload, { encoding: 'utf-8' })
+                await fs.rename(tmpStorePath, this.storePath)
+                await fs.writeFile(tmpOverridesPath, overridesPayload, { encoding: 'utf-8' })
+                await fs.rename(tmpOverridesPath, this.overridesPath)
             } catch (err) {
-                try {
-                    await fs.unlink(tmpPath)
-                } catch {
-                    // ignore cleanup failure
-                }
+                try { await fs.unlink(tmpStorePath) } catch { /* ignore */ }
+                try { await fs.unlink(tmpOverridesPath) } catch { /* ignore */ }
                 console.warn('[artists] failed to save artist store:', err)
             }
         }

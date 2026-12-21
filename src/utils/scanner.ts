@@ -29,10 +29,22 @@ const EXTERNAL_COVER_ORDER = [
     'front.png',
 ]
 
+const ARTIST_COVER_ORDER = [
+    'artist.jpg',
+    'artist.jpeg',
+    'artist.png',
+    'artist.webp',
+]
+
 export const EXTERNAL_COVER_NAMES = new Set(EXTERNAL_COVER_ORDER)
+export const ARTIST_COVER_NAMES = new Set(ARTIST_COVER_ORDER)
 
 const EXTERNAL_COVER_PRIORITY = new Map(
     EXTERNAL_COVER_ORDER.map((name, idx) => [name, idx])
+)
+
+const ARTIST_COVER_PRIORITY = new Map(
+    ARTIST_COVER_ORDER.map((name, idx) => [name, idx])
 )
 
 export const getExtraIgnoreNames = (): Set<string> => {
@@ -97,6 +109,7 @@ export interface ScanDirectoryError {
 export interface ScanDirectoryResult {
     musicFiles: string[];
     dirCovers: Map<string, string>;
+    artistCovers: Map<string, string>;
     errors: ScanDirectoryError[];
     rootReadable: boolean;
 }
@@ -117,6 +130,22 @@ const recordExternalCover = (dirCovers: Map<string, string>, dirPath: string, fi
     }
 }
 
+const recordArtistCover = (artistCovers: Map<string, string>, dirPath: string, fileName: string, fullPath: string) => {
+    const lower = fileName.toLowerCase()
+    const priority = ARTIST_COVER_PRIORITY.get(lower)
+    if (priority === undefined) return
+
+    const existing = artistCovers.get(dirPath)
+    if (!existing) {
+        artistCovers.set(dirPath, fullPath)
+        return
+    }
+    const existingPriority = ARTIST_COVER_PRIORITY.get(path.basename(existing).toLowerCase()) ?? Number.MAX_SAFE_INTEGER
+    if (priority < existingPriority) {
+        artistCovers.set(dirPath, fullPath)
+    }
+}
+
 export const scanDirectoryTree = async (
     rootDir: string,
     opts?: {
@@ -131,6 +160,7 @@ export const scanDirectoryTree = async (
 
     const musicFiles: string[] = []
     const dirCovers = new Map<string, string>()
+    const artistCovers = new Map<string, string>()
     const errors: ScanDirectoryError[] = []
     const visitedRealDirs = new Set<string>()
     const seenMusicFiles = new Set<string>()
@@ -142,6 +172,7 @@ export const scanDirectoryTree = async (
             return {
                 musicFiles,
                 dirCovers,
+                artistCovers,
                 errors: [{ path: rootDir, error: 'root path is not a directory' }],
                 rootReadable: false,
             }
@@ -151,6 +182,7 @@ export const scanDirectoryTree = async (
         return {
             musicFiles,
             dirCovers,
+            artistCovers,
             errors: [{ path: rootDir, error: err?.message || String(err) }],
             rootReadable: false,
         }
@@ -194,6 +226,8 @@ export const scanDirectoryTree = async (
                             }
                         } else if (EXTERNAL_COVER_NAMES.has(entry.name.toLowerCase())) {
                             recordExternalCover(dirCovers, item.dirPath, entry.name, fullPath)
+                        } else if (ARTIST_COVER_NAMES.has(entry.name.toLowerCase())) {
+                            recordArtistCover(artistCovers, item.dirPath, entry.name, fullPath)
                         }
                     }
                 } catch (err: any) {
@@ -223,6 +257,8 @@ export const scanDirectoryTree = async (
                     }
                 } else if (EXTERNAL_COVER_NAMES.has(entry.name.toLowerCase())) {
                     recordExternalCover(dirCovers, item.dirPath, entry.name, fullPath)
+                } else if (ARTIST_COVER_NAMES.has(entry.name.toLowerCase())) {
+                    recordArtistCover(artistCovers, item.dirPath, entry.name, fullPath)
                 }
             }
         }
@@ -252,6 +288,7 @@ export const scanDirectoryTree = async (
     return {
         musicFiles,
         dirCovers,
+        artistCovers,
         errors,
         rootReadable: true,
     }

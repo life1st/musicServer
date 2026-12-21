@@ -7,6 +7,12 @@ import { isMp3File, parseAudioMetadata } from './audioMetadata'
 import { getAlbumId } from './album'
 import { COVER_DIR } from './path'
 import { Music } from '../types/Music'
+import {
+  coerceRawTagString,
+  MetaIssue,
+  parseArtistMetadata,
+  sanitizeTagText,
+} from './artistParser'
 
 const LARGE_MP3_THRESHOLD = 16 * 1024 * 1024
 
@@ -16,24 +22,21 @@ export interface GetMusicDataOptions {
   knownAlbumCovers?: Set<string>;
   stat?: { size: number; mtimeMs: number };
   musicDir?: string;
+  artistAliases?: Map<string, string>;
 }
 
 const normalizeTagString = (value: unknown): string => {
-  if (typeof value === 'string') return value
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
   if (Array.isArray(value)) {
     return value.map(normalizeTagString).filter(Boolean).join(' ')
   }
-  if (value && typeof value === 'object' && 'text' in value) {
-    const text = (value as { text?: unknown }).text
-    if (typeof text === 'string') return text
-  }
-  return ''
+  return coerceRawTagString(value)
 }
 
 export const genMusicKeyword = (music: Music) => {
   const title = normalizeTagString(music?.title)
   const artist = normalizeTagString(music?.artist)
+  const artists = Array.isArray(music?.artists) ? music.artists.join(' ') : ''
+  const albumArtist = normalizeTagString(music?.albumArtist)
   const album = normalizeTagString(music?.album)
   const genre = normalizeTagString(music?.genre)
   const musicPath = normalizeTagString(music?.path)
@@ -48,7 +51,7 @@ export const genMusicKeyword = (music: Music) => {
   ]
   const dirKeywords = dirs.length > 2 ? [dirs.pop(), dirs.pop()].join(' ') : (dirs.pop() || '')
 
-  const keywords = [title, artist, album, genre, dirKeywords]
+  const keywords = [title, artist, artists, albumArtist, album, genre, dirKeywords]
   if (basename && !title.includes(basename)) {
     keywords.push(basename)
   }
@@ -135,6 +138,69 @@ const applyCover = async (params: {
   }
 }
 
+const buildSanitizedMusicMeta = (params: {
+  id: string;
+  musicPath: string;
+  rawTitle?: unknown;
+  rawArtist?: unknown;
+  rawArtists?: unknown;
+  rawAlbumArtist?: unknown;
+  rawAlbum?: unknown;
+  rawGenre?: unknown;
+  rawYear?: unknown;
+  rawTrackNumber?: unknown;
+  rawUnsynchronisedLyrics?: unknown;
+  size: number;
+  mtimeMs: number;
+  artistAliases?: Map<string, string>;
+}): Music => {
+  const titleRes = sanitizeTagText(params.rawTitle)
+  const albumRes = sanitizeTagText(params.rawAlbum)
+  const genreRes = sanitizeTagText(params.rawGenre)
+  const yearRes = sanitizeTagText(params.rawYear)
+  const trackRes = sanitizeTagText(params.rawTrackNumber)
+  const lyricsStr = normalizeTagString(params.rawUnsynchronisedLyrics)
+
+  const parsedArtist = parseArtistMetadata(
+    {
+      artist: params.rawArtist,
+      artists: params.rawArtists,
+      albumArtist: params.rawAlbumArtist,
+    },
+    params.artistAliases ? { aliases: params.artistAliases } : undefined,
+  )
+
+  const metaIssues: MetaIssue[] = [...parsedArtist.metaIssues]
+  if (titleRes.suspicious) metaIssues.push('mojibake_title')
+  if (albumRes.suspicious) metaIssues.push('mojibake_album')
+
+  const rawArtistRawStr = coerceRawTagString(params.rawArtist).trim()
+  const meta: Music = {
+    id: params.id,
+    path: params.musicPath,
+    title: titleRes.value || path.basename(params.musicPath),
+    artist: parsedArtist.displayArtist,
+    ...(rawArtistRawStr && rawArtistRawStr !== parsedArtist.displayArtist ? { rawArtist: rawArtistRawStr } : {}),
+    artists: parsedArtist.artistNames,
+    artistIds: parsedArtist.artistIds,
+    ...(parsedArtist.albumArtistName ? { albumArtist: parsedArtist.albumArtistName } : {}),
+    ...(parsedArtist.albumArtistIds.length > 0 ? { albumArtistIds: parsedArtist.albumArtistIds } : {}),
+    album: albumRes.value,
+    genre: genreRes.value,
+    year: yearRes.value,
+    size: params.size,
+    mtimeMs: params.mtimeMs,
+    trackNumber: trackRes.value,
+    ...(metaIssues.length > 0 ? { metaIssues } : {}),
+    extraInfo: {
+      trackNumber: trackRes.value,
+      unsynchronisedLyrics: lyricsStr,
+    },
+  }
+
+  return meta
+}
+
 export const getMusicData = async (
   musicPath: string,
   options?: GetMusicDataOptions
@@ -156,40 +222,29 @@ export const getMusicData = async (
       .catch(() => ({} as Awaited<ReturnType<typeof parseAudioMetadata>>))
     const id = await getFileIdFromStream(musicPath)
 
-    const {
-      title,
-      artist = '',
-      album = '',
-      genre = '',
-      year = '',
-      trackNumber = '',
-      unsynchronisedLyrics = '',
-      coverBuf,
-    } = parsed
-
-    const meta: Music = {
+    const meta = buildSanitizedMusicMeta({
       id,
-      path: musicPath,
-      title: normalizeTagString(title) || path.basename(musicPath),
-      artist: normalizeTagString(artist),
-      album: normalizeTagString(album),
-      genre: normalizeTagString(genre),
-      year: normalizeTagString(year),
+      musicPath,
+      rawTitle: parsed.title,
+      rawArtist: parsed.artist,
+      rawArtists: parsed.artists,
+      rawAlbumArtist: parsed.albumArtist,
+      rawAlbum: parsed.album,
+      rawGenre: parsed.genre,
+      rawYear: parsed.year,
+      rawTrackNumber: parsed.trackNumber,
+      rawUnsynchronisedLyrics: parsed.unsynchronisedLyrics,
       size: stat.size,
       mtimeMs,
-      trackNumber: normalizeTagString(trackNumber),
-      extraInfo: {
-        trackNumber: normalizeTagString(trackNumber),
-        unsynchronisedLyrics: normalizeTagString(unsynchronisedLyrics),
-      },
-    }
+      artistAliases: options?.artistAliases,
+    })
 
     await applyCover({
       meta,
       albumId,
       shouldExtractCover,
       existingCoverUrl,
-      coverBuf,
+      coverBuf: parsed.coverBuf,
       fallbackCoverPath: options?.fallbackCoverPath,
       knownAlbumCovers: options?.knownAlbumCovers,
     })
@@ -197,58 +252,50 @@ export const getMusicData = async (
     return meta
   }
 
+  // For MP3 <= 16MB, prefer music-metadata for multi-value artists & albumArtist,
+  // with node-id3 fallback when music-metadata yields empty tags.
   const buf = await fs.readFile(musicPath)
-  const [id, info] = await Promise.all([
+  const [id, parsed, id3Info] = await Promise.all([
     getFileId(buf),
+    parseAudioMetadata(musicPath, { skipCovers: !shouldExtractCover })
+      .catch(() => ({} as Awaited<ReturnType<typeof parseAudioMetadata>>)),
     getMusicID3(buf),
   ])
 
-  let {
-    title, artist = '', album = '', genre = '',
-    trackNumber = '', unsynchronisedLyrics = '', year = '',
-  } = info
+  const rawTitle = parsed.title || id3Info.title
+  const rawArtist = parsed.artist || id3Info.artist
+  const rawArtists = parsed.artists
+  const rawAlbumArtist = parsed.albumArtist || (id3Info as any).performerInfo
+  const rawAlbum = parsed.album || id3Info.album
+  const rawGenre = parsed.genre || id3Info.genre
+  const rawYear = parsed.year || id3Info.year
+  const rawTrackNumber = parsed.trackNumber || id3Info.trackNumber
+  const rawUnsynchronisedLyrics = parsed.unsynchronisedLyrics || id3Info.unsynchronisedLyrics
 
-  let fallbackCoverBuf: Buffer | undefined
-  if (!title && !artist && !album) {
-    try {
-      const parsed = await parseAudioMetadata(musicPath, { skipCovers: !shouldExtractCover })
-      title = parsed.title || title
-      artist = parsed.artist || artist
-      album = parsed.album || album
-      genre = parsed.genre || genre
-      year = parsed.year || year
-      trackNumber = parsed.trackNumber || trackNumber
-      unsynchronisedLyrics = parsed.unsynchronisedLyrics || unsynchronisedLyrics
-      fallbackCoverBuf = parsed.coverBuf
-    } catch {
-      // keep existing ID3 result
-    }
-  }
-
-  const meta: Music = {
+  const meta = buildSanitizedMusicMeta({
     id,
-    path: musicPath,
-    title: normalizeTagString(title) || path.basename(musicPath),
-    artist: normalizeTagString(artist),
-    album: normalizeTagString(album),
-    genre: normalizeTagString(genre),
-    year: normalizeTagString(year),
+    musicPath,
+    rawTitle,
+    rawArtist,
+    rawArtists,
+    rawAlbumArtist,
+    rawAlbum,
+    rawGenre,
+    rawYear,
+    rawTrackNumber,
+    rawUnsynchronisedLyrics,
     size: stat.size,
     mtimeMs,
-    trackNumber: normalizeTagString(trackNumber),
-    extraInfo: {
-      trackNumber: normalizeTagString(trackNumber),
-      unsynchronisedLyrics: normalizeTagString(unsynchronisedLyrics),
-    },
-  }
+    artistAliases: options?.artistAliases,
+  })
 
   await applyCover({
     meta,
     albumId,
     shouldExtractCover,
     existingCoverUrl,
-    id3Tags: info,
-    coverBuf: fallbackCoverBuf,
+    id3Tags: id3Info,
+    coverBuf: parsed.coverBuf,
     fallbackCoverPath: options?.fallbackCoverPath,
     knownAlbumCovers: options?.knownAlbumCovers,
   })

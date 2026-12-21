@@ -5,6 +5,8 @@ import { serializeSyltToLrc } from '../shareCommon/lrcParser'
 export interface ParsedAudioMeta {
     title?: string;
     artist?: string;
+    artists?: string[];
+    albumArtist?: string;
     album?: string;
     genre?: string;
     year?: string;
@@ -61,6 +63,8 @@ export const parseAudioMetadata = async (
     return {
         title: common.title || undefined,
         artist: common.artist || common.artists?.join(' / ') || undefined,
+        artists: Array.isArray(common.artists) && common.artists.length > 0 ? common.artists : undefined,
+        albumArtist: common.albumArtist || (common as any).albumartist || undefined,
         album: common.album || undefined,
         genre: common.genres?.[0] || undefined,
         year: common.year ? String(common.year) : undefined,

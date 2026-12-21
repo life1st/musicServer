@@ -3,6 +3,11 @@ export interface Music {
     path: string;
     title: string;
     artist: string;
+    rawArtist?: string;
+    artists?: string[];
+    artistIds?: string[];
+    albumArtist?: string;
+    albumArtistIds?: string[];
     album: string;
     genre: string;
     year?: string;
@@ -13,5 +18,6 @@ export interface Music {
     coverUrl?: string;
     keyword?: string;
     trackNumber?: string;
+    metaIssues?: string[];
     extraInfo: {};
 }

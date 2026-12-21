@@ -5,7 +5,7 @@ import { albumModel, AlbumModel } from '../model/albumModel'
 import { libraryModel } from '../model/libraryModel'
 import { Music } from '../types/Music'
 import { Album as IAlbum } from '../types/Album'
-import { genAlbumInfo } from '../utils/album'
+import { genAlbumInfo, resolveAlbumArtistSummary } from '../utils/album'
 import { genCoverInfo } from '../utils/cover'
 import { escapeRegExp, sanitizeSearchQuery } from '../utils/security'
 
@@ -144,7 +144,7 @@ export class Album {
     }
 
     async updateAlbumsBatch(items: Array<{ music: Music }>, musicDir?: string): Promise<Map<string, IAlbum>> {
-        const aggregated = new Map<string, { albumInfo: IAlbum; musicIds: Set<string> }>()
+        const aggregated = new Map<string, { albumInfo: IAlbum; musicIds: Set<string>; tracks: Music[] }>()
 
         for (const { music } of items) {
             const info = genAlbumInfo(music, musicDir)
@@ -156,6 +156,7 @@ export class Album {
                 aggregated.set(info.albumId, {
                     albumInfo: info,
                     musicIds: new Set(music.id ? [music.id] : []),
+                    tracks: [music],
                 })
                 continue
             }
@@ -163,6 +164,7 @@ export class Album {
             if (music.id) {
                 existing.musicIds.add(music.id)
             }
+            existing.tracks.push(music)
             const cur = existing.albumInfo
             if (info.name && (!cur.name || (cur.name.includes('未知专辑') && !info.name.includes('未知专辑')))) {
                 cur.name = info.name
@@ -173,10 +175,21 @@ export class Album {
             if (!cur.coverUrl && info.coverUrl) cur.coverUrl = info.coverUrl
         }
 
-        const entries = Array.from(aggregated.values()).map(({ albumInfo, musicIds }) => ({
-            albumInfo: { ...albumInfo, musicIds: Array.from(musicIds) },
-            musicIds: Array.from(musicIds),
-        }))
+        const entries = Array.from(aggregated.values()).map(({ albumInfo, musicIds, tracks }) => {
+            const summary = resolveAlbumArtistSummary(tracks)
+            const nextAlbumInfo: IAlbum = {
+                ...albumInfo,
+                artist: summary.artist || albumInfo.artist,
+                ...(summary.albumArtist ? { albumArtist: summary.albumArtist } : {}),
+                artistIds: summary.artistIds,
+                isCompilation: summary.isCompilation,
+                musicIds: Array.from(musicIds),
+            }
+            return {
+                albumInfo: nextAlbumInfo,
+                musicIds: Array.from(musicIds),
+            }
+        })
 
         if (entries.length > 0) {
             await this.model.bulkUpdateAlbums(entries)
