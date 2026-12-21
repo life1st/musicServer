@@ -436,6 +436,9 @@ class Library {
 
             let pendingBatch: PendingPersistItem[] = []
             let flushChain: Promise<void> = Promise.resolve()
+            let inFlightFlushes = 0
+            let onFlushDrained: (() => void) | null = null
+            const MAX_IN_FLIGHT_FLUSHES = 2
 
             const persistItems = async (items: PendingPersistItem[]) => {
                 if (items.length === 0) return
@@ -493,6 +496,7 @@ class Library {
                 if (!force && pendingBatch.length < BATCH_SIZE) return
                 const chunk = pendingBatch
                 pendingBatch = []
+                inFlightFlushes++
                 flushChain = flushChain.then(
                     () => persistItems(chunk),
                     () => persistItems(chunk),
@@ -501,6 +505,11 @@ class Library {
                     console.error('[scan] failed to flush batch:', err)
                     this.pushStatusError('batch', msg)
                     this.emitLog('error', `Batch flush failed: ${msg}`)
+                }).finally(() => {
+                    inFlightFlushes = Math.max(0, inFlightFlushes - 1)
+                    if (inFlightFlushes < MAX_IN_FLIGHT_FLUSHES) {
+                        onFlushDrained?.()
+                    }
                 })
             }
 
@@ -572,7 +581,12 @@ class Library {
                         })
                         enqueueFlush(false)
                     },
+                    {
+                        shouldPause: () => inFlightFlushes >= MAX_IN_FLIGHT_FLUSHES,
+                        setOnResume: (cb) => { onFlushDrained = cb },
+                    },
                 )
+                onFlushDrained = null
                 if (remaining.length > 0 && !signal.aborted) {
                     console.warn(`[scan] falling back to in-process parsing for ${remaining.length} remaining tracks`)
                     this.emitLog('warn', `Falling back to in-process parsing for ${remaining.length} remaining tracks`)
@@ -696,6 +710,10 @@ class Library {
         knownAlbumCovers: Set<string>,
         signal: AbortSignal,
         onResult: (item: ScanQueueItem, music: Music) => void,
+        backpressure?: {
+            shouldPause: () => boolean;
+            setOnResume: (cb: (() => void) | null) => void;
+        },
     ): Promise<ScanQueueItem[]> {
         return new Promise(resolve => {
             interface Slot {
@@ -722,6 +740,7 @@ class Library {
             const cleanupAndResolve = (leftover: ScanQueueItem[]) => {
                 if (settled) return
                 settled = true
+                backpressure?.setOnResume(null)
                 signal.removeEventListener('abort', onAbort)
                 for (const slot of slots) {
                     if (slot.current) {
@@ -793,6 +812,9 @@ class Library {
 
             const dispatch = (slot: Slot, idx: number) => {
                 if (settled || signal.aborted || !slot.worker || slot.current || slot.dead) {
+                    return
+                }
+                if (backpressure?.shouldPause()) {
                     return
                 }
                 if (pending.length === 0) {
@@ -874,6 +896,13 @@ class Library {
                     slot.dead = true
                 }
             }
+
+            backpressure?.setOnResume(() => {
+                if (settled || signal.aborted) return
+                for (let i = 0; i < slots.length; i++) {
+                    dispatch(slots[i], i)
+                }
+            })
 
             for (let i = 0; i < slots.length; i++) {
                 spawnSlot(slots[i], i)

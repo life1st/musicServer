@@ -8,7 +8,6 @@ import {
     sanitizeTagText,
     splitArtistNames,
 } from '../src/utils/artistParser'
-import { resolveAlbumArtistSummary } from '../src/utils/album'
 import type { Music } from '../src/types/Music'
 
 const runTest = async (name: string, fn: () => void | Promise<void>) => {
@@ -26,6 +25,7 @@ const main = async () => {
     process.env.MUSIC_SERVER_CONFIG_DIR = configDir
     process.env.MUSIC_SERVER_MUSIC_DIR = musicDir
 
+    const { resolveAlbumArtistSummary } = require('../src/utils/album') as typeof import('../src/utils/album')
     const { ArtistsUtil } = require('../src/utils/artists') as typeof import('../src/utils/artists')
     const { libraryModel } = require('../src/model/libraryModel') as typeof import('../src/model/libraryModel')
     const { albumModel } = require('../src/model/albumModel') as typeof import('../src/model/albumModel')
@@ -392,6 +392,14 @@ const main = async () => {
             ], musicMap, 'artists', 10)
             assert.strictEqual(top.length, 2)
             assert.deepStrictEqual(top.map(t => (t as any).artist).sort(), ['周杰伦', '费玉清'])
+        })
+
+        await runTest('splits CJK-adjacent ampersands without breaking English bands', () => {
+            assert.deepStrictEqual(splitArtistNames('周杰伦&袁咏琳&邱凯伟'), ['周杰伦', '袁咏琳', '邱凯伟'])
+            assert.deepStrictEqual(splitArtistNames('周杰伦&张惠妹'), ['周杰伦', '张惠妹'])
+            assert.deepStrictEqual(splitArtistNames('周杰伦&A-Lin'), ['周杰伦', 'A-Lin'])
+            assert.deepStrictEqual(splitArtistNames('R&B'), ['R&B'])
+            assert.deepStrictEqual(splitArtistNames('Simon & Garfunkel'), ['Simon & Garfunkel'])
         })
 
         console.log('\nALL ARTISTS TESTS PASSED')

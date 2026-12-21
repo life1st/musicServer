@@ -351,9 +351,9 @@ const splitSingleArtistString = (raw: string, whitelist?: Set<string>): string[]
         ' ; $1 ',
     )
 
-    // Split on common multi-artist delimiters
+    // Split on common multi-artist delimiters (also split CJK-adjacent '&' without spaces, e.g. "周杰伦&张惠妹")
     const parts = working.split(
-        /\s*(?:;|；|、|／|\/|\s+(?:feat\.?|ft\.?|featuring|with|vs\.?|versus)\s+|\s+[&×+]\s+|\s+[xX]\s+)\s*/i,
+        /\s*(?:;|；|、|／|\/|\s+(?:feat\.?|ft\.?|featuring|with|vs\.?|versus)\s+|\s+[&×+]\s+|(?<=[\u4e00-\u9fff\u3400-\u4dbf])&|&(?=[\u4e00-\u9fff\u3400-\u4dbf])|\s+[xX]\s+)\s*/i,
     )
 
     const result: string[] = []

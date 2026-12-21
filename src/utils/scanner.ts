@@ -1,4 +1,5 @@
 import fs from 'fs/promises'
+import { readFileSync } from 'fs'
 import os from 'os'
 import path from 'path'
 import { isMusicFile } from './file'
@@ -81,6 +82,23 @@ export const shouldIgnorePath = (
     return filePath.split(/[\\/]+/).filter(Boolean).some(seg => shouldIgnoreEntry(seg, extraIgnore))
 }
 
+const readCgroupMemoryLimitBytes = (): number | null => {
+    if (process.platform !== 'linux') return null
+    for (const filePath of ['/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory/memory.limit_in_bytes']) {
+        try {
+            const raw = readFileSync(filePath, 'utf8').trim()
+            if (!raw || raw === 'max') continue
+            const val = Number(raw)
+            if (Number.isFinite(val) && val > 0 && val < 1e15) {
+                return val
+            }
+        } catch {
+            // ignore unavailable cgroup path
+        }
+    }
+    return null
+}
+
 export const computeScanWorkerCount = (opts?: {
     envConcurrency?: string;
     cpuCount?: number;
@@ -95,7 +113,10 @@ export const computeScanWorkerCount = (opts?: {
     }
 
     const cpuCount = Math.max(1, opts?.cpuCount ?? (os.cpus().length || 1))
-    const totalMemBytes = Math.max(0, opts?.totalMemBytes ?? os.totalmem())
+    const hostMem = os.totalmem()
+    const cgroupMem = opts?.totalMemBytes !== undefined ? null : readCgroupMemoryLimitBytes()
+    const effectiveMem = opts?.totalMemBytes ?? (cgroupMem ? Math.min(hostMem, cgroupMem) : hostMem)
+    const totalMemBytes = Math.max(0, effectiveMem)
     const cpuLimit = Math.max(cpuCount - 1, 1)
     const memLimit = Math.max(Math.floor(totalMemBytes / (512 * 1024 * 1024)), 1)
     return Math.min(cpuLimit, memLimit, 4)
