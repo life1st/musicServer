@@ -26,7 +26,8 @@ import type { GetMusicMetaResult, GetMusicMetaTask } from '../tasks/getMusicMeta
 
 const BATCH_SIZE = 50
 const WORKER_TASK_TIMEOUT_MS = 30_000
-const MAX_WORKER_RESTARTS = 3
+const MAX_WORKER_RESTARTS = 20
+const WORKER_MAX_OLD_GEN_MB = 256
 const MAX_STATUS_ERRORS = 50
 const MAX_LOG_BUFFER = 500
 const STATUS_BROADCAST_INTERVAL_MS = 250
@@ -357,6 +358,64 @@ class Library {
             }
 
             const discoveredSet = new Set(musicFiles)
+
+            // Prune ignored (e.g. macOS ._*) and missing tracks BEFORE parsing
+            // so cleanup completes immediately even on large libraries.
+            if (!signal.aborted) {
+                const toRemove = new Map<string, { id: string; albumId?: string; reason: 'ignored' | 'missing' }>()
+                for (const [existingPath, meta] of existingMap.entries()) {
+                    if (shouldIgnorePath(existingPath, musicDir, extraIgnore)) {
+                        toRemove.set(existingPath, { id: meta.id, albumId: meta.albumId, reason: 'ignored' })
+                    }
+                }
+                if (pruneMissing && rootReadable && dirErrors.length === 0) {
+                    for (const [existingPath, meta] of existingMap.entries()) {
+                        if (!discoveredSet.has(existingPath) && !toRemove.has(existingPath)) {
+                            toRemove.set(existingPath, { id: meta.id, albumId: meta.albumId, reason: 'missing' })
+                        }
+                    }
+                }
+
+                if (toRemove.size > 0) {
+                    this.status.phase = 'pruning'
+                    this.emitStatus(true)
+                    let ignoredPruned = 0
+                    let missingPruned = 0
+                    const logPruneDetails = toRemove.size <= DETAILED_LOG_THRESHOLD
+
+                    for (const [existingPath, info] of toRemove.entries()) {
+                        if (signal.aborted) break
+                        const deleted = await libraryModel.deleteMusic(info.id, { saveToDel: false })
+                        if (deleted > 0) {
+                            this.status.pruned++
+                            existingMap.delete(existingPath)
+                            if (info.reason === 'ignored') ignoredPruned++
+                            else missingPruned++
+                            wroteLibrary = true
+                            if (logPruneDetails) {
+                                this.emitLog(
+                                    'info',
+                                    `Pruned (${info.reason})`,
+                                    formatDisplayPath(existingPath, musicDir),
+                                )
+                            }
+                        }
+                        if (info.albumId) {
+                            const removed = await albumModel.removeMusicFromAlbum(info.albumId, info.id)
+                            if (removed) wroteAlbums = true
+                        }
+                        await deleteCachedLyric(existingPath).catch(() => false)
+                    }
+                    const removedAlbums = await albumModel.deleteEmptyAlbums()
+                    if (removedAlbums > 0) wroteAlbums = true
+                    this.emitLog(
+                        'info',
+                        `Pruned ${this.status.pruned} tracks (ignored=${ignoredPruned}, missing=${missingPruned}, emptyAlbums=${removedAlbums})`,
+                    )
+                    this.emitStatus(true)
+                }
+            }
+
             const queueItems: ScanQueueItem[] = []
             const existingToCheck: Array<{ musicPath: string; existing: { id: string; size: number; mtimeMs?: number; albumId?: string; path: string } }> = []
 
@@ -550,8 +609,9 @@ class Library {
 
             const requestedWorkers = config.workerCount ?? computeScanWorkerCount()
             const getMusicMetaScript = path.resolve('dist/getMusicMeta.js')
-            const canUseWorkers = requestedWorkers > 1
-                && queueItems.length > 1
+            const canUseWorkers = process.env.NODE_ENV !== 'test'
+                && requestedWorkers >= 1
+                && queueItems.length > 0
                 && existsSync(getMusicMetaScript)
 
             if (!canUseWorkers) {
@@ -596,60 +656,6 @@ class Library {
 
             enqueueFlush(true)
             await flushChain
-
-            if (!signal.aborted) {
-                const toRemove = new Map<string, { id: string; albumId?: string; reason: 'ignored' | 'missing' }>()
-                for (const [existingPath, meta] of existingMap.entries()) {
-                    if (shouldIgnorePath(existingPath, musicDir, extraIgnore)) {
-                        toRemove.set(existingPath, { id: meta.id, albumId: meta.albumId, reason: 'ignored' })
-                    }
-                }
-                if (pruneMissing && rootReadable && dirErrors.length === 0) {
-                    for (const [existingPath, meta] of existingMap.entries()) {
-                        if (!discoveredSet.has(existingPath) && !toRemove.has(existingPath)) {
-                            toRemove.set(existingPath, { id: meta.id, albumId: meta.albumId, reason: 'missing' })
-                        }
-                    }
-                }
-
-                if (toRemove.size > 0) {
-                    this.status.phase = 'pruning'
-                    this.emitStatus(true)
-                    let ignoredPruned = 0
-                    let missingPruned = 0
-                    const logPruneDetails = toRemove.size <= DETAILED_LOG_THRESHOLD
-
-                    for (const [existingPath, info] of toRemove.entries()) {
-                        if (signal.aborted) break
-                        const deleted = await libraryModel.deleteMusic(info.id, { saveToDel: false })
-                        if (deleted > 0) {
-                            this.status.pruned++
-                            if (info.reason === 'ignored') ignoredPruned++
-                            else missingPruned++
-                            wroteLibrary = true
-                            if (logPruneDetails) {
-                                this.emitLog(
-                                    'info',
-                                    `Pruned (${info.reason})`,
-                                    formatDisplayPath(existingPath, musicDir),
-                                )
-                            }
-                        }
-                        if (info.albumId) {
-                            const removed = await albumModel.removeMusicFromAlbum(info.albumId, info.id)
-                            if (removed) wroteAlbums = true
-                        }
-                        await deleteCachedLyric(existingPath).catch(() => false)
-                    }
-                    const removedAlbums = await albumModel.deleteEmptyAlbums()
-                    if (removedAlbums > 0) wroteAlbums = true
-                    this.emitLog(
-                        'info',
-                        `Pruned ${this.status.pruned} tracks (ignored=${ignoredPruned}, missing=${missingPruned}, emptyAlbums=${removedAlbums})`,
-                    )
-                    this.emitStatus(true)
-                }
-            }
 
             if (!signal.aborted) {
                 this.status.phase = 'compacting'
@@ -851,7 +857,11 @@ class Library {
 
             const spawnSlot = (slot: Slot, idx: number) => {
                 try {
-                    const worker = new Worker(workerScript)
+                    const worker = new Worker(workerScript, {
+                        resourceLimits: {
+                            maxOldGenerationSizeMb: WORKER_MAX_OLD_GEN_MB,
+                        },
+                    })
                     slot.worker = worker
                     this.activeWorkers.add(worker)
 

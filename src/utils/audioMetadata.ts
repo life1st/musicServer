@@ -50,7 +50,11 @@ export const parseAudioMetadata = async (
     options?: { skipCovers?: boolean },
 ): Promise<ParsedAudioMeta> => {
     const { skipCovers = false } = options || {}
-    const metadata = await mm.parseFile(filePath, { skipCovers })
+    const metadata = await mm.parseFile(filePath, {
+        skipCovers,
+        duration: false,
+        skipPostHeaders: true,
+    })
     const { common } = metadata
 
     const trackNumber = common.trackNumber ? String(common.trackNumber) : ''
