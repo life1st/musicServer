@@ -325,20 +325,24 @@ export function computeTopStats(
         >()
         for (const ev of events) {
             const music = musicMap.get(ev.musicId)
-            const artist = music?.artist?.trim() || '未知歌手'
-            const cur = map.get(artist) ?? {
-                playCount: 0,
-                playedMs: 0,
-                songs: new Set<string>(),
-                coverAlbumId: music?.albumId || ev.albumId,
+            const splitNames = Array.isArray(music?.artists) && music.artists.length > 0
+                ? music.artists
+                : [music?.artist?.trim() || '未知歌手']
+            for (const artist of splitNames) {
+                const cur = map.get(artist) ?? {
+                    playCount: 0,
+                    playedMs: 0,
+                    songs: new Set<string>(),
+                    coverAlbumId: music?.albumId || ev.albumId,
+                }
+                if (ev.isEffectivePlay) cur.playCount += 1
+                cur.playedMs += ev.playedMs
+                cur.songs.add(ev.musicId)
+                if (!cur.coverAlbumId && (music?.albumId || ev.albumId)) {
+                    cur.coverAlbumId = music?.albumId || ev.albumId
+                }
+                map.set(artist, cur)
             }
-            if (ev.isEffectivePlay) cur.playCount += 1
-            cur.playedMs += ev.playedMs
-            cur.songs.add(ev.musicId)
-            if (!cur.coverAlbumId && (music?.albumId || ev.albumId)) {
-                cur.coverAlbumId = music?.albumId || ev.albumId
-            }
-            map.set(artist, cur)
         }
         const items: TopStatsArtistItem[] = Array.from(map.entries())
             .sort((a, b) => b[1].playedMs - a[1].playedMs || b[1].playCount - a[1].playCount)

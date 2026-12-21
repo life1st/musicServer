@@ -271,9 +271,83 @@ const main = async () => {
             const jj = allArtists.find(a => a.name === '林俊杰')!
             assert.strictEqual(jj.coverSource, 'local')
             assert.ok(jj.cover && !jj.cover.startsWith('album_'))
+
+            // Phase 2: getArtistDetail separates owned albums vs appearedSongs
+            const jayDetail = await util.getArtistDetail(jay.artistId)
+            assert.ok(jayDetail)
+            assert.strictEqual(jayDetail.albums.length, 1)
+            assert.strictEqual(jayDetail.songs.length, 1)
+            assert.strictEqual(jayDetail.appearedSongs.length, 0)
+
+            const feiDetail = await util.getArtistDetail(fei.artistId)
+            assert.ok(feiDetail)
+            assert.strictEqual(feiDetail.albums.length, 0)
+            assert.strictEqual(feiDetail.songs.length, 1)
+            assert.strictEqual(feiDetail.appearedSongs.length, 1)
+            assert.strictEqual(feiDetail.appearedSongs[0].title, '千里之外')
         })
 
-        console.log('\nALL ARTISTS PHASE 1 TESTS PASSED')
+        await runTest('artistCoverProvider: validates magic bytes and respects manual/cooldown rules', () => {
+            const { detectImageExtension, artistCoverFetcher } = require('../src/utils/artistCoverProvider') as typeof import('../src/utils/artistCoverProvider')
+            assert.strictEqual(detectImageExtension(Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0, 0, 0, 0, 0, 0])), '.jpg')
+            assert.strictEqual(detectImageExtension(Buffer.from([0x89, 0x50, 0x4E, 0x47, 0, 0, 0, 0, 0, 0, 0, 0])), '.png')
+            assert.strictEqual(detectImageExtension(Buffer.from('<html>error</html>')), null)
+
+            assert.strictEqual(artistCoverFetcher.shouldFetch({
+                artistId: 'a1', name: 'Test', pinyin: 'test', coverSource: 'manual', cover: 'x.jpg',
+            }), false)
+            assert.strictEqual(artistCoverFetcher.shouldFetch({
+                artistId: 'a2', name: 'Test2', pinyin: 'test2', coverSource: 'none', coverMissAt: Date.now(),
+            }, false), false)
+            assert.strictEqual(artistCoverFetcher.shouldFetch({
+                artistId: 'a2', name: 'Test2', pinyin: 'test2', coverSource: 'none', coverMissAt: Date.now(),
+            }, true), true)
+        })
+
+        await runTest('stats: attributes multi-artist collaborations to each split artist', () => {
+            const { computeTopStats } = require('../src/utils/stats') as typeof import('../src/utils/stats')
+            const musicMap = new Map<string, Music>([
+                ['m1', {
+                    id: 'm1',
+                    path: '/m1.mp3',
+                    title: '千里之外',
+                    artist: '周杰伦 / 费玉清',
+                    artists: ['周杰伦', '费玉清'],
+                    album: '依然范特西',
+                    genre: 'Pop',
+                    size: 100,
+                    extraInfo: {},
+                }],
+            ])
+            const top = computeTopStats([
+                {
+                    id: 'e1',
+                    userId: 'u1',
+                    clientEventId: 'c1',
+                    musicId: 'm1',
+                    startedAt: 1000,
+                    endedAt: 181000,
+                    timezoneOffsetMin: -480,
+                    playedMs: 180000,
+                    trackDurationMs: 200000,
+                    completionRate: 0.9,
+                    localDate: '2026-12-20',
+                    localHour: 20,
+                    localWeekday: 0,
+                    isEffectivePlay: true,
+                    isQuickSkip: false,
+                    endReason: 'completed',
+                    sourceType: 'artist',
+                    clientType: 'web',
+                    isOfflinePlay: false,
+                    createdAt: 181000,
+                },
+            ], musicMap, 'artists', 10)
+            assert.strictEqual(top.length, 2)
+            assert.deepStrictEqual(top.map(t => (t as any).artist).sort(), ['周杰伦', '费玉清'])
+        })
+
+        console.log('\nALL ARTISTS TESTS PASSED')
     } finally {
         libraryModel.stopAutocompaction()
         albumModel.stopAutocompaction()

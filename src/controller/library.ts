@@ -20,6 +20,7 @@ import { Music } from '../types/Music'
 import { RESP_STATE } from '../shareCommon/consts'
 import { excludeProps, filterExistProps } from '../utils/obj'
 import { artistUtil } from '../utils/artists'
+import { artistCoverFetcher } from '../utils/artistCoverProvider'
 import { deleteCachedLyric } from '../utils/lyrics'
 import type { GetMusicMetaResult, GetMusicMetaTask } from '../tasks/getMusicMeta'
 
@@ -640,6 +641,7 @@ class Library {
                 this.status.phase = 'compacting'
                 this.emitStatus(true)
                 const rebuildStats = await artistUtil.rebuildFromLibrary({ dirArtistCovers: artistCovers })
+                artistCoverFetcher.enqueueMissing(await artistUtil.getArtists())
                 if (wroteLibrary) {
                     await libraryModel.compactDatafile()
                 }

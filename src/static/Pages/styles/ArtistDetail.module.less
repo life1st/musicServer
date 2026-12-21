@@ -1,0 +1,112 @@
+.container {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+.hero {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 20px 24px 16px;
+}
+.avatar {
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.info {
+  flex: 1;
+  min-width: 0;
+}
+.name {
+  font-size: 24px;
+  font-weight: 700;
+  margin-bottom: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.meta {
+  font-size: 13px;
+  color: #777;
+  margin-bottom: 12px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.btnPrimary {
+  padding: 6px 14px;
+  border-radius: 16px;
+  border: none;
+  background: #222;
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
+}
+.btnSecondary {
+  padding: 6px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(0, 0, 0, .18);
+  background: transparent;
+  font-size: 13px;
+  cursor: pointer;
+}
+.tabs {
+  display: flex;
+  gap: 16px;
+  padding: 0 24px 10px;
+  border-bottom: 1px solid rgba(0, 0, 0, .08);
+}
+.tab {
+  font-size: 14px;
+  padding: 6px 2px;
+  cursor: pointer;
+  color: #666;
+  border-bottom: 2px solid transparent;
+}
+.tabActive {
+  color: #111;
+  font-weight: 600;
+  border-bottom-color: #111;
+}
+.albumsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 16px;
+  padding: 16px 24px 40px;
+  overflow: auto;
+  flex: 1;
+}
+.albumCard {
+  cursor: pointer;
+}
+.albumCover {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 8px;
+  object-fit: cover;
+  margin-bottom: 6px;
+}
+.albumName {
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.albumYear {
+  font-size: 12px;
+  color: #888;
+  margin-top: 2px;
+}
+.empty {
+  text-align: center;
+  padding: 48px 16px;
+  color: #888;
+  font-size: 14px;
+}

@@ -9,6 +9,9 @@ import { isPathInsideDir } from './security'
 import { ALLOWED_IMAGE_EXTENSIONS } from './uploadUtil'
 import { libraryModel } from '../model/libraryModel'
 import { albumModel } from '../model/albumModel'
+import { excludeProps } from './obj'
+import type { Music } from '../types/Music'
+import type { Album } from '../types/Album'
 import {
     computeArtistId,
     isCompilationArtistName,
@@ -308,6 +311,77 @@ export class ArtistsUtil {
         if (byId) return byId
         const key = normalizeArtistKey(decoded)
         return this.artists.find(a => a.name === decoded || normalizeArtistKey(a.name) === key) || null
+    }
+
+    async getArtistDetail(idOrName: string): Promise<{
+        artist: Artist;
+        albums: Album[];
+        songs: Music[];
+        appearedSongs: Music[];
+    } | null> {
+        await this.ready
+        const artist = await this.getArtistByIdOrName(idOrName)
+        if (!artist) return null
+
+        const aliasMap = this.getAliasMap()
+        const [allMusic, allAlbums] = await Promise.all([
+            libraryModel.getMusicList(0, 100_000),
+            albumModel.getAlbumListBy({}, { pageNum: 0, limit: 100_000 }),
+        ])
+
+        const targetId = artist.artistId
+        const ownedAlbumIds = new Set<string>()
+        const albums: Album[] = []
+
+        for (const alb of allAlbums) {
+            if (alb.isCompilation || isCompilationArtistName(alb.artist || '')) continue
+            const names = splitArtistNames(alb.albumArtist || alb.artist, { aliases: aliasMap })
+            if (names.some(n => computeArtistId(n) === targetId)) {
+                ownedAlbumIds.add(alb.albumId)
+                albums.push(excludeProps(alb, ['_id']))
+            }
+        }
+
+        albums.sort((a, b) => Number(b.year || 0) - Number(a.year || 0) || (a.name || '').localeCompare(b.name || ''))
+
+        const songs: Music[] = []
+        const appearedSongs: Music[] = []
+
+        for (const music of allMusic) {
+            let names: string[]
+            if (Array.isArray(music.artists) && music.artists.length > 0) {
+                names = splitArtistNames(music.artists, { aliases: aliasMap })
+            } else {
+                const parsed = parseArtistMetadata(
+                    { artist: music.artist, albumArtist: music.albumArtist },
+                    { aliases: aliasMap },
+                )
+                names = parsed.artistNames
+            }
+
+            if (names.some(n => computeArtistId(n) === targetId)) {
+                const safeSong = excludeProps(music, ['path', '_id'])
+                songs.push(safeSong)
+                if (!music.albumId || !ownedAlbumIds.has(music.albumId)) {
+                    appearedSongs.push(safeSong)
+                }
+            }
+        }
+
+        songs.sort((a, b) => {
+            const albumCmp = (a.album || '').localeCompare(b.album || '')
+            if (albumCmp !== 0) return albumCmp
+            const trackDiff = (Number(a.trackNumber) || 9999) - (Number(b.trackNumber) || 9999)
+            if (trackDiff !== 0) return trackDiff
+            return (a.title || '').localeCompare(b.title || '')
+        })
+
+        return {
+            artist,
+            albums,
+            songs,
+            appearedSongs,
+        }
     }
 
     async getCover(coverName?: string) {

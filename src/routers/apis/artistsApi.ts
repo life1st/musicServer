@@ -1,7 +1,16 @@
 import Router from '@koa/router'
 import { artistUtil } from '../../utils/artists'
+import { artistCoverFetcher } from '../../utils/artistCoverProvider'
 
 const artistsApiRoute = new Router()
+
+const decodeParam = (raw: string): string | null => {
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return null
+  }
+}
 
 artistsApiRoute
 .get('/artists', async ctx => {
@@ -20,27 +29,52 @@ artistsApiRoute
 })
 .post('/artists/scan', async ctx => {
   const result = await artistUtil.scan()
-  ctx.body = { status: true, ...result }
+  const artists = await artistUtil.getArtists()
+  const queuedCovers = artistCoverFetcher.enqueueMissing(artists)
+  ctx.body = { status: true, ...result, queuedCovers }
+})
+.post('/artists/fetch-covers', async ctx => {
+  const artists = await artistUtil.getArtists()
+  const queued = artistCoverFetcher.enqueueMissing(artists)
+  ctx.body = { status: true, queued }
+})
+.get('/artist/:idOrName', async ctx => {
+  const decoded = decodeParam(ctx.params.idOrName)
+  if (!decoded) {
+    ctx.throw(400, 'invalid artist identifier encoding')
+    return
+  }
+  const detail = await artistUtil.getArtistDetail(decoded)
+  if (!detail) {
+    ctx.status = 404
+    ctx.body = { error: 'artist not found' }
+    return
+  }
+  ctx.body = detail
+})
+.post('/artist/:idOrName/refresh-cover', async ctx => {
+  const decoded = decodeParam(ctx.params.idOrName)
+  if (!decoded) {
+    ctx.throw(400, 'invalid artist identifier encoding')
+    return
+  }
+  const updated = await artistCoverFetcher.refreshOne(decoded, true)
+  const artist = await artistUtil.getArtistByIdOrName(decoded)
+  ctx.body = { status: updated, artist }
 })
 .post('/artist/:name', async ctx => {
-  const { name } = ctx.params
-  const { covername } = (ctx.request.body || {}) as { covername?: string }
-  let decodedName = name
-  try {
-    decodedName = decodeURIComponent(name)
-  } catch {
+  const decodedName = decodeParam(ctx.params.name)
+  if (!decodedName) {
     ctx.throw(400, 'invalid artist name encoding')
     return
   }
+  const { covername } = (ctx.request.body || {}) as { covername?: string }
   const result = await artistUtil.updateArtist({ name: decodedName, covername })
   ctx.body = { status: result }
 })
 .delete('/artist/:name', async ctx => {
-  const { name } = ctx.params
-  let decodedName = name
-  try {
-    decodedName = decodeURIComponent(name)
-  } catch {
+  const decodedName = decodeParam(ctx.params.name)
+  if (!decodedName) {
     ctx.throw(400, 'invalid artist name encoding')
     return
   }

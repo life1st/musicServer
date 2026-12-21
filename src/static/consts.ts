@@ -15,6 +15,7 @@ export const ROUTES = {
   PLAYLISTS: '/playlists',
   PLAYLIST: '/playlist/:id',
   ARTISTS: '/artists',
+  ARTIST_DETAIL: '/artist/:artistId',
   ARTIST_EDITOR: '/artist/edit',
   RECOMMENDATIONS: '/recommendations',
   STATS: '/stats',

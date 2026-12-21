@@ -21,6 +21,7 @@ const Search = lazy(() => import('./Pages/Search'))
 const Albums = lazy(() => import('./Pages/Albums'))
 const PlayingList = lazy(() => import('./Pages/PlayingList'))
 const Artists = lazy(() => import('./Pages/Artists'))
+const ArtistDetail = lazy(() => import('./Pages/ArtistDetail'))
 const Recommendations = lazy(() => import('./Pages/Recommendations'))
 const Stats = lazy(() => import('./Pages/Stats'))
 const StatsHistory = lazy(() => import('./Pages/StatsHistory'))
@@ -75,6 +76,10 @@ const Pages = () => {
       name: 'Artists',
       path: ROUTES.ARTISTS,
       comp: <Artists />
+    }, {
+      name: 'ArtistDetail',
+      path: ROUTES.ARTIST_DETAIL,
+      comp: <ArtistDetail />
     }, {
       name: 'Recommendations',
       path: ROUTES.RECOMMENDATIONS,
