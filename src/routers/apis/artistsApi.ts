@@ -38,6 +38,27 @@ artistsApiRoute
   const queued = artistCoverFetcher.enqueueMissing(artists)
   ctx.body = { status: true, queued }
 })
+.post('/artists/merge', async ctx => {
+  const { source, target } = (ctx.request.body || {}) as { source?: string; target?: string }
+  if (!source || !target) {
+    ctx.status = 400
+    ctx.body = { status: false, error: 'source and target are required' }
+    return
+  }
+  const result = await artistUtil.mergeArtists({
+    sourceIdOrName: source,
+    targetIdOrName: target,
+  })
+  if (!result.status) {
+    ctx.status = 400
+  }
+  ctx.body = result
+})
+.get('/artists/issues', async ctx => {
+  const rawLimit = Number(ctx.query.limit ?? 100)
+  const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(500, Math.floor(rawLimit))) : 100
+  ctx.body = await artistUtil.getAbnormalTracks(limit)
+})
 .get('/artist/:idOrName', async ctx => {
   const decoded = decodeParam(ctx.params.idOrName)
   if (!decoded) {

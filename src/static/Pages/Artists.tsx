@@ -33,6 +33,9 @@ const Artists = () => {
   const [albumArtistsOnly, setAlbumArtistsOnly] = useState(false)
   const [query, setQuery] = useState('')
   const [scanning, setScanning] = useState(false)
+  const [showIssues, setShowIssues] = useState(false)
+  const [issues, setIssues] = useState<Array<{ id: string; title: string; artist?: string; album?: string; metaIssues?: string[] }>>([])
+  const [issuesTotal, setIssuesTotal] = useState(0)
 
   const containerRef = useRef<HTMLElement>(null)
   const BASE_WIDTH = 140
@@ -58,6 +61,16 @@ const Artists = () => {
   useEffect(() => {
     fetchArtists()
   }, [fetchArtists])
+
+  useEffect(() => {
+    if (!showIssues) return
+    axios.get('/api/artists/issues?limit=200').then(resp => {
+      if (resp.status === 200 && Array.isArray(resp.data?.items)) {
+        setIssues(resp.data.items)
+        setIssuesTotal(resp.data.total ?? resp.data.items.length)
+      }
+    }).catch(() => {})
+  }, [showIssues])
 
   const handleOpenArtist = (artist: ArtistItem) => {
     const id = artist.artistId || encodeURIComponent(artist.name)
@@ -138,8 +151,37 @@ const Artists = () => {
         >
           仅专辑歌手
         </span>
+        <span
+          className={`${style.filterChip} ${showIssues ? style.filterChipActive : ''}`}
+          onClick={() => setShowIssues(v => !v)}
+        >
+          异常标签{issuesTotal > 0 ? ` (${issuesTotal})` : ''}
+        </span>
       </div>
-      <Scroller className={style.artistsList} ref={containerRef}>
+      {showIssues ? (
+        <div className={style.issuesPanel}>
+          {issues.length === 0 ? (
+            <p className={style.artistSub}>未发现疑似乱码或缺失歌手标签的曲目</p>
+          ) : issues.map(track => (
+            <div
+              key={track.id}
+              className={style.issueRow}
+              onClick={() => naviTo(ROUTES.MUSIC_EDITOR.replace(':id', track.id))}
+            >
+              <div>
+                <p className={style.issueTitle}>{track.title}</p>
+                <p className={style.issueMeta}>
+                  歌手：{track.artist || '（空）'} · 专辑：{track.album || '（空）'}
+                </p>
+              </div>
+              <span className={style.issueBadge}>
+                {(track.metaIssues && track.metaIssues.length > 0 ? track.metaIssues.join(', ') : 'missing_artist')} · 去编辑
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <Scroller className={style.artistsList} ref={containerRef}>
         {isDomReady ? artists.map(artist => (
           <li
             style={{ width: columnWidth }}
@@ -182,7 +224,8 @@ const Artists = () => {
             ) : null}
           </li>
         )) : null}
-      </Scroller>
+        </Scroller>
+      )}
     </>
   )
 }

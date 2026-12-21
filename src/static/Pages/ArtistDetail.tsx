@@ -40,6 +40,7 @@ const ArtistDetail = () => {
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState<DetailTab>('songs')
   const [refreshingCover, setRefreshingCover] = useState(false)
+  const [merging, setMerging] = useState(false)
 
   const fetchDetail = useCallback(async () => {
     if (!artistId) return
@@ -84,6 +85,29 @@ const ArtistDetail = () => {
     }
   }
 
+  const handleMerge = async () => {
+    if (!detail?.artist || merging) return
+    const targetName = window.prompt(`将「${detail.artist.name}」合并到哪个目标歌手？（输入目标歌手名，如：周杰伦）`)
+    if (!targetName || !targetName.trim()) return
+    setMerging(true)
+    try {
+      const resp = await axios.post('/api/artists/merge', {
+        source: detail.artist.artistId,
+        target: targetName.trim(),
+      })
+      if (resp.data?.status && resp.data?.target?.artistId) {
+        toast({ text: `已将「${detail.artist.name}」合并到「${resp.data.target.name}」` })
+        naviTo(ROUTES.ARTIST_DETAIL.replace(':artistId', encodeURIComponent(resp.data.target.artistId)), { replace: true })
+      } else {
+        toast({ text: resp.data?.error || '合并失败，请确认目标歌手名称存在' })
+      }
+    } catch (err: any) {
+      toast({ text: err?.response?.data?.error || '合并失败' })
+    } finally {
+      setMerging(false)
+    }
+  }
+
   const handleItemClick = (list: Music[], idx: number) => {
     setPlaying({ list, curIndex: idx })
   }
@@ -123,11 +147,15 @@ const ArtistDetail = () => {
           <p className={style.meta}>
             {songs.length} 首歌曲 · {albums.length} 张专辑
             {appearedSongs.length > 0 ? ` · ${appearedSongs.length} 首合唱/合辑` : ''}
+            {artist.aliases && artist.aliases.length > 0 ? ` · 别名：${artist.aliases.join(' / ')}` : ''}
           </p>
           <div className={style.actions}>
             <button className={style.btnPrimary} onClick={handlePlayAll}>播放全部</button>
             <button className={style.btnSecondary} onClick={handleRefreshCover} disabled={refreshingCover}>
               {refreshingCover ? '刮削中...' : '刷新在线头像'}
+            </button>
+            <button className={style.btnSecondary} onClick={handleMerge} disabled={merging}>
+              {merging ? '合并中...' : '合并歌手'}
             </button>
           </div>
         </div>

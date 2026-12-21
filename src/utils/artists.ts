@@ -857,6 +857,67 @@ export class ArtistsUtil {
         return this.rebuildFromLibrary(options)
     }
 
+    async mergeArtists(params: {
+        sourceIdOrName: string;
+        targetIdOrName: string;
+    }): Promise<{ status: boolean; target?: Artist; error?: string }> {
+        await this.ready
+        const source = await this.getArtistByIdOrName(params.sourceIdOrName)
+        const target = await this.getArtistByIdOrName(params.targetIdOrName)
+        if (!source) return { status: false, error: 'source artist not found' }
+        if (!target) return { status: false, error: 'target artist not found' }
+        if (source.artistId === target.artistId) {
+            return { status: false, error: 'cannot merge an artist into itself' }
+        }
+
+        const targetOverride = this.overrides.get(target.artistId)
+        const sourceOverride = this.overrides.get(source.artistId)
+
+        const mergedAliases = new Set<string>(targetOverride?.aliases || target.aliases || [])
+        mergedAliases.add(source.name)
+        for (const al of (sourceOverride?.aliases || source.aliases || [])) {
+            if (normalizeArtistKey(al) !== normalizeArtistKey(target.name)) {
+                mergedAliases.add(al)
+            }
+        }
+        mergedAliases.delete(target.name)
+
+        const nextOverride: ArtistOverride = {
+            artistId: target.artistId,
+            name: target.name,
+            aliases: Array.from(mergedAliases),
+            ...(targetOverride?.cover ? { cover: targetOverride.cover, coverSource: targetOverride.coverSource } : {}),
+            ...(targetOverride?.coverFetchedAt ? { coverFetchedAt: targetOverride.coverFetchedAt } : {}),
+        }
+
+        // Inherit source's manual cover if target has no manual/local/online cover
+        if (!nextOverride.cover && sourceOverride?.cover && sourceOverride.coverSource) {
+            nextOverride.cover = sourceOverride.cover
+            nextOverride.coverSource = sourceOverride.coverSource
+            nextOverride.coverFetchedAt = sourceOverride.coverFetchedAt
+        }
+
+        this.overrides.set(target.artistId, nextOverride)
+        this.overrides.delete(source.artistId)
+
+        await this.rebuildFromLibrary()
+        const refreshedTarget = await this.getArtistByIdOrName(target.artistId)
+        return { status: true, target: refreshedTarget || target }
+    }
+
+    async getAbnormalTracks(limit = 100): Promise<{ total: number; items: Music[] }> {
+        const allMusic = await libraryModel.getMusicList(0, 100_000)
+        const abnormal = allMusic.filter(m =>
+            (Array.isArray(m.metaIssues) && m.metaIssues.length > 0) ||
+            !m.artist ||
+            !m.artist.trim(),
+        )
+        return {
+            total: abnormal.length,
+            items: abnormal.slice(0, Math.max(1, Math.min(500, limit))).map(m => excludeProps(m, ['path', '_id'])),
+        }
+    }
+
     private async persistNow(): Promise<void> {
         if (this.saveTimer) {
             clearTimeout(this.saveTimer)

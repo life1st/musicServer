@@ -285,6 +285,53 @@ const main = async () => {
             assert.strictEqual(feiDetail.songs.length, 1)
             assert.strictEqual(feiDetail.appearedSongs.length, 1)
             assert.strictEqual(feiDetail.appearedSongs[0].title, '千里之外')
+
+            // Phase 3: mergeArtists persists alias and collapses songs under target
+            await libraryModel.bulkUpsert([
+                {
+                    id: 'm4',
+                    path: path.join(musicDir, 'JayChou/fantasy.mp3'),
+                    title: '爱在西元前',
+                    artist: 'Jay Chou',
+                    artists: ['Jay Chou'],
+                    artistIds: [computeArtistId('Jay Chou')],
+                    album: '范特西',
+                    genre: 'Pop',
+                    size: 1000,
+                    extraInfo: {},
+                },
+                {
+                    id: 'm5',
+                    path: path.join(musicDir, 'broken/bad.mp3'),
+                    title: 'Broken Track',
+                    artist: '',
+                    artists: [],
+                    artistIds: [],
+                    album: '',
+                    genre: '',
+                    size: 1000,
+                    metaIssues: ['missing_artist'],
+                    extraInfo: {},
+                },
+            ])
+            await util.rebuildFromLibrary()
+            const beforeMerge = await util.getArtists()
+            assert.ok(beforeMerge.some(a => a.name === 'Jay Chou'))
+
+            const selfMerge = await util.mergeArtists({ sourceIdOrName: '周杰伦', targetIdOrName: '周杰伦' })
+            assert.strictEqual(selfMerge.status, false)
+
+            const merged = await util.mergeArtists({ sourceIdOrName: 'Jay Chou', targetIdOrName: '周杰伦' })
+            assert.strictEqual(merged.status, true)
+            assert.ok(merged.target?.aliases?.includes('Jay Chou'))
+            assert.strictEqual(merged.target?.songCount, 2)
+
+            const afterMerge = await util.getArtists()
+            assert.strictEqual(afterMerge.some(a => a.name === 'Jay Chou'), false)
+
+            const abnormal = await util.getAbnormalTracks()
+            assert.ok(abnormal.total >= 1)
+            assert.ok(abnormal.items.some(t => t.id === 'm5'))
         })
 
         await runTest('artistCoverProvider: validates magic bytes and respects manual/cooldown rules', () => {
