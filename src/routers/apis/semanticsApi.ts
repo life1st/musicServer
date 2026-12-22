@@ -285,4 +285,91 @@ semanticsApiRoute.delete('/tracks/:musicId', async (ctx) => {
     ctx.body = { ok: true, removed }
 })
 
+semanticsApiRoute.post('/bulk-import', async (ctx) => {
+    const body = (ctx.request.body || {}) as {
+        items?: unknown
+        preserveManual?: unknown
+        model?: unknown
+    }
+    if (!Array.isArray(body.items) || body.items.length === 0) {
+        ctx.status = 400
+        ctx.body = { error: 'items must be a non-empty array' }
+        return
+    }
+    if (body.items.length > 500) {
+        ctx.status = 400
+        ctx.body = { error: 'At most 500 items per bulk-import request; split into chunks' }
+        return
+    }
+
+    const preserveManual = body.preserveManual !== false
+    const defaultModel =
+        typeof body.model === 'string' && body.model.trim() ? body.model.trim() : 'external-llm'
+
+    const allMusics = await libraryModel.getMusicList(0, 100_000)
+    const musicMap = new Map(allMusics.map((m) => [m.id, m]))
+    const now = Date.now()
+
+    const validRecords: TrackSemanticsRecord[] = []
+    let skippedMissing = 0
+    let skippedInvalid = 0
+    const sampleErrors: string[] = []
+
+    for (const entry of body.items) {
+        if (!entry || typeof entry !== 'object') {
+            skippedInvalid += 1
+            continue
+        }
+        const raw = entry as Record<string, unknown>
+        const musicId = typeof raw.musicId === 'string' ? raw.musicId.trim() : ''
+        const music = musicMap.get(musicId)
+        if (!music) {
+            skippedMissing += 1
+            continue
+        }
+
+        const validated = validateAndNormalizeSemantics(raw, music.year)
+        if (!validated.ok || !validated.value) {
+            skippedInvalid += 1
+            if (sampleErrors.length < 20) {
+                sampleErrors.push(`${musicId}: ${validated.errors.join('; ')}`)
+            }
+            continue
+        }
+
+        const recordModel =
+            (typeof raw.model === 'string' && raw.model.trim()) || defaultModel
+        const recordSource =
+            raw.source === 'manual' || raw.source === 'fallback' ? raw.source : 'llm'
+
+        validRecords.push({
+            ...validated.value,
+            musicId,
+            metaHash:
+                typeof raw.metaHash === 'string' && raw.metaHash.trim()
+                    ? raw.metaHash.trim()
+                    : computeTrackMetaHash(music),
+            schemaVersion: SEMANTIC_SCHEMA_VERSION,
+            model: recordModel,
+            source: recordSource,
+            taggedAt: typeof raw.taggedAt === 'number' ? raw.taggedAt : now,
+            updatedAt: now,
+        })
+    }
+
+    const { upserted, skippedManual } = await trackSemanticsModel.bulkUpsert(validRecords, {
+        preserveManual,
+    })
+
+    ctx.body = {
+        ok: true,
+        totalReceived: body.items.length,
+        upserted,
+        skippedManual,
+        skippedMissing,
+        skippedInvalid,
+        ...(sampleErrors.length > 0 ? { errors: sampleErrors } : {}),
+    }
+})
+
 export { semanticsApiRoute }

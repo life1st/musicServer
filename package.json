@@ -20,6 +20,7 @@
     "semantics:export": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/semanticPipeline.ts export",
     "semantics:tag": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/semanticPipeline.ts tag",
     "semantics:import": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/semanticPipeline.ts import",
+    "semantics:push": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/semanticPipeline.ts push",
     "semantics:stats": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/semanticPipeline.ts stats",
     "benchmark": "NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/benchmark.ts"
   },

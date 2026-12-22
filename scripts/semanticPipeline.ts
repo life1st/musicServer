@@ -456,17 +456,91 @@ async function runStats() {
     }
 }
 
+async function runPush(flags: Record<string, string | boolean>) {
+    const baseUrl =
+        (typeof flags.url === 'string' && flags.url.trim()) ||
+        process.env.MUSIC_SERVER_URL ||
+        'http://localhost:3000'
+    const cookie =
+        (typeof flags.cookie === 'string' && flags.cookie.trim()) ||
+        process.env.MUSIC_SERVER_COOKIE ||
+        ''
+    const inPath =
+        typeof flags.in === 'string'
+            ? path.resolve(flags.in)
+            : path.join(getSemanticsWorkDir(), 'tagged-results.jsonl')
+    const chunkSize = Math.max(1, Math.min(500, Number(flags['chunk-size'] || 200)))
+    const preserveManual = !flags['overwrite-manual']
+    const model = typeof flags.model === 'string' ? flags.model : undefined
+
+    if (!fs.existsSync(inPath)) {
+        console.error(`[semantics:push] Input file not found: ${inPath}`)
+        process.exitCode = 1
+        return
+    }
+
+    const rawItems = parseRawTaggedItems(fs.readFileSync(inPath, 'utf-8'))
+    if (rawItems.length === 0) {
+        console.log('[semantics:push] No items found in input file.')
+        return
+    }
+
+    const endpoint = `${baseUrl.replace(/\/+$/, '')}/api/semantics/bulk-import`
+    let totalUpserted = 0
+    let totalSkippedManual = 0
+    let totalSkippedMissing = 0
+    let totalSkippedInvalid = 0
+
+    for (let i = 0; i < rawItems.length; i += chunkSize) {
+        const chunk = rawItems.slice(i, i + chunkSize)
+        const resp = await axios.post(
+            endpoint,
+            {
+                items: chunk,
+                preserveManual,
+                ...(model ? { model } : {}),
+            },
+            {
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(cookie ? { Cookie: cookie } : {}),
+                },
+                timeout: 60_000,
+            }
+        )
+        const d = resp.data || {}
+        totalUpserted += Number(d.upserted ?? 0)
+        totalSkippedManual += Number(d.skippedManual ?? 0)
+        totalSkippedMissing += Number(d.skippedMissing ?? 0)
+        totalSkippedInvalid += Number(d.skippedInvalid ?? 0)
+        console.log(
+            `[semantics:push] Chunk ${Math.floor(i / chunkSize) + 1}/${Math.ceil(
+                rawItems.length / chunkSize
+            )}: upserted=${d.upserted ?? 0}, skippedManual=${d.skippedManual ?? 0}, missing=${
+                d.skippedMissing ?? 0
+            }, invalid=${d.skippedInvalid ?? 0}`
+        )
+    }
+
+    console.log(
+        `[semantics:push] Done -> total=${rawItems.length}, upserted=${totalUpserted}, skippedManual=${totalSkippedManual}, missing=${totalSkippedMissing}, invalid=${totalSkippedInvalid}`
+    )
+}
+
 function printHelp() {
     console.log(`Usage: ts-node scripts/semanticPipeline.ts <command> [options]
 
 Commands:
   export   Export untagged/stale tracks grouped by album into JSON batches
-           Options: --batch-size=25 --limit=50 --with-lyrics --force --out=<path>
+           Options: --batch-size=25 --limit=50 --with-lyrics --force --include-manual --out=<path>
   tag      Call an OpenAI-compatible LLM API on exported batches (supports resume)
            Env/Options: LLM_API_URL / --api-url, LLM_API_KEY / --api-key, LLM_MODEL / --model
-                        --in=<path> --out=<path> --concurrency=2 --import
-  import   Validate & upsert a JSON/JSONL tagged file into trackSemanticsModel
-           Options: --in=<path> --model=<name>
+                        --in=<path> --out=<path> --concurrency=2 --import --overwrite-manual
+  import   Validate & upsert a JSON/JSONL tagged file into local trackSemanticsModel
+           Options: --in=<path> --model=<name> --overwrite-manual
+  push     Hot-push a JSON/JSONL tagged file to a running server via POST /api/semantics/bulk-import
+           Env/Options: MUSIC_SERVER_URL / --url, MUSIC_SERVER_COOKIE / --cookie
+                        --in=<path> --chunk-size=200 --model=<name> --overwrite-manual
   stats    Print semantic tagging coverage and genre distribution
 `)
 }
@@ -483,6 +557,9 @@ async function main() {
                 break
             case 'import':
                 await runImport(flags)
+                break
+            case 'push':
+                await runPush(flags)
                 break
             case 'stats':
                 await runStats()
