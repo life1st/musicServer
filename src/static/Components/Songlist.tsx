@@ -47,10 +47,14 @@ const SongItem = memo((props: ItemProps) => {
   const trackIndex = parseTrackNumber(music.trackNumber)
 
   return (
-    <li onClick={() => onItemClick(music, indexInList)} className={style.songItem} title={`${music.title} - ${desc}`}>
-      {showTrackNumber ? <p className={style.index}>{trackIndex}</p> : null}
+    <li
+      onClick={() => onItemClick(music, indexInList)}
+      className={cls(style.songItem, isPlaying && style.songItemActive)}
+      title={`${music.title} - ${desc}`}
+    >
+      {showTrackNumber ? <p className={cls(style.index, isPlaying && style.activeText)}>{trackIndex}</p> : null}
       <div className={style.content}>
-        <p className={style.name} title={music.title}>{music.title}</p>
+        <p className={cls(style.name, isPlaying && style.activeText)} title={music.title}>{music.title}</p>
         <p className={style.desc}>{desc}</p>
       </div>
       <div className={style.opreation}>

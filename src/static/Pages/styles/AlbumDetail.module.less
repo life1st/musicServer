@@ -3,63 +3,98 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background-color: var(--bg);
 }
+
 .detailContent {
   padding: 20px;
   display: flex;
   align-items: center;
+  gap: 18px;
+  background-color: var(--surface);
+  border-bottom: 1px solid var(--border);
 }
 
-@info_s: 128px;
+@info_s: 124px;
 .coverImg {
   width: @info_s;
   height: @info_s;
-  margin-right: 18px;
-  border-radius: 6px;
-  box-shadow: 1px 2px 4px rgba(0, 0, 0, 0.2);
-  object-fit: contain;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  border: 1px solid var(--border);
+  object-fit: cover;
+  background-color: var(--surface-elevated);
+  flex-shrink: 0;
 }
+
 .detailInfo {
-  height: @info_s;
+  min-height: @info_s;
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
+
   .title {
-    font-size: 18px;
-    font-weight: bold;
-    margin-bottom: 10px;
+    font-size: 19px;
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1.35;
+    margin-bottom: 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
   }
+
   .artist {
     font-size: 14px;
-    color: #636363;
+    font-weight: 500;
+    color: var(--accent);
     cursor: pointer;
+
     &:hover {
-        color: #bbb;
+      opacity: 0.85;
     }
   }
+
   .year {
-    margin-top: 16px;
-    font-size: 13px;
-    color: #636363;
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--text-muted);
   }
 }
+
 .oprations {
   margin-top: auto;
-  .icCommon(@s: 24px) {
-    width: @s;
-    height: @s;
-    padding: 4px;
+  padding-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  .icCommon() {
+    width: 32px;
+    height: 32px;
+    padding: 7px;
     box-sizing: border-box;
-    border-radius: 4px;
-    transition: all .2s;
+    border-radius: 50%;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+
     &:hover {
-      background-color: #eee;
+      background-color: var(--surface-elevated);
+      color: var(--accent);
     }
   }
+
   .icEdit {
     .icCommon();
   }
 }
+
 .navShadow {
-  box-shadow: 0 -6px 12px #666;
+  box-shadow: var(--shadow-sm);
 }

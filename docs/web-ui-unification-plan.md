@@ -18,8 +18,8 @@
 | --- | --- | --- | --- |
 | 阶段 1 | Design Token、原生深浅色主题与 `SettingModal` 抽离 | 已完成 | `d57dbfa` |
 | 阶段 2 | 全局布局壳层、导航栏与反馈弹窗（Toast / Confirm / Loading） | 已完成 | `112e3a9` |
-| 阶段 3 | 动态封面主题色与播放器 / 歌词页视觉统一 | 已完成 | 待本阶段提交 |
-| 阶段 4 | 核心业务页统一（歌曲列表、曲库、专辑、搜索、歌手、歌单） | 待开始 | - |
+| 阶段 3 | 动态封面主题色与播放器 / 歌词页视觉统一 | 已完成 | `8fd7e25` |
+| 阶段 4 | 核心业务页统一（歌曲列表、曲库、专辑、搜索、歌手、歌单） | 已完成 | 待本阶段提交 |
 | 阶段 5 | 推荐/听歌统计页与元信息编辑页视觉统一 | 待开始 | - |
 | 阶段 6 | 全量类型检查、前端构建、单测回归与最终验收 | 待开始 | - |
 
@@ -47,11 +47,11 @@
 - [x] 重构 `src/static/Components/Player/Player.module.less`、`index.tsx`、`PlayerInfo.tsx`、`LyricView.module.less`：对齐 App 的迷你栏（顶部 2px 进度条、42px 圆角封面、双行信息、圆形控制键）与沉浸式全屏播放器及歌词页。
 
 ### 阶段 4：核心业务页视觉统一
-- [ ] `Components/styles/Songlist.module.less` & `Songlist.tsx`：对齐 `SongRow`（`--accent-soft` 当前播放高亮、`--accent` 歌名、细分割线、统一操作图标）。
-- [ ] `Pages/styles/Library.module.less` & `Components/styles/PlaylistEntry.module.less`：统一首页入口与列表层级。
-- [ ] `Pages/styles/Albums.module.less` & `AlbumDetail.module.less`：升级响应式专辑网格卡片与专辑详情头部。
-- [ ] `Components/styles/SearchInput.module.less` & `Pages/styles/Search.module.less`：统一圆角搜索框与焦点描边。
-- [ ] `Pages/styles/Artists.module.less`、`ArtistDetail.module.less`、`PlaylistDetail.module.less`：统一过滤 Chip、按钮、Tab 激活态与警告徽章。
+- [x] `Components/styles/Songlist.module.less` & `Songlist.tsx`：对齐 `SongRow`（`--accent-soft` 当前播放高亮、`--accent` 歌名、细分割线、统一操作图标）。
+- [x] `Pages/styles/Library.module.less` & `Components/styles/PlaylistEntry.module.less`：统一首页入口与列表层级。
+- [x] `Pages/styles/Albums.module.less` & `AlbumDetail.module.less`：升级响应式专辑网格卡片与专辑详情头部。
+- [x] `Components/styles/SearchInput.module.less` & `Pages/styles/Search.module.less`：统一圆角搜索框与焦点描边。
+- [x] `Pages/styles/Artists.module.less`、`ArtistDetail.module.less`、`PlaylistDetail.module.less`：统一过滤 Chip、按钮、Tab 激活态与警告徽章。
 
 ### 阶段 5：推荐/听歌统计页与元信息编辑页视觉统一
 - [ ] `Pages/styles/Analytics.module.less`：系统替换硬编码色值为语义 Token，确保浅色/深色对比度一致。

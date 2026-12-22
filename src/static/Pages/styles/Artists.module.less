@@ -3,60 +3,96 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 10px 16px 4px;
+  padding: 10px 16px;
+  background-color: var(--surface);
+  border-bottom: 1px solid var(--border);
 }
+
 .searchInput {
   flex: 1;
   min-width: 140px;
   max-width: 260px;
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid rgba(0, 0, 0, .14);
-  border-radius: 15px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
   font-size: 13px;
+  color: var(--text);
   outline: none;
-  background: transparent;
+  background-color: var(--surface-elevated);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+
+  &::placeholder {
+    color: var(--text-muted);
+  }
+
+  &:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
 }
+
 .filterChip {
-  padding: 4px 10px;
-  border-radius: 14px;
-  border: 1px solid rgba(0, 0, 0, .14);
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
   font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
   cursor: pointer;
   user-select: none;
-  background: transparent;
+  background-color: var(--surface-elevated);
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+
+  &:hover {
+    color: var(--text);
+    border-color: var(--text-muted);
+  }
 }
+
 .filterChipActive {
-  background: #222;
-  color: #fff;
-  border-color: #222;
+  background-color: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+
+  &:hover {
+    color: #ffffff;
+    border-color: var(--accent);
+    opacity: 0.92;
+  }
 }
+
 .artistsList {
   display: flex;
   justify-content: flex-start;
   flex-wrap: wrap;
-  margin-top: 12px;
+  padding: 12px 8px 24px;
   flex: 1;
   overflow: auto;
 }
+
 .artistItem {
-  margin-bottom: 20px;
+  margin-bottom: 16px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  transition: all .4s;
+  transition: transform 0.18s ease;
   box-sizing: border-box;
   cursor: pointer;
+
   &:hover {
     .artistCover {
-      transform: scale(1.02);
+      transform: scale(1.03);
+      border-color: var(--accent);
     }
+
     .artistEdit,
     .artistDelete {
-      display: block;
+      display: inline-flex;
     }
   }
 }
+
 .artistName {
   white-space: nowrap;
   padding: 0 8px;
@@ -66,8 +102,11 @@
   box-sizing: border-box;
   text-align: center;
   font-size: 14px;
-  height: 18px;
+  font-weight: 500;
+  color: var(--text);
+  line-height: 1.35;
 }
+
 .artistSub {
   white-space: nowrap;
   padding: 2px 8px 0;
@@ -77,86 +116,125 @@
   box-sizing: border-box;
   text-align: center;
   font-size: 11px;
-  color: #888;
+  color: var(--text-muted);
 }
+
 .artistCover {
   border-radius: 50%;
   width: 100%;
   height: 100%;
-  padding: 12px;
   box-sizing: border-box;
   object-fit: cover;
+  background-color: var(--surface-elevated);
+  border: 2px solid var(--border);
+  transition: transform 0.18s ease, border-color 0.18s ease;
 }
+
 .coverContainer {
   position: relative;
   margin-bottom: 8px;
   padding: 10px;
   box-sizing: border-box;
 }
+
 .artistEdit {
   position: absolute;
-  bottom: 0;
-  right: 0;
-  @s: 22px;
-  padding: 4px;
-  width: @s;
-  height: @s;
+  bottom: 4px;
+  right: 4px;
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+  box-sizing: border-box;
   display: none;
-  border-radius: 4px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-sm);
+
   &:hover {
-    background-color: rgba(0,0,0,.1);
+    color: var(--accent);
+    border-color: var(--accent);
   }
 }
+
 .artistDelete {
   .artistEdit();
-  right: 32px;
+  right: 36px;
+
+  &:hover {
+    color: var(--danger);
+    border-color: var(--danger);
+  }
 }
+
 .navActions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   height: 100%;
 }
+
 .scanBtn {
-  height: 100%;
-  line-height: 100%;
-  text-align: center;
-  display: flex;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  display: inline-flex;
   align-items: center;
   cursor: pointer;
-  font-size: 13px;
+  font-size: 12px;
+  font-weight: 500;
+  transition: color 0.15s ease, border-color 0.15s ease;
+
+  &:hover {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
 }
+
 .issuesPanel {
   padding: 12px 16px 32px;
   overflow: auto;
   flex: 1;
 }
+
 .issueRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 12px;
-  border-bottom: 1px solid rgba(0, 0, 0, .06);
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--border);
   cursor: pointer;
+  transition: background-color 0.15s ease;
+
   &:hover {
-    background: rgba(0, 0, 0, .03);
+    background-color: var(--surface-elevated);
   }
 }
+
 .issueTitle {
   font-size: 14px;
   font-weight: 500;
+  color: var(--text);
 }
+
 .issueMeta {
   font-size: 12px;
-  color: #888;
+  color: var(--text-secondary);
   margin-top: 2px;
 }
+
 .issueBadge {
   font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 10px;
-  background: rgba(217, 119, 6, .14);
-  color: #b45309;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background-color: var(--warning-soft);
+  color: var(--warning);
   white-space: nowrap;
 }
