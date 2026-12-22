@@ -19,8 +19,8 @@
 | 阶段 1 | Design Token、原生深浅色主题与 `SettingModal` 抽离 | 已完成 | `d57dbfa` |
 | 阶段 2 | 全局布局壳层、导航栏与反馈弹窗（Toast / Confirm / Loading） | 已完成 | `112e3a9` |
 | 阶段 3 | 动态封面主题色与播放器 / 歌词页视觉统一 | 已完成 | `8fd7e25` |
-| 阶段 4 | 核心业务页统一（歌曲列表、曲库、专辑、搜索、歌手、歌单） | 已完成 | 待本阶段提交 |
-| 阶段 5 | 推荐/听歌统计页与元信息编辑页视觉统一 | 待开始 | - |
+| 阶段 4 | 核心业务页统一（歌曲列表、曲库、专辑、搜索、歌手、歌单） | 已完成 | `5413654` |
+| 阶段 5 | 推荐/听歌统计页与元信息编辑页视觉统一 | 已完成 | 待本阶段提交 |
 | 阶段 6 | 全量类型检查、前端构建、单测回归与最终验收 | 待开始 | - |
 
 ---
@@ -54,8 +54,8 @@
 - [x] `Pages/styles/Artists.module.less`、`ArtistDetail.module.less`、`PlaylistDetail.module.less`：统一过滤 Chip、按钮、Tab 激活态与警告徽章。
 
 ### 阶段 5：推荐/听歌统计页与元信息编辑页视觉统一
-- [ ] `Pages/styles/Analytics.module.less`：系统替换硬编码色值为语义 Token，确保浅色/深色对比度一致。
-- [ ] `Pages/styles/EditorCommon.module.less`：统一输入框、多行文本框、路径面包屑、封面预览与主保存按钮样式。
+- [x] `Pages/styles/Analytics.module.less`：系统替换硬编码色值为语义 Token，确保浅色/深色对比度一致。
+- [x] `Pages/styles/EditorCommon.module.less`：统一输入框、多行文本框、路径面包屑、封面预览与主保存按钮样式。
 
 ### 阶段 6：全量验证与最终验收
 - [ ] 运行 `pnpm run typecheck`、`pnpm run build-fe`、`pnpm test`，确认零报错。

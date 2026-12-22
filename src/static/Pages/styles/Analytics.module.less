@@ -6,6 +6,7 @@
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   padding-bottom: 32px;
+  background-color: var(--bg);
 }
 
 .pageInner {
@@ -27,7 +28,7 @@
   max-width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  padding: 10px 12px 6px;
+  padding: 12px 16px 6px;
 }
 
 .sectionHeader {
@@ -40,22 +41,26 @@
 .sectionTitle {
   font-size: 16px;
   font-weight: 700;
-  color: #1f2328;
+  color: var(--text);
 }
 
 .sectionHint {
   font-size: 12px;
-  color: #777;
+  color: var(--text-muted);
 }
 
 .moreBtn {
   border: none;
   background: transparent;
-  color: #4b6bfb;
+  color: var(--accent);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   padding: 2px 4px;
+
+  &:hover {
+    opacity: 0.85;
+  }
 }
 
 .cardStrip {
@@ -89,10 +94,10 @@
   position: relative;
   width: 138px;
   height: 138px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   overflow: hidden;
-  background: #eef1ff;
-  border: 1px solid rgba(0, 0, 0, 0.08);
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border);
 }
 
 .recCardCover {
@@ -109,8 +114,8 @@
   align-items: center;
   justify-content: center;
   font-size: 28px;
-  color: #4b6bfb;
-  background: linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%);
+  color: var(--accent);
+  background-color: var(--accent-soft);
 }
 
 .recPinBadge {
@@ -118,10 +123,11 @@
   top: 7px;
   left: 7px;
   font-size: 10px;
+  font-weight: 600;
   padding: 2px 6px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.56);
-  color: #fff;
+  border-radius: var(--radius-xs);
+  background-color: var(--badge-overlay);
+  color: var(--text);
 }
 
 .recPlayBtn {
@@ -132,21 +138,26 @@
   height: 30px;
   border-radius: 50%;
   border: none;
-  background: #4b6bfb;
-  color: #fff;
+  background-color: var(--accent);
+  color: #ffffff;
   font-size: 12px;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 8px rgba(75, 107, 251, 0.35);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.15s ease, opacity 0.15s ease;
+
+  &:hover {
+    transform: scale(1.06);
+  }
 }
 
 .recCardTitle {
   width: 100%;
   font-size: 14px;
   font-weight: 600;
-  color: #1f2328;
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -157,7 +168,7 @@
   font-size: 12px;
   line-height: 1.4;
   min-height: 2.8em;
-  color: #666;
+  color: var(--text-secondary);
   white-space: normal;
   word-break: break-word;
   overflow: hidden;
@@ -173,9 +184,9 @@
   min-width: 138px;
   max-width: 138px;
   height: 202px;
-  border-radius: 12px;
-  border: 1px dashed rgba(75, 107, 251, 0.45);
-  background: #f6f8ff;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--accent);
+  background-color: var(--accent-soft);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -185,44 +196,54 @@
   box-sizing: border-box;
   cursor: pointer;
   text-align: center;
+  transition: opacity 0.15s ease;
+
+  &:hover {
+    opacity: 0.9;
+  }
 }
 
 .moreCardTitle {
   font-size: 14px;
   font-weight: 700;
-  color: #1f2328;
+  color: var(--text);
 }
 
 .moreCardSub {
   font-size: 11px;
-  color: #666;
+  color: var(--text-secondary);
   line-height: 1.4;
 }
 
 .pinnedSection {
-  padding: 4px 12px 6px;
+  padding: 4px 16px 6px;
 }
 
 .pinnedRow {
-  height: 48px;
+  height: 50px;
   display: flex;
   align-items: center;
   gap: 10px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  border-bottom: 1px solid var(--border);
   cursor: pointer;
+  transition: background-color 0.15s ease;
+
+  &:hover {
+    background-color: var(--surface-elevated);
+  }
 }
 
 .pinnedCover {
-  width: 32px;
-  height: 32px;
-  border-radius: 6px;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-xs);
   overflow: hidden;
   flex-shrink: 0;
-  background: #eef2ff;
+  background-color: var(--accent-soft);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #4b6bfb;
+  color: var(--accent);
   font-size: 14px;
 }
 
@@ -240,7 +261,7 @@
 .pinnedTitle {
   font-size: 15px;
   font-weight: 600;
-  color: #1f2328;
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -249,64 +270,77 @@
 .badge {
   font-size: 10px;
   font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: #eef2ff;
-  color: #4b6bfb;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  background-color: var(--accent-soft);
+  color: var(--accent);
   flex-shrink: 0;
 }
 
 .pinnedSub {
   font-size: 12px;
-  color: #666;
+  color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .ghostBtn {
-  border: 1px solid rgba(0, 0, 0, 0.14);
-  background: #fff;
-  color: #444;
-  border-radius: 8px;
+  border: 1px solid var(--border);
+  background-color: var(--surface-elevated);
+  color: var(--text);
+  border-radius: var(--radius-sm);
   padding: 5px 10px;
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
   flex-shrink: 0;
+  transition: border-color 0.15s ease, color 0.15s ease;
+
+  &:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
 }
 
 .primaryBtn {
   border: none;
-  background: #4b6bfb;
-  color: #fff;
-  border-radius: 8px;
+  background-color: var(--accent);
+  color: #ffffff;
+  border-radius: var(--radius-sm);
   padding: 8px 14px;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  transition: opacity 0.15s ease;
+
+  &:hover {
+    opacity: 0.9;
+  }
 }
 
 .dangerBtn {
-  border: 1px solid #dc2626;
-  background: #fff;
-  color: #dc2626;
-  border-radius: 8px;
+  border: 1px solid var(--danger);
+  background-color: var(--danger-soft);
+  color: var(--danger);
+  border-radius: var(--radius-sm);
   padding: 5px 10px;
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
 }
 
 .card {
-  background: #fff;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  border-radius: 12px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
   padding: 14px;
 }
 
 .statsEntryCard {
-  background: #fff;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  border-radius: 14px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
   overflow: hidden;
 }
 
@@ -321,9 +355,9 @@
 .statsEntryIcon {
   width: 44px;
   height: 44px;
-  border-radius: 12px;
-  background: #eef2ff;
-  color: #4b6bfb;
+  border-radius: var(--radius-md);
+  background-color: var(--accent-soft);
+  color: var(--accent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -340,13 +374,18 @@
 .statsQuickPill {
   flex: 1;
   border: none;
-  background: #eef2ff;
-  color: #4b6bfb;
-  border-radius: 9px;
+  background-color: var(--accent-soft);
+  color: var(--accent);
+  border-radius: var(--radius-sm);
   padding: 8px 10px;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  transition: opacity 0.15s ease;
+
+  &:hover {
+    opacity: 0.88;
+  }
 }
 
 .hubList {
@@ -359,9 +398,9 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  background: #fff;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  border-radius: 12px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
   padding: 12px;
 }
 
@@ -377,14 +416,14 @@
 .hubCover {
   width: 58px;
   height: 58px;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   overflow: hidden;
   flex-shrink: 0;
-  background: #eef2ff;
+  background-color: var(--accent-soft);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #4b6bfb;
+  color: var(--accent);
   font-size: 22px;
 }
 
@@ -403,21 +442,27 @@
 }
 
 .pill {
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  background: #fff;
-  color: #555;
-  border-radius: 9px;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
   padding: 6px 12px;
   font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+
+  &:hover {
+    color: var(--text);
+  }
 }
 
 .pillActive {
-  border-color: #4b6bfb;
-  background: #eef2ff;
-  color: #4b6bfb;
-  font-weight: 700;
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .kpiGrid {
@@ -427,9 +472,9 @@
 }
 
 .kpiCard {
-  background: #fff;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  border-radius: 12px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
   padding: 12px;
   display: flex;
   flex-direction: column;
@@ -438,18 +483,19 @@
 
 .kpiLabel {
   font-size: 12px;
-  color: #666;
+  color: var(--text-secondary);
 }
 
 .kpiValue {
   font-size: 19px;
   font-weight: 700;
-  color: #1f2328;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 
 .kpiSub {
   font-size: 11px;
-  color: #888;
+  color: var(--text-muted);
 }
 
 .trendScroll {
@@ -478,12 +524,12 @@
 .barFill {
   width: 14px;
   border-radius: 4px;
-  background: #4b6bfb;
+  background-color: var(--accent);
 }
 
 .barLabel {
   font-size: 10px;
-  color: #888;
+  color: var(--text-muted);
 }
 
 .hourGrid {
@@ -516,7 +562,7 @@
 
 .hourLabel {
   font-size: 10px;
-  color: #888;
+  color: var(--text-muted);
   height: 14px;
 }
 
@@ -525,7 +571,7 @@
   align-items: center;
   gap: 10px;
   padding: 10px 0;
-  border-top: 1px solid rgba(0, 0, 0, 0.06);
+  border-top: 1px solid var(--border);
   cursor: pointer;
 }
 
@@ -534,22 +580,23 @@
   text-align: center;
   font-size: 13px;
   font-weight: 600;
-  color: #888;
+  color: var(--text-muted);
   flex-shrink: 0;
 }
 
 .rankTop {
-  color: #4b6bfb;
+  color: var(--accent);
   font-weight: 700;
 }
 
 .rankCover {
   width: 40px;
   height: 40px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   object-fit: cover;
   flex-shrink: 0;
-  background: #eef2ff;
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border);
 }
 
 .rankInfo {
@@ -560,7 +607,7 @@
 .rankTitle {
   font-size: 14px;
   font-weight: 600;
-  color: #1f2328;
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -568,7 +615,7 @@
 
 .rankSub {
   font-size: 12px;
-  color: #666;
+  color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -577,7 +624,7 @@
 .rankCount {
   font-size: 12px;
   font-weight: 600;
-  color: #555;
+  color: var(--text-secondary);
   flex-shrink: 0;
 }
 
@@ -590,16 +637,16 @@
 
 .personaTag {
   padding: 4px 10px;
-  border-radius: 8px;
-  background: #eef2ff;
-  color: #4b6bfb;
+  border-radius: var(--radius-sm);
+  background-color: var(--accent-soft);
+  color: var(--accent);
   font-size: 12px;
   font-weight: 600;
 }
 
 .emptyText {
   text-align: center;
-  color: #888;
+  color: var(--text-muted);
   font-size: 14px;
   padding: 40px 12px;
 }
@@ -607,7 +654,7 @@
 .dateHeader {
   font-size: 12px;
   font-weight: 700;
-  color: #666;
+  color: var(--text-secondary);
   padding: 12px 0 6px;
 }
 
