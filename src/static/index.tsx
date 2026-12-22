@@ -6,11 +6,13 @@ import { Provider, useAtom } from 'jotai'
 import { globalData } from './model/global'
 import Menubar from './Components/Menubar'
 import { useGlobalTitle } from './hooks/useGlobalTitle'
+import './theme.less'
 import './global.less'
 import 'reset-css'
 import { darkModeSupport } from './utils/darkmodeHelper'
 import Player from './Components/Player'
 import { EndFix } from './Components/Scroller'
+import SettingModal from './Components/SettingModal'
 
 darkModeSupport()
 const { useMemo, useEffect, useCallback, Fragment, lazy, Suspense } = React
@@ -64,6 +66,7 @@ const App = () => {
                 <Player />
             </div>
             {isWideScreen ? null : <Menubar />}
+            <SettingModal />
         </Fragment>
     )
 }

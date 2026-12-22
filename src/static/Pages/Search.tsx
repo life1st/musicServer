@@ -3,24 +3,16 @@ import * as style from './styles/Search.module.less'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { playingState } from '../model/playing'
 import { searchPageState, searchListState } from '../model/search'
-import { searchMusic, scanAlbumsFromMusic } from '../API'
+import { settingModalOpenAtom } from '../model/settings'
+import { searchMusic } from '../API'
 import { SearchInput } from '../Components/SearchInput'
 import Songlist from '../Components/Songlist'
 import { useLoadmore } from '../hooks/useLoadmore'
-import { confirm } from '../Components/ModalBox/Confirm'
 import { Svg } from '../Components/Svg'
-import {
-  enable as enableDarkMode,
-  disable as disableDarkMode,
-  isEnabled as isEnabledDarkMode,
-} from 'darkreader'
-import { darkModeConfig, autoDarkModeUtils } from '../utils/darkmodeHelper'
-import { toast } from '../Components/ModalBox/Toast'
 
-const { useCallback, useState, useEffect } = React
-const darkEnableStatus = isEnabledDarkMode()
+const { useCallback } = React
 
-const Search = (props) => {
+const Search = () => {
   const {
     scrollTop: memScrollTop,
     searchText,
@@ -28,7 +20,7 @@ const Search = (props) => {
   const setSearchState = useSetAtom(searchPageState)
   const setSearchListState = useSetAtom(searchListState)
   const setPlaying = useSetAtom(playingState)
-  const [ isEnableDark, setDark ] = useState(darkEnableStatus)
+  const setSettingModalOpen = useSetAtom(settingModalOpenAtom)
 
   const fetchData = useCallback((pageNum) => {
     if (searchText) {
@@ -47,7 +39,7 @@ const Search = (props) => {
       curIndex: i,
     }))
   }
-  
+
   const handleSearch = async (val) => {
     setSearchState(state => ({
       ...state,
@@ -66,47 +58,15 @@ const Search = (props) => {
   const handleScroll = (scrollTop) => {
     setSearchState(state => ({...state, scrollTop}))
   }
-  const handleDeleted = (music, s) => {
+  const handleDeleted = (music) => {
     setSearchListState(_ => ({
       ..._,
       list: _.list.filter(m => m.id !== music.id),
     }))
   }
-  const handleOpenMenu = async () => {
-    const isAutoDark = autoDarkModeUtils.getEnabledAuto()
-    confirm({
-      unmountDelay: 1,
-      options: [{
-        text: '设置',
-        action: () => {
-          console.log('toSetting')
-        }
-      }, {
-        text: 'scan albums from music',
-        action: async () => {
-          console.log('scan')
-          await scanAlbumsFromMusic()
-          toast({ text: 'success' })
-        }
-      }, {
-        text: isEnableDark ? 'disable DarkMode' : 'enable DarkMode',
-        action: () => {
-          isEnableDark ? disableDarkMode() : enableDarkMode(darkModeConfig)
-          autoDarkModeUtils.setIsUsingDark(!isEnableDark)
-          setDark(!isEnableDark)
-        }
-      }, {
-        text: isAutoDark ? 'disable auto darkmode' : 'enable auto darkmode',
-        action: () => {
-          autoDarkModeUtils.setEnable(!isAutoDark)
-        }
-      }]
-    })
+  const handleOpenSettings = () => {
+    setSettingModalOpen(true)
   }
-
-  useEffect(() => {
-    setDark(isEnabledDarkMode())
-  }, [])
 
   return (
     <div className={style.container}>
@@ -114,13 +74,13 @@ const Search = (props) => {
         <SearchInput
           className={style.searchInput}
           initText={searchText}
-          onSearch={handleSearch} 
+          onSearch={handleSearch}
           onClear={handleClearSearch}
         />
         <Svg
           src={require('../imgs/ic-menu.svg')}
           className={style.icMenu}
-          onClick={handleOpenMenu}
+          onClick={handleOpenSettings}
         />
       </div>
       <Songlist
