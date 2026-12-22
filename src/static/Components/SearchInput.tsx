@@ -11,11 +11,21 @@ interface Props {
   onClear: () => void;
   autoFocus?: boolean;
   initText?: string;
+  placeholder?: string;
+  rightNode?: React.ReactNode;
   className?: string;
 }
 
 export const SearchInput = (props: Props) => {
-  const { onSearch, onClear, autoFocus = true, initText = '', className } = props
+  const {
+    onSearch,
+    onClear,
+    autoFocus = true,
+    initText = '',
+    placeholder = '搜索歌曲、歌手或专辑...',
+    rightNode,
+    className,
+  } = props
   const [ searchText, setSearchText ] = useState<string>(initText)
 
   const searchInputRef = useRef<HTMLInputElement>(null)
@@ -24,7 +34,7 @@ export const SearchInput = (props: Props) => {
   useEffect(() => {
     setSearchText(initText)
   }, [initText])
-  
+
   const handleChange = (e) => {
     const val = e.target.value
     setSearchText(val)
@@ -46,20 +56,23 @@ export const SearchInput = (props: Props) => {
 
   const showClear = useMemo(() => searchText.length, [searchText])
   return (
-    <div className={cls(style.container, className)}>
+    <div className={cls(style.bar, className)}>
+      <div className={style.container}>
         <Svg src={require('../imgs/ic-search.svg')} className={style.searchIcon} />
         <input
           className={style.input}
-          type="text" 
-          placeholder='input search text' 
-          value={searchText} 
-          onChange={handleChange} 
-          onKeyUp={handleKeyUp} 
+          type="text"
+          placeholder={placeholder}
+          value={searchText}
+          onChange={handleChange}
+          onKeyUp={handleKeyUp}
           ref={searchInputRef}
         />
         { showClear ? (
           <Svg src={require('../imgs/ic-cross.svg')} onClick={handleClear} className={style.icClose} />
         ) : null }
+      </div>
+      {rightNode ? <div className={style.rightNode}>{rightNode}</div> : null}
     </div>
   )
 }

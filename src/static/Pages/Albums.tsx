@@ -120,6 +120,7 @@ const Albums = () => {
       <SearchInput
         initText={searchText}
         autoFocus={false}
+        placeholder="搜索专辑..."
         onSearch={handleSearch}
         onClear={handleClearSearch}
       />

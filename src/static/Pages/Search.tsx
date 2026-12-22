@@ -70,19 +70,19 @@ const Search = () => {
 
   return (
     <div className={style.container}>
-      <div className={style.inputContainer}>
-        <SearchInput
-          className={style.searchInput}
-          initText={searchText}
-          onSearch={handleSearch}
-          onClear={handleClearSearch}
-        />
-        <Svg
-          src={require('../imgs/ic-menu.svg')}
-          className={style.icMenu}
-          onClick={handleOpenSettings}
-        />
-      </div>
+      <SearchInput
+        initText={searchText}
+        placeholder="搜索歌曲、歌手..."
+        onSearch={handleSearch}
+        onClear={handleClearSearch}
+        rightNode={(
+          <Svg
+            src={require('../imgs/ic-menu.svg')}
+            className={style.icMenu}
+            onClick={handleOpenSettings}
+          />
+        )}
+      />
       <Songlist
         className={style.searchList}
         onItemClick={handleItemClick}

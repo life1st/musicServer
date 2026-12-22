@@ -34,7 +34,6 @@ import { toast } from '../ModalBox/Toast'
 const { useCallback, useEffect, useRef, useState } = React
 
 const MAX_CLIENT_LOGS = 500
-const AUTH_TOKEN_KEY = 'music_server_auth_token'
 const USER_ID_KEY = 'music_server_user_id'
 
 const SSE_STATE_LABEL: Record<SseState, string> = {
@@ -118,7 +117,6 @@ export const SettingModal: React.FC = () => {
   const [albumScanning, setAlbumScanning] = useState(false)
   const [artistScanning, setArtistScanning] = useState(false)
   const [userId, setUserId] = useState(() => readStorage(USER_ID_KEY))
-  const [authToken, setAuthToken] = useState(() => readStorage(AUTH_TOKEN_KEY))
 
   const eventSourceRef = useRef<EventSource | null>(null)
   const reconnectTimerRef = useRef<number | null>(null)
@@ -271,7 +269,6 @@ export const SettingModal: React.FC = () => {
   useEffect(() => {
     if (!open) return
     setUserId(readStorage(USER_ID_KEY))
-    setAuthToken(readStorage(AUTH_TOKEN_KEY))
     if (focusLogs) {
       setLogsOpen(true)
       setFocusLogs(false)
@@ -360,8 +357,7 @@ export const SettingModal: React.FC = () => {
 
   const handleSaveIdentity = () => {
     writeStorage(USER_ID_KEY, userId)
-    writeStorage(AUTH_TOKEN_KEY, authToken)
-    toast({ text: '身份与访问配置已保存' })
+    toast({ text: '用户标识已保存' })
   }
 
   if (!open || typeof document === 'undefined') {
@@ -579,19 +575,6 @@ export const SettingModal: React.FC = () => {
                     placeholder="用于播放统计归属（留空使用默认用户）"
                     value={userId}
                     onChange={(e) => setUserId(e.target.value)}
-                  />
-                </div>
-                <div className={style.fieldGroup}>
-                  <label className={style.fieldLabel} htmlFor="setting-auth-token">
-                    访问令牌（可选）
-                  </label>
-                  <input
-                    id="setting-auth-token"
-                    type="password"
-                    className={style.input}
-                    placeholder="服务端启用鉴权时填写"
-                    value={authToken}
-                    onChange={(e) => setAuthToken(e.target.value)}
                   />
                 </div>
                 <div className={style.btnRow}>

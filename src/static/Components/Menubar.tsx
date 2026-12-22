@@ -1,11 +1,10 @@
 import * as React from 'react'
 import * as style from './styles/Menubar.module.less'
 import cls from 'classnames'
-import { useAtomValue, useSetAtom } from 'jotai'
+import { useAtomValue } from 'jotai'
 import { Svg } from './Svg'
 import { useNavigate, useMatch } from 'react-router-dom'
 import { albumDetailState } from '../model/albumDetail'
-import { settingModalOpenAtom } from '../model/settings'
 import { ROUTES } from '../consts'
 
 const { useMemo, useRef } = React
@@ -13,7 +12,6 @@ const { useMemo, useRef } = React
 const MenuBar = () => {
   const navigator = useNavigate()
   const albumDetail = useAtomValue(albumDetailState)
-  const setSettingModalOpen = useSetAtom(settingModalOpenAtom)
 
   const matchLibrary = useMatch(ROUTES.LIBRARY)
   const matchAlbumDetail = useMatch(ROUTES.ALBUM_DETAIL)
@@ -52,13 +50,6 @@ const MenuBar = () => {
       icon: require('../imgs/ic-search.svg'),
       active: Boolean(matchSearch),
       onClick: () => { navigator(ROUTES.SEARCH, params) }
-    },
-    {
-      key: 'settings',
-      title: '设置',
-      icon: require('../imgs/ic-menu.svg'),
-      active: false,
-      onClick: () => { setSettingModalOpen(true) }
     },
   ]
 
