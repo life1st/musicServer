@@ -9,6 +9,7 @@ import { playEventsApiRoute } from './apis/playEventsApi'
 import { recommendationsApiRoute } from './apis/recommendationsApi'
 import { statsApiRoute } from './apis/statsApi'
 import { reportsApiRoute } from './apis/reportsApi'
+import { semanticsApiRoute } from './apis/semanticsApi'
 
 const apiRoute = new Router()
 
@@ -23,6 +24,7 @@ apiRoute
 .use(recommendationsApiRoute.routes(), recommendationsApiRoute.allowedMethods())
 .use(statsApiRoute.routes(), statsApiRoute.allowedMethods())
 .use(reportsApiRoute.routes(), reportsApiRoute.allowedMethods())
+.use(semanticsApiRoute.routes(), semanticsApiRoute.allowedMethods())
 .get('/', async ctx => {
     ctx.body = 'hello from api handler.'
 })

@@ -73,11 +73,22 @@ export class TrackSemanticsModel {
         return record
     }
 
-    async bulkUpsert(records: TrackSemanticsRecord[]): Promise<{ upserted: number }> {
+    async bulkUpsert(
+        records: TrackSemanticsRecord[],
+        options: { preserveManual?: boolean } = {}
+    ): Promise<{ upserted: number; skippedManual: number }> {
         await this.ensureLoaded()
         let upserted = 0
+        let skippedManual = 0
         for (const record of records) {
             if (!record?.musicId) continue
+            if (options.preserveManual && record.source !== 'manual') {
+                const existing = this.cache.get(record.musicId)
+                if (existing && existing.source === 'manual') {
+                    skippedManual += 1
+                    continue
+                }
+            }
             await this.db.updateAsync(
                 { musicId: record.musicId },
                 { $set: record },
@@ -86,7 +97,7 @@ export class TrackSemanticsModel {
             this.cache.set(record.musicId, record)
             upserted += 1
         }
-        return { upserted }
+        return { upserted, skippedManual }
     }
 
     async removeByMusicIds(musicIds: string[]): Promise<number> {
@@ -108,6 +119,7 @@ export class TrackSemanticsModel {
         let upToDateTracks = 0
         let staleTracks = 0
         let untaggedTracks = 0
+        let manualTracks = 0
         let confidenceSum = 0
         let lowConfidenceTracks = 0
         const primaryGenreCounts: Record<string, number> = {}
@@ -119,13 +131,16 @@ export class TrackSemanticsModel {
                 continue
             }
             taggedTracks += 1
+            if (sem.source === 'manual') {
+                manualTracks += 1
+            }
             confidenceSum += sem.confidence
             if (sem.confidence < 0.5) {
                 lowConfidenceTracks += 1
             }
             primaryGenreCounts[sem.primaryGenre] = (primaryGenreCounts[sem.primaryGenre] ?? 0) + 1
             const expectedHash = computeTrackMetaHash(music)
-            if (sem.metaHash === expectedHash) {
+            if (sem.source === 'manual' || sem.metaHash === expectedHash) {
                 upToDateTracks += 1
             } else {
                 staleTracks += 1
@@ -138,6 +153,7 @@ export class TrackSemanticsModel {
             upToDateTracks,
             staleTracks,
             untaggedTracks,
+            manualTracks,
             avgConfidence:
                 taggedTracks > 0 ? Math.round((confidenceSum / taggedTracks) * 1000) / 1000 : 0,
             lowConfidenceTracks,

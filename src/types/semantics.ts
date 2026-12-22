@@ -218,6 +218,7 @@ export interface SemanticCoverageStats {
     upToDateTracks: number
     staleTracks: number
     untaggedTracks: number
+    manualTracks: number
     avgConfidence: number
     lowConfidenceTracks: number
     primaryGenreCounts: Record<string, number>

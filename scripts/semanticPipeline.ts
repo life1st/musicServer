@@ -114,10 +114,16 @@ async function runExport(flags: Record<string, string | boolean>) {
 
     const pendingTracks: SemanticExportTrackInput[] = []
     let skippedUpToDate = 0
+    let skippedManual = 0
+    const includeManual = Boolean(flags['include-manual'])
 
     for (const music of allMusics) {
         const metaHash = computeTrackMetaHash(music)
         const existing = existingMap.get(music.id)
+        if (!includeManual && existing && existing.source === 'manual') {
+            skippedManual += 1
+            continue
+        }
         if (!force && existing && existing.metaHash === metaHash) {
             skippedUpToDate += 1
             continue
@@ -161,7 +167,7 @@ async function runExport(flags: Record<string, string | boolean>) {
     fs.writeFileSync(outPath, JSON.stringify(payload, null, 2), 'utf-8')
 
     console.log(
-        `[semantics:export] Exported ${pendingTracks.length} tracks (${batches.length} batches, skipped ${skippedUpToDate} up-to-date) -> ${outPath}`
+        `[semantics:export] Exported ${pendingTracks.length} tracks (${batches.length} batches, skipped ${skippedUpToDate} up-to-date, ${skippedManual} manual) -> ${outPath}`
     )
 }
 
@@ -348,8 +354,12 @@ async function runTag(flags: Record<string, string | boolean>) {
     )
 
     if (autoImport && recordsToImport.length > 0) {
-        const res = await trackSemanticsModel.bulkUpsert(recordsToImport)
-        console.log(`[semantics:tag] Auto-imported ${res.upserted} records into trackSemanticsModel.`)
+        const res = await trackSemanticsModel.bulkUpsert(recordsToImport, {
+            preserveManual: !flags['overwrite-manual'],
+        })
+        console.log(
+            `[semantics:tag] Auto-imported ${res.upserted} records (skipped ${res.skippedManual} manual) into trackSemanticsModel.`
+        )
     }
 }
 
@@ -413,9 +423,11 @@ async function runImport(flags: Record<string, string | boolean>) {
         })
     }
 
-    const { upserted } = await trackSemanticsModel.bulkUpsert(validRecords)
+    const { upserted, skippedManual } = await trackSemanticsModel.bulkUpsert(validRecords, {
+        preserveManual: !flags['overwrite-manual'],
+    })
     console.log(
-        `[semantics:import] Upserted=${upserted}, Warnings=${warningCount}, MissingInLibrary=${skippedMissing}, Invalid=${skippedInvalid}`
+        `[semantics:import] Upserted=${upserted}, SkippedManual=${skippedManual}, Warnings=${warningCount}, MissingInLibrary=${skippedMissing}, Invalid=${skippedInvalid}`
     )
 }
 

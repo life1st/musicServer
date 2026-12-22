@@ -271,6 +271,25 @@ async function run() {
             const removed = await model2.removeByMusicIds(['m2'])
             assert.strictEqual(removed, 1)
             assert.strictEqual(await model2.getByMusicId('m2'), null)
+
+            // Phase 4: preserveManual overwrite protection
+            await model2.upsert({
+                ...rec1,
+                musicId: 'm1',
+                primaryGenre: 'folk',
+                source: 'manual',
+                model: 'manual',
+                confidence: 1,
+            })
+            const protectedRes = await model2.bulkUpsert(
+                [{ ...rec1, musicId: 'm1', primaryGenre: 'electronic', source: 'llm' }],
+                { preserveManual: true }
+            )
+            assert.strictEqual(protectedRes.skippedManual, 1)
+            assert.strictEqual(protectedRes.upserted, 0)
+            const stillManual = await model2.getByMusicId('m1')
+            assert.strictEqual(stillManual?.primaryGenre, 'folk')
+            assert.strictEqual(stillManual?.source, 'manual')
         } finally {
             model2.stopAutocompaction()
         }

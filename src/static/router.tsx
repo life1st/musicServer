@@ -26,6 +26,7 @@ const Recommendations = lazy(() => import('./Pages/Recommendations'))
 const Stats = lazy(() => import('./Pages/Stats'))
 const StatsHistory = lazy(() => import('./Pages/StatsHistory'))
 const StatsReport = lazy(() => import('./Pages/StatsReport'))
+const SemanticsMaintenance = lazy(() => import('./Pages/SemanticsMaintenance'))
 
 const Pages = () => {
   const pages = [{
@@ -96,6 +97,10 @@ const Pages = () => {
       name: 'StatsReport',
       path: ROUTES.STATS_REPORT,
       comp: <StatsReport />
+    }, {
+      name: 'SemanticsMaintenance',
+      path: ROUTES.SEMANTICS_MAINTENANCE,
+      comp: <SemanticsMaintenance />
     }
   ]
 

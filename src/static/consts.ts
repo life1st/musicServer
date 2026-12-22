@@ -21,4 +21,5 @@ export const ROUTES = {
   STATS: '/stats',
   STATS_HISTORY: '/stats/history',
   STATS_REPORT: '/stats/report',
+  SEMANTICS_MAINTENANCE: '/semantics',
 }
