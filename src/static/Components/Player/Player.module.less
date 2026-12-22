@@ -5,57 +5,75 @@
     top: -999px;
     left: -999px;
 }
+
 .fullContainer {
     flex: 1;
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding-top: 60px;
+    padding: 56px 20px 20px;
     height: 100%;
     box-sizing: border-box;
     overflow: hidden;
     position: relative;
-    transition: all .3s;
+    background-color: var(--surface);
+    color: var(--text);
+    transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.24s ease;
+
     &.lyricMode {
         padding-top: 24px;
     }
+
     &.hideFull {
         transform: translateY(110%);
+        opacity: 0;
+        pointer-events: none;
         position: absolute;
         top: 0;
         left: 0;
         width: 100%;
         height: 100%;
     }
+
     .coverContainer {
         position: relative;
-        @s: 180px;
+        @s: min(240px, 56vw);
         width: @s;
         height: @s;
         margin-top: auto;
-        margin-bottom: 42px;
+        margin-bottom: 32px;
         overflow: visible;
         flex-shrink: 0;
     }
+
     .fullCoverBlur {
         position: absolute;
-        @o: 5%;
-        top: -@o;
-        left: -@o;
-        width: 100%  + @o * 2;
-        height: 100% + @o * 2;
-        filter: blur(50px);
-        z-index: -1;
+        inset: -12%;
+        width: 124%;
+        height: 124%;
+        filter: blur(48px) saturate(1.25);
+        opacity: 0.42;
+        z-index: 0;
+        pointer-events: none;
+        border-radius: 24px;
     }
+
     .fullCover {
+        position: relative;
         width: 100%;
         height: 100%;
-        z-index: 10;
-        border-radius: 12px;
+        z-index: 2;
+        border-radius: 16px;
+        object-fit: cover;
+        background-color: var(--surface-elevated);
+        border: 1px solid var(--border);
+        transition: transform 0.3s ease, box-shadow 0.3s ease;
+
         &.playing {
-            box-shadow: 1px 4px 10px rgba(0, 0, 0, 0.1);
+            box-shadow: var(--shadow-lg);
         }
     }
+
     .fullContent {
         display: flex;
         flex-direction: column;
@@ -64,79 +82,95 @@
         margin-bottom: auto;
         overflow: hidden;
         width: 100%;
-        line-height: 1.5;
+        line-height: 1.45;
         flex-shrink: 0;
+        gap: 4px;
+        z-index: 2;
+
         .fullTitle {
-            font-size: 24px;
-            height: 44px;
-            width: 75%;
-            font-weight: bold;
+            font-size: 21px;
+            line-height: 1.35;
+            width: 88%;
+            font-weight: 700;
+            color: var(--text);
             text-align: center;
             white-space: nowrap;
             text-overflow: ellipsis;
             overflow: hidden;
-            flex: 1 0 auto;
         }
     }
+
     .fullDesc {
-        font-size: 16px;
-        height: 22px;
-        color: #999;
-        flex: 1 0 auto;
+        font-size: 14px;
+        line-height: 1.4;
+        color: var(--text-secondary);
         white-space: nowrap;
         text-overflow: ellipsis;
         overflow: hidden;
-        width: 80%;
+        width: 86%;
         text-align: center;
     }
+
     .partDesc {
         margin: 0 4px;
+        color: var(--text-secondary);
         cursor: pointer;
+        transition: color 0.15s ease;
+
         &:hover {
-            color: #bbb;
+            color: var(--accent);
         }
     }
+
     .inlineLyricPreview {
         margin-top: 8px;
-        width: 80%;
+        width: 86%;
         min-height: 22px;
-        font-size: 14px;
-        color: #666;
+        font-size: 13px;
+        color: var(--accent);
         text-align: center;
         white-space: nowrap;
         text-overflow: ellipsis;
         overflow: hidden;
         cursor: pointer;
-        transition: color .2s;
+        opacity: 0.9;
+        transition: opacity 0.15s ease;
+
         &:hover {
-            color: #333;
+            opacity: 1;
         }
     }
+
     .lyricHeader {
         width: 100%;
-        padding: 0 68px;
+        padding: 0 52px;
         box-sizing: border-box;
         display: flex;
         flex-direction: column;
         align-items: center;
         flex-shrink: 0;
         margin-bottom: 8px;
+        gap: 2px;
+        z-index: 2;
+
         .lyricTitle {
             width: 100%;
-            font-size: 20px;
-            font-weight: bold;
-            line-height: 1.4;
+            font-size: 18px;
+            font-weight: 700;
+            color: var(--text);
+            line-height: 1.35;
             text-align: center;
             white-space: nowrap;
             text-overflow: ellipsis;
             overflow: hidden;
         }
+
         .fullDesc {
             width: 100%;
-            font-size: 14px;
-            flex: 0 0 auto;
+            font-size: 13px;
         }
     }
+
     .lyricStage {
         flex: 1;
         min-height: 0;
@@ -145,21 +179,24 @@
         flex-direction: column;
         overflow: hidden;
         margin-bottom: 8px;
+        z-index: 2;
     }
+
     .progressContainer {
         @s: 4px;
-        @dotS: 8px;
-        @pc: rgb(192, 62, 62);
+        @dotS: 12px;
         position: relative;
-        width: 80%;
+        width: 86%;
         height: @s;
-        background: #ccc;
-        margin: 12px 0;
-        border-radius: 2px;
-        cursor: default;
+        background: var(--border);
+        margin: 14px 0 8px;
+        border-radius: var(--radius-pill);
+        cursor: pointer;
         touch-action: none;
+        z-index: 2;
+
         &::before {
-            @moreS: 12px;
+            @moreS: 16px;
             content: '';
             position: absolute;
             height: @s + @moreS;
@@ -167,27 +204,32 @@
             width: 100%;
             top: -@moreS * 0.5;
         }
+
         &:hover {
             .progressDot {
-                transform: scale(1.2);
+                transform: translateX(-50%) scale(1.2);
             }
         }
+
         .progress {
             position: absolute;
             left: 0;
             top: 0;
             height: @s;
-            border-radius: @s * 0.5;
-            background-color: @pc;
+            border-radius: var(--radius-pill);
+            background-color: var(--accent);
         }
+
         .progressDot {
             position: absolute;
             top: -(@dotS - @s) * 0.5;
             width: @dotS;
             height: @dotS;
-            border-radius: @dotS * 0.5;
-            background-color: @pc;
-            transition: transform .2s;
+            border-radius: 50%;
+            background-color: var(--accent);
+            transform: translateX(-50%);
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+            transition: transform 0.15s ease;
         }
     }
 
@@ -196,121 +238,174 @@
         align-items: center;
         justify-content: space-between;
         width: 86%;
-        margin-bottom: 8px;
-        font-size: 14px;
-        color: #999;
+        margin-bottom: 6px;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        color: var(--text-muted);
+        z-index: 2;
     }
 
     .controlBtns {
         display: flex;
         align-items: center;
         justify-content: center;
-        height: 50px;
-        margin: 10px 0 18px 0;
-        .btnCommon(@s: 40px;) {
+        gap: 20px;
+        height: 60px;
+        margin: 8px 0 16px;
+        z-index: 2;
+
+        .btnCommon(@s: 44px) {
             width: @s;
             height: @s;
-            margin: 0 10px;
+            padding: 10px;
+            box-sizing: border-box;
+            border-radius: 50%;
+            color: var(--text);
+            cursor: pointer;
+            transition: background-color 0.15s ease, transform 0.12s ease, color 0.15s ease;
+
+            &:hover {
+                background-color: var(--surface-elevated);
+            }
+
+            &:active {
+                transform: scale(0.94);
+            }
         }
+
         .btnNext {
-            .btnCommon();
+            .btnCommon(44px);
         }
+
         .btnPrev {
-            .btnCommon();
+            .btnCommon(44px);
             transform: rotate(180deg);
+
+            &:active {
+                transform: rotate(180deg) scale(0.94);
+            }
         }
-        .btnPause {
-            .btnCommon();
-        }
+
+        .btnPause,
         .btnPlay {
-            .btnCommon(46);
-            margin: 0 7px;
+            width: 56px;
+            height: 56px;
+            padding: 14px;
+            box-sizing: border-box;
+            border-radius: 50%;
+            background-color: var(--accent);
+            color: #ffffff;
+            cursor: pointer;
+            box-shadow: var(--shadow-md);
+            transition: opacity 0.15s ease, transform 0.12s ease;
+
+            &:hover {
+                opacity: 0.92;
+            }
+
+            &:active {
+                transform: scale(0.95);
+            }
         }
     }
 
     .endingContainer {
-        width: 80%;
+        width: 86%;
         display: flex;
-        margin: 0 0 12px;
+        margin: 0 0 8px;
         flex-shrink: 0;
-        justify-content: space-around;
+        justify-content: space-between;
         align-items: center;
+        gap: 12px;
+        z-index: 2;
     }
+
     .rbside {
-        border-radius: 4px;
-        transition: background-color .2s;
+        border-radius: var(--radius-sm);
+        color: var(--text-secondary);
+        cursor: pointer;
+        transition: background-color 0.15s ease, color 0.15s ease;
+
         &:hover {
-            background-color: rgba(0, 0, 0, .1);
+            background-color: var(--surface-elevated);
+            color: var(--text);
         }
     }
+
     .playmode {
-        margin-left: 24px;
         display: flex;
         align-items: center;
         justify-content: center;
-        @s: 26px;
-        width: @s;
-        height: @s;
+        width: 34px;
+        height: 34px;
         overflow: hidden;
+        flex-shrink: 0;
+
         .icPlaymode {
-            width: 100%;
-            height: 100%;
+            width: 20px;
+            height: 20px;
+
             &.ic0 {
-                @s: 18px;
-                width: @s;
-                height: @s;
+                width: 18px;
+                height: 18px;
             }
+
             &.ic2 {
-                @s: 16px;
-                width: @s;
-                height: @s;
+                width: 17px;
+                height: 17px;
             }
         }
     }
+
     .icLyric {
-        @s: 24px;
-        width: @s;
-        height: @s;
-        margin-left: 24px;
-        padding: 4px;
-        cursor: pointer;
+        width: 34px;
+        height: 34px;
+        padding: 7px;
+        box-sizing: border-box;
+        flex-shrink: 0;
     }
+
     .icLyricActive {
-        background-color: rgba(192, 62, 62, 0.14);
+        background-color: var(--accent-soft);
+        color: var(--accent);
+
         svg {
-            fill: rgb(192, 62, 62);
+            fill: var(--accent);
+
             path[style*="stroke"] {
-                stroke: rgb(192, 62, 62) !important;
+                stroke: var(--accent) !important;
             }
         }
     }
+
     .icPlayinglist {
-        @s: 30px;
-        width: @s;
-        height: @s;
-        margin-left: 40px;
-        padding: 4px;
+        width: 34px;
+        height: 34px;
+        padding: 6px;
         box-sizing: border-box;
-        overflow: visible;
+        flex-shrink: 0;
     }
+
     .icVolume {
-        @s: 20px;
-        width: @s;
-        height: @s;
-        margin-right: 12px;
+        width: 18px;
+        height: 18px;
+        color: var(--text-secondary);
+        flex-shrink: 0;
     }
+
     .volumeContainer {
         @h: 4px;
         height: @h;
-        background-color: #666;
-        margin: 12px 0;
-        border-radius: 2px;
+        background-color: var(--border);
+        margin: 12px 4px;
+        border-radius: var(--radius-pill);
         position: relative;
-        @vc: rgb(192, 62, 62);
         flex: 1;
+        cursor: pointer;
         touch-action: none;
+
         &::before {
-            @th: @h + 10;
+            @th: @h + 14;
             content: '';
             position: absolute;
             height: @th;
@@ -318,122 +413,164 @@
             width: 100%;
             top: -@th * 0.5;
         }
+
         .volumeProgress {
             position: absolute;
             left: 0;
             top: 0;
             height: @h;
-            background-color: @vc;
-            transition: all .3s;
-            border-radius: 2px;
+            background-color: var(--accent);
+            border-radius: var(--radius-pill);
         }
-        @dh: @h + 4;
+
+        @dh: 10px;
         &:hover {
             .volumeDot {
-                transform: scale(1.25);
+                transform: translateX(-50%) scale(1.2);
             }
         }
+
         .volumeDot {
             position: absolute;
             top: -(@dh - @h) * 0.5;
             width: @dh;
             height: @dh;
-            border-radius: @dh * 0.5;
-            background-color: @vc;
-            transition: all .3s;
+            border-radius: 50%;
+            background-color: var(--accent);
+            transform: translateX(-50%);
+            transition: transform 0.15s ease;
         }
     }
+
     .icCloseFullPlayer {
-        @s: 36px;
-        width: @s;
-        height: @s;
+        width: 36px;
+        height: 36px;
+        padding: 8px;
+        box-sizing: border-box;
         position: absolute;
-        @mg: 22px;
-        top: @mg;
-        left: @mg;
-        border-radius: @s * 0.5;
-        transition: background-color .2s;
+        top: 14px;
+        left: 14px;
+        border-radius: 50%;
+        color: var(--text-secondary);
+        cursor: pointer;
+        z-index: 5;
+        transition: background-color 0.15s ease, color 0.15s ease;
+
         &:hover {
-            background-color: #ccc;
+            background-color: var(--surface-elevated);
+            color: var(--text);
         }
     }
+
     .AudioWave {
         position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        z-index: -1;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
     }
 }
 
 .miniContainer {
-    height: 54px;
+    height: 60px;
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 12px;
     position: relative;
-    padding: 0 8px;
-    box-shadow: 0 -2px 4px rgba(0, 0, 0, 0.1);
+    padding: 0 14px;
+    box-sizing: border-box;
+    background-color: var(--surface-elevated);
+    border-top: 1px solid var(--border);
+    color: var(--text);
+
     .cover {
-        @s: 32px;
-        width: @s;
-        height: @s;
-        margin-right: 16px;
+        width: 42px;
+        height: 42px;
+        border-radius: var(--radius-xs);
+        object-fit: cover;
+        flex-shrink: 0;
+        cursor: pointer;
+        background-color: var(--surface);
+        border: 1px solid var(--border);
     }
+
+    .infoText {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 2px;
+        cursor: pointer;
+    }
+
+    .miniTitle {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--text);
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        overflow: hidden;
+        line-height: 1.3;
+    }
+
+    .miniArtist {
+        font-size: 12px;
+        color: var(--text-secondary);
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        overflow: hidden;
+        line-height: 1.25;
+    }
+
     .oprations {
         display: flex;
         justify-content: flex-end;
         align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
     }
-    @ic_ops: 32px;
-    @ic_ml: 12px;
+
     .icOperation {
-        width: @ic_ops;
-        height: @ic_ops;
-        align-self: center;
-        margin: 0 @ic_ml;
+        width: 36px;
+        height: 36px;
+        padding: 8px;
+        box-sizing: border-box;
+        border-radius: 50%;
+        color: var(--text);
+        cursor: pointer;
+        transition: background-color 0.15s ease, color 0.15s ease;
+
+        &:hover {
+            background-color: var(--accent-soft);
+            color: var(--accent);
+        }
     }
+
     .icPause {
-        @s: 26px;
-        width: @s;
-        height: @s;
-        margin: 0 (@ic_ops - @s)*0.5+@ic_ml;
+        padding: 9px;
     }
+
     .icNext {
-        @s: 24px;
-        width: @s;
-        height: @s;
-        margin: 0 (@ic_ops - @s)*0.5+@ic_ml;
+        padding: 9px;
     }
-    .infoText {
-        flex: 1;
-        margin: 0;
-        white-space: nowrap;
-        text-overflow: ellipsis;
-        overflow: hidden;
-        line-height: 1.5;
-        font-size: 15px;
-        align-self: stretch;
-        display: flex;
-        align-items: center;
-        padding-bottom: 8px;
-    }
+
     .progressContainer {
         position: absolute;
         left: 0;
-        bottom: 0;
-        height: 1px;
+        top: 0;
+        height: 2px;
         width: 100%;
-        background: rgba(204, 204, 204, 0.3);
+        background: var(--border);
     }
+
     .progress {
         position: absolute;
         left: 0;
         top: 0;
         height: 2px;
-        border-radius: 2px;
-        background-color: rgb(192, 62, 62);
+        background-color: var(--accent);
+        transition: width 0.2s linear;
     }
 }
 

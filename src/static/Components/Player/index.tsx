@@ -7,6 +7,7 @@ import { useAtomValue, useSetAtom, useAtom } from 'jotai'
 import { ROUTES } from '../../consts'
 import { musicState, playingState } from '../../model/playing'
 import { globalData } from '../../model/global'
+import { dynamicCoverAccentAtom } from '../../model/settings'
 import { PLAY_CONTROL } from '../../consts'
 import { RESP_STATE } from '../../../shareCommon/consts'
 import { Music } from '../../../types/Music'
@@ -22,6 +23,11 @@ import { AudioWave, IAudioWave } from '../AudioWave'
 import { Playmode, PLAY_MODE } from './Playmode'
 import { getMusicMeta } from '../../API'
 import { getImgThemeColors } from '../../utils/color'
+import {
+    applyDynamicCoverAccent,
+    extractCoverDominantRgb,
+    type RGB,
+} from '../../utils/coverColor'
 import { webPlayTracker } from '../../utils/playTracker'
 
 const { Fragment, memo, useRef, useEffect, useState, useMemo, useCallback } = React
@@ -84,6 +90,7 @@ const Player = (props: IPlayer) => {
     const { music } = useAtomValue(musicState)
     const { curIndex, list } = useAtomValue(playingState)
     const [ { themeColors, isWideScreen }, setGlobalData ] = useAtom(globalData)
+    const dynamicCoverAccent = useAtomValue(dynamicCoverAccentAtom)
     const setPlaying = useSetAtom(playingState)
     const [ isPlaying, setIsPlaying ] = useState(false)
     const [ time, setTime ] = useState(0)
@@ -296,21 +303,35 @@ const Player = (props: IPlayer) => {
     }, [audioRef])
 
     const lastColorCoverRef = useRef<string>('')
+    const lastAccentRgbRef = useRef<RGB | null>(null)
+
+    useEffect(() => {
+        applyDynamicCoverAccent(music ? lastAccentRgbRef.current : null, dynamicCoverAccent)
+    }, [dynamicCoverAccent, music])
+
     const handleCoverUpdate = useCallback((imgNode: HTMLImageElement | null) => {
         if (!imgNode) return
         const coverSrc = imgNode.currentSrc || imgNode.src || ''
         if (coverSrc && coverSrc === lastColorCoverRef.current) {
             return
         }
+        const dominantRgb = extractCoverDominantRgb(imgNode)
         const colors = getImgThemeColors(imgNode)
+        lastColorCoverRef.current = coverSrc
+        if (dominantRgb) {
+            lastAccentRgbRef.current = dominantRgb
+            applyDynamicCoverAccent(dominantRgb, dynamicCoverAccent)
+        } else if (!coverSrc || coverSrc.includes('ic-album-default') || coverSrc.endsWith('.svg')) {
+            lastAccentRgbRef.current = null
+            applyDynamicCoverAccent(null, dynamicCoverAccent)
+        }
         if (colors.length > 0) {
-            lastColorCoverRef.current = coverSrc
             setGlobalData(_state => ({
                 ..._state,
                 themeColors: colors,
             }))
         }
-    }, [setGlobalData])
+    }, [setGlobalData, dynamicCoverAccent])
 
     const fullProgressRef = useRef<HTMLDivElement>(null)
     const progressMoving = useRef<boolean>(false)
@@ -527,6 +548,7 @@ const Player = (props: IPlayer) => {
                 </div>
             { matchPlaying ? null : (
                 <div className={style.miniContainer}>
+                    <MiniProgressBar progressPercent={progressPercent} />
                     <MemoCover 
                         src={info.cover} 
                         className={style.cover} 
@@ -534,7 +556,8 @@ const Player = (props: IPlayer) => {
                         onUpdate={handleCoverUpdate}
                     />
                     <div className={style.infoText} title={info.title} onClick={naviToFullplayer}>
-                        <p>{info.title}</p>
+                        <p className={style.miniTitle}>{music ? music.title : '未在播放'}</p>
+                        <p className={style.miniArtist}>{music ? (music.artist || '未知歌手') : '选择一首歌曲开始聆听'}</p>
                     </div>
                     <div className={style.oprations}>
                         <Svg
@@ -554,7 +577,6 @@ const Player = (props: IPlayer) => {
                             )}
                         />
                     </div>
-                    <MiniProgressBar progressPercent={progressPercent} />
                 </div>
             ) }
         </Fragment>
