@@ -16,8 +16,8 @@
 
 | 阶段 | 内容 | 状态 | Commit |
 | --- | --- | --- | --- |
-| 阶段 1 | Design Token、原生深浅色主题与 `SettingModal` 抽离 | 已完成 | 待本阶段提交 |
-| 阶段 2 | 全局布局壳层、导航栏与反馈弹窗（Toast / Confirm / Loading） | 待开始 | - |
+| 阶段 1 | Design Token、原生深浅色主题与 `SettingModal` 抽离 | 已完成 | `d57dbfa` |
+| 阶段 2 | 全局布局壳层、导航栏与反馈弹窗（Toast / Confirm / Loading） | 已完成 | 待本阶段提交 |
 | 阶段 3 | 动态封面主题色与播放器 / 歌词页视觉统一 | 待开始 | - |
 | 阶段 4 | 核心业务页统一（歌曲列表、曲库、专辑、搜索、歌手、歌单） | 待开始 | - |
 | 阶段 5 | 推荐/听歌统计页与元信息编辑页视觉统一 | 待开始 | - |
@@ -36,10 +36,10 @@
 - [x] 清理分散入口：`index.tsx` 挂载全局 `SettingModal`；`Search.tsx` 原菜单按钮改为打开 `SettingModal`；`Library.tsx` 顶部扫描栏收敛为轻量顶栏与设置入口（扫描中展示简洁进度提示，点击直达设置弹窗日志）。
 
 ### 阶段 2：全局布局壳层、导航栏与反馈弹窗统一
-- [ ] 更新 `src/static/global.less`：应用 `--bg`/`--text`，宽屏左右分栏改用 `1px solid var(--border)` 与 `--surface`，消除旧式灰色硬阴影。
-- [ ] 更新 `src/static/Components/Menubar.tsx` & `Menubar.module.less`：对齐 App 底部 TabBar（58px、`--surface`、`--border`、路由命中 `--accent` 高亮），提供设置入口。
-- [ ] 更新 `src/static/Components/Navibar.tsx` & `Navibar.module.less`：升级为 52px 毛玻璃顶栏、圆形图标按钮与清晰标题层级。
-- [ ] 更新 `src/static/Components/ModalBox/`：`Toast` 升级为 App `ToastBanner` 胶囊样式（支持 `info`/`success`/`warning`/`error`），`Confirm` 与 `Loading` 统一为 `--surface` + `--overlay` 风格。
+- [x] 更新 `src/static/global.less`：应用 `--bg`/`--text`，宽屏左右分栏改用 `1px solid var(--border)` 与 `--surface`，消除旧式灰色硬阴影。
+- [x] 更新 `src/static/Components/Menubar.tsx` & `Menubar.module.less`：对齐 App 底部 TabBar（58px、`--surface`、`--border`、路由命中 `--accent` 高亮），提供设置入口。
+- [x] 更新 `src/static/Components/Navibar.tsx` & `Navibar.module.less`：升级为 52px 毛玻璃顶栏、圆形图标按钮与清晰标题层级。
+- [x] 更新 `src/static/Components/ModalBox/`：`Toast` 升级为 App `ToastBanner` 胶囊样式（支持 `info`/`success`/`warning`/`error`），`Confirm` 与 `Loading` 统一为 `--surface` + `--overlay` 风格。
 
 ### 阶段 3：动态封面主题色与播放器 / 歌词页统一
 - [ ] 新建 `src/static/utils/coverColor.ts`：移植 `music-app` 24-hue 聚类与 HSL/WCAG 亮暗派生算法，使用浏览器 Canvas 采样封面像素并内置 LRU 缓存。

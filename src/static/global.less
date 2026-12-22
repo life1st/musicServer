@@ -1,7 +1,9 @@
 .root {
-    font-family: "Helvetica Neue",Helvetica,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","微软雅黑",Arial,sans-serif;
+    font-family: var(--font-sans);
     font-weight: 400;
     -webkit-font-smoothing: antialiased;
+    background-color: var(--bg);
+    color: var(--text);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -14,36 +16,39 @@
     width: 100%;
     max-width: 600px;
 }
+
 .pages-content-container {
     flex: 1;
+    min-height: 0;
     overflow: hidden;
     display: flex;
     flex-direction: column;
+    background-color: var(--bg);
 }
 
 /* 滚动条 */
 ::-webkit-scrollbar {
     width: 6px;
+    height: 6px;
 }
-/* 滚动槽 */
 ::-webkit-scrollbar-track {
+    background: transparent;
     border-radius: 8px;
 }
-/* 滚动条滑块 */
 ::-webkit-scrollbar-thumb {
     border-radius: 8px;
-    // -webkit-box-shadow: inset 0 0 6px rgba(0,0,0,0.2);
-    background: rgba(0,0,0,.1);
-    transition: .1s all;
+    background: var(--border);
+    transition: background-color 0.15s ease;
 }
-/* 非激活窗口 */
-::-webkit-scrollbar-thumb:window-inactive {
-    background: rgba(0,0,0, .05);
+::-webkit-scrollbar-thumb:hover {
+    background: var(--text-muted);
 }
 
 .page-full-player {
     width: 100%;
+    background-color: var(--bg);
 }
+
 @media screen and (min-width: 900px) {
     .root {
         display: flex;
@@ -52,10 +57,12 @@
     }
     .pages-content-container {
         flex-basis: 60%;
+        min-width: 0;
     }
     .pages-full-nav {
         margin-top: auto;
-        box-shadow: 0 2px 5px #333;
+        background-color: var(--surface);
+        border-top: 1px solid var(--border);
         padding: 0 20px;
     }
     .page-full-player {
@@ -63,6 +70,8 @@
         height: 100%;
         flex-direction: column;
         flex: 1 0 40%;
-        box-shadow: -1px 0 5px #ccc;
+        min-width: 340px;
+        border-left: 1px solid var(--border);
+        background-color: var(--surface);
     }
 }

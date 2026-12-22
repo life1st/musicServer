@@ -1,47 +1,64 @@
-.navibar{
+.navibar {
   display: flex;
   justify-content: space-between;
-  align-items: stretch;
-  height: 38px;
+  align-items: center;
+  height: 52px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  background-color: var(--surface-glass);
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  flex-shrink: 0;
+  z-index: 10;
 }
+
 .icBack {
   transform: rotate(90deg);
-  @s: 38px;
-  width: @s;
-  height: @s;
+  width: 20px;
+  height: 20px;
 }
+
 .backBtn {
-  flex: 0 0 72px;
+  flex: 0 0 auto;
+  min-width: 64px;
+  height: 36px;
+  padding: 0 10px 0 6px;
+  border-radius: var(--radius-pill);
   display: inline-flex;
   justify-content: flex-start;
   align-items: center;
-  position: relative;
-  cursor: default;
-  font-size: 15px;
-  transition: all .5s;
+  gap: 2px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+  transition: background-color 0.15s ease, color 0.15s ease;
+
   &:hover {
-    &::after {
-      content: '';
-      position: absolute;
-      bottom: 2px;
-      height: 1px;
-      @w: 55%;
-      width: @w;
-      left: 102% - @w;
-      background-color: #ccc;
-      transition: all .5s;
-    }
+    background-color: var(--surface-elevated);
+    color: var(--accent);
   }
 }
+
 .title {
-  flex: 4 1 auto;
-  line-height: 38px;
-  margin: 0 18px;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+  text-align: center;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: all .3s;
 }
+
 .rightNode {
-  flex: 0 0 72px;
+  flex: 0 0 auto;
+  min-width: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  color: var(--text-secondary);
 }
