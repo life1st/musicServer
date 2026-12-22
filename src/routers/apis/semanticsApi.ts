@@ -28,42 +28,42 @@ export type SemanticTrackFilterStatus =
 export type SemanticTrackItemStatus = 'untagged' | 'low_confidence' | 'stale' | 'manual' | 'ok'
 
 const MOOD_LABELS_ZH: Record<string, string> = {
-    uplifting: '振奋',
-    healing: '治愈',
-    romantic: '浪漫',
-    melancholy: '忧郁',
-    nostalgic: '怀旧',
     chill: '松弛',
+    melancholy: '忧郁',
+    uplifting: '振奋',
     energetic: '高能',
-    intense: '激烈',
+    romantic: '浪漫',
+    nostalgic: '怀旧',
+    healing: '治愈',
     dreamy: '梦幻',
+    intense: '激烈',
     dark: '暗黑',
-    peaceful: '宁静',
-    epic: '史诗',
     playful: '俏皮',
+    epic: '史诗',
     lonely: '孤独',
+    groovy: '律动',
 }
 
 const SCENE_LABELS_ZH: Record<string, string> = {
+    late_night: '深夜',
     commute: '通勤',
-    driving: '驾驶',
-    study: '学习',
     focus: '专注',
     workout: '运动',
-    late_night: '深夜',
     relax: '放松',
+    driving: '驾驶',
     party: '派对',
-    sleep: '助眠',
     rainy_day: '雨天',
+    morning: '晨间',
+    sleep: '助眠',
 }
 
 const LANGUAGE_LABELS_ZH: Record<string, string> = {
-    zh: '中文',
+    zh: '华语 / 国语',
+    yue: '粤语',
     en: '英语',
     ja: '日语',
     ko: '韩语',
     instrumental: '纯音乐',
-    mixed: '多语混合',
     other: '其他',
 }
 
@@ -72,7 +72,7 @@ const VOCAL_LABELS_ZH: Record<string, string> = {
     female: '女声',
     duet: '男女对唱',
     group: '合唱 / 乐队',
-    instrumental: '无演唱 / 纯器乐',
+    none: '无演唱 / 纯器乐',
 }
 
 function classifyTrackStatus(
