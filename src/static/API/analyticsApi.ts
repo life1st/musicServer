@@ -1,4 +1,5 @@
 import axios from 'axios'
+import type { Music } from '../../types/Music'
 import type {
     HydratedPlayEvent,
     PeriodReportSummary,
@@ -127,6 +128,32 @@ export async function getReportSummary(
         params: { type, period },
     })
     return data.report
+}
+
+export interface RadioNextPayload {
+    seedMusicIds: string[]
+    recentPlayedIds?: string[]
+    recentSkippedIds?: string[]
+    excludeIds?: string[]
+    limit?: number
+    explorationRate?: number
+}
+
+export interface RadioNextResponse {
+    songs: Music[]
+    songReasons: Record<string, string>
+}
+
+export async function getRadioNext(payload: RadioNextPayload): Promise<RadioNextResponse> {
+    const { localHour } = getLocalDateAndHour()
+    const { data } = await axios.post<RadioNextResponse>('/api/recommendations/radio-next', {
+        ...payload,
+        localHour,
+    })
+    return {
+        songs: Array.isArray(data?.songs) ? data.songs : [],
+        songReasons: data?.songReasons && typeof data.songReasons === 'object' ? data.songReasons : {},
+    }
 }
 
 export function formatDurationZh(ms: number): string {

@@ -158,7 +158,7 @@ async function run() {
 
         // Snapshot consistency & Pin multi-user isolation
         const overview1 = await service.getOverview('alice', { localDate: '2026-12-20', localHour: 22, now })
-        assert.strictEqual(overview1.length, 5)
+        assert.strictEqual(overview1.length, 6)
         assert.strictEqual(overview1.every((p) => p.pinned === false), true)
 
         await service.pinScene('alice', 'daily')

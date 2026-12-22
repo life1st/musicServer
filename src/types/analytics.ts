@@ -93,6 +93,7 @@ export type RecommendationScene =
     | 'rediscover'
     | 'time_slot'
     | 'unheard_explore'
+    | 'hidden_gems'
 
 export interface UnifiedPlaylist {
     id: string

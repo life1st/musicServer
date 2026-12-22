@@ -1,0 +1,488 @@
+import fs from 'fs'
+import path from 'path'
+import axios from 'axios'
+import { libraryModel } from '../src/model/libraryModel'
+import { trackSemanticsModel } from '../src/model/trackSemanticsModel'
+import { CONFIG_DIR } from '../src/utils/path'
+import { getDir } from '../src/utils/file'
+import { readCachedLyric, readSidecarLyric } from '../src/utils/lyrics'
+import {
+    SEMANTIC_SCHEMA_VERSION,
+    type SemanticExportBatch,
+    type SemanticExportPayload,
+    type SemanticExportTrackInput,
+    type TrackSemanticsRecord,
+} from '../src/types/semantics'
+import {
+    buildAlbumGroupedBatches,
+    buildTaggingSystemPrompt,
+    buildTaggingUserPrompt,
+    computeTrackMetaHash,
+    extractLyricSnippet,
+    validateAndNormalizeSemantics,
+} from '../src/utils/semantics'
+
+interface CliArgs {
+    command: string
+    flags: Record<string, string | boolean>
+}
+
+function parseArgs(argv: string[]): CliArgs {
+    const [, , command = 'help', ...rest] = argv
+    const flags: Record<string, string | boolean> = {}
+    for (let i = 0; i < rest.length; i += 1) {
+        const arg = rest[i]
+        if (!arg.startsWith('--')) continue
+        const eqIdx = arg.indexOf('=')
+        if (eqIdx !== -1) {
+            flags[arg.slice(2, eqIdx)] = arg.slice(eqIdx + 1)
+        } else {
+            const key = arg.slice(2)
+            const next = rest[i + 1]
+            if (next && !next.startsWith('--')) {
+                flags[key] = next
+                i += 1
+            } else {
+                flags[key] = true
+            }
+        }
+    }
+    return { command, flags }
+}
+
+function getSemanticsWorkDir(): string {
+    const dir = path.join(CONFIG_DIR, 'semantics')
+    getDir(dir)
+    return dir
+}
+
+function stripJsonFences(raw: string): string {
+    const trimmed = raw.trim()
+    const match = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed)
+    return match ? match[1].trim() : trimmed
+}
+
+function parseRawTaggedItems(fileContent: string): Array<Record<string, unknown>> {
+    const trimmed = stripJsonFences(fileContent)
+    if (!trimmed) return []
+
+    // Try full JSON first (supports { items: [...] }, [...], or single object)
+    try {
+        const parsed = JSON.parse(trimmed)
+        if (Array.isArray(parsed)) return parsed
+        if (parsed && typeof parsed === 'object') {
+            if (Array.isArray(parsed.items)) return parsed.items
+            if (Array.isArray(parsed.tracks)) return parsed.tracks
+            return [parsed]
+        }
+    } catch {
+        // Fallback to JSONL (one JSON object per line)
+    }
+
+    const results: Array<Record<string, unknown>> = []
+    for (const line of trimmed.split(/\r?\n/)) {
+        const s = line.trim()
+        if (!s) continue
+        try {
+            const obj = JSON.parse(s)
+            if (Array.isArray(obj?.items)) {
+                results.push(...obj.items)
+            } else if (obj && typeof obj === 'object') {
+                results.push(obj)
+            }
+        } catch (err) {
+            console.warn('[semantics] Skipping malformed JSONL line:', s.slice(0, 80))
+        }
+    }
+    return results
+}
+
+async function runExport(flags: Record<string, string | boolean>) {
+    const batchSize = Math.max(1, Number(flags['batch-size'] || 25))
+    const limit = flags.limit ? Math.max(1, Number(flags.limit)) : 0
+    const force = Boolean(flags.force)
+    const withLyrics = Boolean(flags['with-lyrics'])
+    const outPath =
+        typeof flags.out === 'string'
+            ? path.resolve(flags.out)
+            : path.join(getSemanticsWorkDir(), 'export-batches.json')
+
+    const [allMusics, existingMap] = await Promise.all([
+        libraryModel.getMusicList(0, 100_000),
+        trackSemanticsModel.getAllMap(),
+    ])
+
+    const pendingTracks: SemanticExportTrackInput[] = []
+    let skippedUpToDate = 0
+
+    for (const music of allMusics) {
+        const metaHash = computeTrackMetaHash(music)
+        const existing = existingMap.get(music.id)
+        if (!force && existing && existing.metaHash === metaHash) {
+            skippedUpToDate += 1
+            continue
+        }
+
+        let lyricSnippet = ''
+        if (withLyrics && music.path) {
+            const rawLrc = (await readCachedLyric(music.path)) || (await readSidecarLyric(music.path)) || ''
+            if (rawLrc) {
+                lyricSnippet = extractLyricSnippet(rawLrc, 4, 160)
+            }
+        }
+
+        pendingTracks.push({
+            musicId: music.id,
+            title: music.title || '',
+            artist: music.artist || '',
+            ...(Array.isArray(music.artists) && music.artists.length > 1 ? { artists: music.artists } : {}),
+            album: music.album || '',
+            ...(music.year ? { year: music.year } : {}),
+            ...(music.genre ? { rawGenre: music.genre } : {}),
+            ...(lyricSnippet ? { lyricSnippet } : {}),
+            metaHash,
+        })
+
+        if (limit > 0 && pendingTracks.length >= limit) {
+            break
+        }
+    }
+
+    const batches = buildAlbumGroupedBatches(pendingTracks, batchSize)
+    const payload: SemanticExportPayload = {
+        schemaVersion: SEMANTIC_SCHEMA_VERSION,
+        exportedAt: new Date().toISOString(),
+        totalTracks: pendingTracks.length,
+        totalBatches: batches.length,
+        batches,
+    }
+
+    getDir(path.dirname(outPath))
+    fs.writeFileSync(outPath, JSON.stringify(payload, null, 2), 'utf-8')
+
+    console.log(
+        `[semantics:export] Exported ${pendingTracks.length} tracks (${batches.length} batches, skipped ${skippedUpToDate} up-to-date) -> ${outPath}`
+    )
+}
+
+async function callLlmForBatch(params: {
+    apiUrl: string
+    apiKey: string
+    model: string
+    batch: SemanticExportBatch
+}): Promise<Array<Record<string, unknown>>> {
+    const { apiUrl, apiKey, model, batch } = params
+    const endpoint = apiUrl.replace(/\/+$/, '').endsWith('/chat/completions')
+        ? apiUrl.replace(/\/+$/, '')
+        : `${apiUrl.replace(/\/+$/, '')}/chat/completions`
+
+    const body = {
+        model,
+        temperature: 0.1,
+        response_format: { type: 'json_object' },
+        messages: [
+            { role: 'system', content: buildTaggingSystemPrompt() },
+            { role: 'user', content: buildTaggingUserPrompt(batch) },
+        ],
+    }
+
+    let lastErr: unknown
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+        try {
+            const resp = await axios.post(endpoint, body, {
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${apiKey}`,
+                },
+                timeout: 120_000,
+            })
+            const content: string = resp.data?.choices?.[0]?.message?.content ?? ''
+            if (!content) {
+                throw new Error('Empty completion content from LLM')
+            }
+            const parsed = JSON.parse(stripJsonFences(content))
+            if (Array.isArray(parsed)) return parsed
+            if (Array.isArray(parsed?.items)) return parsed.items
+            throw new Error('LLM JSON missing "items" array')
+        } catch (err) {
+            lastErr = err
+            const delayMs = attempt * 1500
+            console.warn(
+                `[semantics:tag] Batch ${batch.batchId} attempt ${attempt}/3 failed: ${
+                    err instanceof Error ? err.message : String(err)
+                }. Retrying in ${delayMs}ms...`
+            )
+            await new Promise((r) => setTimeout(r, delayMs))
+        }
+    }
+    throw lastErr
+}
+
+async function runTag(flags: Record<string, string | boolean>) {
+    const apiUrl =
+        (typeof flags['api-url'] === 'string' && flags['api-url']) ||
+        process.env.LLM_API_URL ||
+        'https://api.openai.com/v1'
+    const apiKey =
+        (typeof flags['api-key'] === 'string' && flags['api-key']) || process.env.LLM_API_KEY || ''
+    const model =
+        (typeof flags.model === 'string' && flags.model) || process.env.LLM_MODEL || 'gpt-4o-mini'
+    const concurrency = Math.max(1, Math.min(10, Number(flags.concurrency || 2)))
+    const autoImport = Boolean(flags.import)
+
+    if (!apiKey) {
+        console.error(
+            '[semantics:tag] Missing API key. Set LLM_API_KEY env var or pass --api-key=<key>.'
+        )
+        process.exitCode = 1
+        return
+    }
+
+    const inPath =
+        typeof flags.in === 'string'
+            ? path.resolve(flags.in)
+            : path.join(getSemanticsWorkDir(), 'export-batches.json')
+    const outPath =
+        typeof flags.out === 'string'
+            ? path.resolve(flags.out)
+            : path.join(getSemanticsWorkDir(), 'tagged-results.jsonl')
+
+    if (!fs.existsSync(inPath)) {
+        console.error(`[semantics:tag] Input file not found: ${inPath}. Run semantics:export first.`)
+        process.exitCode = 1
+        return
+    }
+
+    const exportPayload = JSON.parse(fs.readFileSync(inPath, 'utf-8')) as SemanticExportPayload
+    const trackInputMap = new Map<string, SemanticExportTrackInput>()
+    for (const batch of exportPayload.batches) {
+        for (const t of batch.tracks) {
+            trackInputMap.set(t.musicId, t)
+        }
+    }
+
+    // Resume checkpoint: load already-written musicIds from outPath if present
+    const doneIds = new Set<string>()
+    if (fs.existsSync(outPath)) {
+        const existingItems = parseRawTaggedItems(fs.readFileSync(outPath, 'utf-8'))
+        for (const item of existingItems) {
+            if (typeof item.musicId === 'string' && item.musicId) {
+                doneIds.add(item.musicId)
+            }
+        }
+    }
+
+    const pendingBatches = exportPayload.batches
+        .map((b) => ({
+            ...b,
+            tracks: b.tracks.filter((t) => !doneIds.has(t.musicId)),
+        }))
+        .filter((b) => b.tracks.length > 0)
+
+    console.log(
+        `[semantics:tag] Model=${model}, batches=${pendingBatches.length} (resumed ${doneIds.size} tracks), concurrency=${concurrency}`
+    )
+
+    getDir(path.dirname(outPath))
+    let cursor = 0
+    let okCount = 0
+    let invalidCount = 0
+    const recordsToImport: TrackSemanticsRecord[] = []
+
+    const worker = async () => {
+        while (cursor < pendingBatches.length) {
+            const idx = cursor
+            cursor += 1
+            const batch = pendingBatches[idx]
+            try {
+                const rawItems = await callLlmForBatch({ apiUrl, apiKey, model, batch })
+                const now = Date.now()
+                const lines: string[] = []
+                for (const raw of rawItems) {
+                    const musicId = typeof raw.musicId === 'string' ? raw.musicId : ''
+                    const input = trackInputMap.get(musicId)
+                    if (!musicId || !input) {
+                        invalidCount += 1
+                        continue
+                    }
+                    const validated = validateAndNormalizeSemantics(raw, input.year)
+                    if (!validated.ok || !validated.value) {
+                        invalidCount += 1
+                        console.warn(
+                            `[semantics:tag] Invalid record for ${musicId}: ${validated.errors.join('; ')}`
+                        )
+                        continue
+                    }
+                    const record: TrackSemanticsRecord = {
+                        ...validated.value,
+                        musicId,
+                        metaHash: input.metaHash,
+                        schemaVersion: SEMANTIC_SCHEMA_VERSION,
+                        model,
+                        source: 'llm',
+                        taggedAt: now,
+                        updatedAt: now,
+                    }
+                    lines.push(JSON.stringify(record))
+                    recordsToImport.push(record)
+                    okCount += 1
+                }
+                if (lines.length > 0) {
+                    fs.appendFileSync(outPath, lines.join('\n') + '\n', 'utf-8')
+                }
+                console.log(
+                    `[semantics:tag] Completed ${batch.batchId} (${idx + 1}/${pendingBatches.length}): +${lines.length} tracks`
+                )
+            } catch (err) {
+                console.error(
+                    `[semantics:tag] Batch ${batch.batchId} permanently failed:`,
+                    err instanceof Error ? err.message : String(err)
+                )
+            }
+        }
+    }
+
+    await Promise.all(Array.from({ length: concurrency }, () => worker()))
+    console.log(
+        `[semantics:tag] Done. Valid=${okCount}, Invalid/Skipped=${invalidCount}, Output=${outPath}`
+    )
+
+    if (autoImport && recordsToImport.length > 0) {
+        const res = await trackSemanticsModel.bulkUpsert(recordsToImport)
+        console.log(`[semantics:tag] Auto-imported ${res.upserted} records into trackSemanticsModel.`)
+    }
+}
+
+async function runImport(flags: Record<string, string | boolean>) {
+    const inPath =
+        typeof flags.in === 'string'
+            ? path.resolve(flags.in)
+            : path.join(getSemanticsWorkDir(), 'tagged-results.jsonl')
+    const model = typeof flags.model === 'string' ? flags.model : undefined
+
+    if (!fs.existsSync(inPath)) {
+        console.error(`[semantics:import] Input file not found: ${inPath}`)
+        process.exitCode = 1
+        return
+    }
+
+    const allMusics = await libraryModel.getMusicList(0, 100_000)
+    const musicMap = new Map(allMusics.map((m) => [m.id, m]))
+    const rawItems = parseRawTaggedItems(fs.readFileSync(inPath, 'utf-8'))
+
+    const now = Date.now()
+    const validRecords: TrackSemanticsRecord[] = []
+    let skippedMissing = 0
+    let skippedInvalid = 0
+    let warningCount = 0
+
+    for (const raw of rawItems) {
+        const musicId = typeof raw.musicId === 'string' ? raw.musicId.trim() : ''
+        const music = musicMap.get(musicId)
+        if (!music) {
+            skippedMissing += 1
+            continue
+        }
+        const validated = validateAndNormalizeSemantics(raw, music.year)
+        warningCount += validated.warnings.length
+        if (!validated.ok || !validated.value) {
+            skippedInvalid += 1
+            console.warn(
+                `[semantics:import] Rejected ${musicId} (${music.title}): ${validated.errors.join('; ')}`
+            )
+            continue
+        }
+
+        const recordModel =
+            model || (typeof raw.model === 'string' && raw.model) || 'external-llm'
+        const recordSource =
+            raw.source === 'manual' || raw.source === 'fallback' ? raw.source : 'llm'
+
+        validRecords.push({
+            ...validated.value,
+            musicId,
+            metaHash:
+                typeof raw.metaHash === 'string' && raw.metaHash
+                    ? raw.metaHash
+                    : computeTrackMetaHash(music),
+            schemaVersion: SEMANTIC_SCHEMA_VERSION,
+            model: recordModel,
+            source: recordSource,
+            taggedAt: typeof raw.taggedAt === 'number' ? raw.taggedAt : now,
+            updatedAt: now,
+        })
+    }
+
+    const { upserted } = await trackSemanticsModel.bulkUpsert(validRecords)
+    console.log(
+        `[semantics:import] Upserted=${upserted}, Warnings=${warningCount}, MissingInLibrary=${skippedMissing}, Invalid=${skippedInvalid}`
+    )
+}
+
+async function runStats() {
+    const allMusics = await libraryModel.getMusicList(0, 100_000)
+    const stats = await trackSemanticsModel.getCoverageStats(allMusics)
+    const pct =
+        stats.totalTracks > 0
+            ? ((stats.upToDateTracks / stats.totalTracks) * 100).toFixed(1)
+            : '0.0'
+
+    console.log('=== mies/music Semantic Coverage ===')
+    console.log(`Total library tracks : ${stats.totalTracks}`)
+    console.log(`Tagged (up-to-date)  : ${stats.upToDateTracks} (${pct}%)`)
+    console.log(`Tagged (stale hash)  : ${stats.staleTracks}`)
+    console.log(`Untagged             : ${stats.untaggedTracks}`)
+    console.log(`Avg confidence       : ${stats.avgConfidence}`)
+    console.log(`Low confidence (<0.5): ${stats.lowConfidenceTracks}`)
+
+    const genres = Object.entries(stats.primaryGenreCounts).sort((a, b) => b[1] - a[1])
+    if (genres.length > 0) {
+        console.log('Primary genre breakdown:')
+        for (const [g, count] of genres) {
+            console.log(`  - ${g.padEnd(12)} ${count}`)
+        }
+    }
+}
+
+function printHelp() {
+    console.log(`Usage: ts-node scripts/semanticPipeline.ts <command> [options]
+
+Commands:
+  export   Export untagged/stale tracks grouped by album into JSON batches
+           Options: --batch-size=25 --limit=50 --with-lyrics --force --out=<path>
+  tag      Call an OpenAI-compatible LLM API on exported batches (supports resume)
+           Env/Options: LLM_API_URL / --api-url, LLM_API_KEY / --api-key, LLM_MODEL / --model
+                        --in=<path> --out=<path> --concurrency=2 --import
+  import   Validate & upsert a JSON/JSONL tagged file into trackSemanticsModel
+           Options: --in=<path> --model=<name>
+  stats    Print semantic tagging coverage and genre distribution
+`)
+}
+
+async function main() {
+    const { command, flags } = parseArgs(process.argv)
+    try {
+        switch (command) {
+            case 'export':
+                await runExport(flags)
+                break
+            case 'tag':
+                await runTag(flags)
+                break
+            case 'import':
+                await runImport(flags)
+                break
+            case 'stats':
+                await runStats()
+                break
+            default:
+                printHelp()
+                break
+        }
+    } finally {
+        libraryModel.stopAutocompaction()
+        trackSemanticsModel.stopAutocompaction()
+    }
+}
+
+void main()

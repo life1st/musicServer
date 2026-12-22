@@ -11,7 +11,7 @@ export interface RecommendationSnapshotDoc {
     _id?: string
     snapshotId: string
     userId: string
-    scene: RecommendationScene
+    scene: RecommendationScene | string
     snapshotKey: string
     musicIds: string[]
     songReasons: Record<string, string>
@@ -68,7 +68,7 @@ export class RecommendationsModel {
         if (waits.length > 0) await Promise.all(waits)
     }
 
-    private makeSnapshotId(userId: string, scene: RecommendationScene, snapshotKey: string): string {
+    private makeSnapshotId(userId: string, scene: string, snapshotKey: string): string {
         return `${userId}::${scene}::${snapshotKey}`
     }
 
@@ -78,7 +78,7 @@ export class RecommendationsModel {
 
     async getSnapshot(
         rawUserId: string,
-        scene: RecommendationScene,
+        scene: string,
         snapshotKey: string,
         now = Date.now()
     ): Promise<RecommendationSnapshotDoc | null> {
@@ -92,7 +92,7 @@ export class RecommendationsModel {
 
     async saveSnapshot(params: {
         userId: string
-        scene: RecommendationScene
+        scene: string
         snapshotKey: string
         musicIds: string[]
         songReasons: Record<string, string>

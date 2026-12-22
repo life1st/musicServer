@@ -5,7 +5,8 @@ import cls from 'classnames'
 import { useMemoizedFn } from 'ahooks'
 import { useAtomValue, useSetAtom, useAtom } from 'jotai'
 import { ROUTES } from '../../consts'
-import { musicState, playingState } from '../../model/playing'
+import { infinitePlayAtom, musicState, playingState } from '../../model/playing'
+import { getRadioNext } from '../../API/analyticsApi'
 import { globalData } from '../../model/global'
 import { dynamicCoverAccentAtom } from '../../model/settings'
 import { PLAY_CONTROL } from '../../consts'
@@ -211,6 +212,69 @@ const Player = (props: IPlayer) => {
     })
 
     const [ playMode, setPlayMode ] = useState<PLAY_MODE>(PLAY_MODE.inOrder)
+    const infinitePlay = useAtomValue(infinitePlayAtom)
+    const isFetchingRadioRef = useRef(false)
+    const radioBackoffUntilRef = useRef(0)
+
+    useEffect(() => {
+        if (!infinitePlay || playMode === PLAY_MODE.singleLoop) return
+        if (curIndex === null || list.length === 0) return
+        const remaining = list.length - 1 - curIndex
+        if (remaining > 2) return
+        if (isFetchingRadioRef.current) return
+        if (Date.now() < radioBackoffUntilRef.current) return
+
+        const currentTrack = list[curIndex]
+        if (!currentTrack) return
+
+        const seedMusicIds = [currentTrack.id]
+        const recentStart = Math.max(0, curIndex - 4)
+        const recentPlayedIds = list.slice(recentStart, curIndex + 1).map((m) => m.id)
+        const excludeIds = list.map((m) => m.id)
+
+        isFetchingRadioRef.current = true
+        getRadioNext({
+            seedMusicIds,
+            recentPlayedIds,
+            excludeIds,
+            limit: 5,
+            explorationRate: 0.2,
+        })
+            .then(({ songs }) => {
+                if (songs.length === 0) {
+                    radioBackoffUntilRef.current = Date.now() + 30_000
+                    return
+                }
+                setPlaying((prev) => {
+                    const existingIds = new Set(prev.list.map((m) => m.id))
+                    const additions = songs.filter((m) => !existingIds.has(m.id))
+                    if (additions.length === 0) return prev
+                    let nextList = [...prev.list, ...additions]
+                    let nextIndex = prev.curIndex
+                    const maxLength = 100
+                    const keepHistory = 20
+                    if (nextList.length > maxLength && nextIndex !== null) {
+                        const trimBefore = Math.max(0, nextIndex - keepHistory)
+                        const maxTrim = Math.min(trimBefore, nextList.length - maxLength)
+                        if (maxTrim > 0) {
+                            nextList = nextList.slice(maxTrim)
+                            nextIndex = nextIndex - maxTrim
+                        }
+                    }
+                    return {
+                        ...prev,
+                        list: nextList,
+                        curIndex: nextIndex,
+                    }
+                })
+            })
+            .catch(() => {
+                radioBackoffUntilRef.current = Date.now() + 15_000
+            })
+            .finally(() => {
+                isFetchingRadioRef.current = false
+            })
+    }, [infinitePlay, playMode, curIndex, list, setPlaying])
 
     useEffect(() => {
         if (matchPlayingRoute) {

@@ -30,6 +30,7 @@ const REC_SCENES = new Set<RecommendationScene>([
     'rediscover',
     'time_slot',
     'unheard_explore',
+    'hidden_gems',
 ])
 
 function parseRecScene(rawId?: string): RecommendationScene | null {
