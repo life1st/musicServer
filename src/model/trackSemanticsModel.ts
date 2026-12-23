@@ -10,6 +10,20 @@ const AUTOCOMPACT_INTERVAL_MS = 30 * 60 * 1000
 
 export type TrackSemanticsDoc = TrackSemanticsRecord & { _id?: string }
 
+export type TrackSemanticStatus = 'untagged' | 'low_confidence' | 'stale' | 'manual' | 'ok'
+
+export function classifyTrackSemanticStatus(
+    music: Music,
+    sem: TrackSemanticsRecord | undefined
+): TrackSemanticStatus {
+    if (!sem) return 'untagged'
+    if (sem.source === 'manual') return 'manual'
+    const expectedHash = computeTrackMetaHash(music)
+    if (sem.metaHash !== expectedHash) return 'stale'
+    if (sem.confidence < 0.5) return 'low_confidence'
+    return 'ok'
+}
+
 export class TrackSemanticsModel {
     private db: Datastore<TrackSemanticsDoc>
     private cache: Map<string, TrackSemanticsRecord> = new Map()
@@ -146,24 +160,24 @@ export class TrackSemanticsModel {
 
         for (const music of allMusics) {
             const sem = this.cache.get(music.id)
-            if (!sem) {
+            const status = classifyTrackSemanticStatus(music, sem)
+            if (status === 'untagged' || !sem) {
                 untaggedTracks += 1
                 continue
             }
             taggedTracks += 1
-            if (sem.source === 'manual') {
-                manualTracks += 1
-            }
             confidenceSum += sem.confidence
-            if (sem.confidence < 0.5) {
-                lowConfidenceTracks += 1
-            }
             primaryGenreCounts[sem.primaryGenre] = (primaryGenreCounts[sem.primaryGenre] ?? 0) + 1
-            const expectedHash = computeTrackMetaHash(music)
-            if (sem.source === 'manual' || sem.metaHash === expectedHash) {
+            if (status === 'manual') {
+                manualTracks += 1
+                upToDateTracks += 1
+            } else if (status === 'stale') {
+                staleTracks += 1
+            } else if (status === 'low_confidence') {
+                lowConfidenceTracks += 1
                 upToDateTracks += 1
             } else {
-                staleTracks += 1
+                upToDateTracks += 1
             }
         }
 

@@ -7,6 +7,7 @@ import { PlayEventsModel } from '../src/model/playEventsModel'
 import { RecommendationsModel } from '../src/model/recommendationsModel'
 import { TrackSemanticsModel } from '../src/model/trackSemanticsModel'
 import { RecommendationsService } from '../src/controller/recommendations'
+import { SemanticsTaggerService } from '../src/controller/semanticsTagger'
 import {
     SEMANTIC_SCHEMA_VERSION,
     type SemanticExportTrackInput,
@@ -222,6 +223,7 @@ async function run() {
             makeTrack('m1', '七里香', '周杰伦', '七里香', 'Pop', '2004'),
             makeTrack('m2', '晴天', '周杰伦', '叶惠美', 'Pop', '2003'),
             makeTrack('m3', '夜曲', '周杰伦', '十一月的萧邦', 'Pop', '2005'),
+            makeTrack('m4', '搁浅', '周杰伦', '七里香', 'Pop', '2004'),
         ]
         const now = Date.now()
         const rec1: TrackSemanticsRecord = {
@@ -250,16 +252,23 @@ async function run() {
             metaHash: 'outdated_hash_00',
             confidence: 0.4,
         }
+        const rec4LowConf: TrackSemanticsRecord = {
+            ...rec1,
+            musicId: 'm4',
+            metaHash: computeTrackMetaHash(tracks[3]),
+            confidence: 0.4,
+        }
 
-        await model1.bulkUpsert([rec1, rec2Stale])
+        await model1.bulkUpsert([rec1, rec2Stale, rec4LowConf])
         const stats = await model1.getCoverageStats(tracks)
-        assert.strictEqual(stats.totalTracks, 3)
-        assert.strictEqual(stats.taggedTracks, 2)
-        assert.strictEqual(stats.upToDateTracks, 1)
+        assert.strictEqual(stats.totalTracks, 4)
+        assert.strictEqual(stats.taggedTracks, 3)
+        assert.strictEqual(stats.upToDateTracks, 2)
+        // m2 is both stale and <0.5 confidence: classified exclusively as stale (no double-count)
         assert.strictEqual(stats.staleTracks, 1)
         assert.strictEqual(stats.untaggedTracks, 1)
         assert.strictEqual(stats.lowConfidenceTracks, 1)
-        assert.strictEqual(stats.primaryGenreCounts.pop, 2)
+        assert.strictEqual(stats.primaryGenreCounts.pop, 3)
 
         // Verify persistence across new model instance
         const model2 = new TrackSemanticsModel(tmpDir)
@@ -506,6 +515,94 @@ async function run() {
         p2Rec.stopAutocompaction()
         p2Sem.stopAutocompaction()
         fs.rmSync(p2Dir, { recursive: true, force: true })
+    }
+
+    // 10. Server-side SemanticsTaggerService (manual trigger job)
+    const jobDir = fs.mkdtempSync(path.join(os.tmpdir(), 'music-sem-job-'))
+    const jobSem = new TrackSemanticsModel(jobDir)
+    try {
+        const jobTracks = [
+            makeTrack('j_untagged', '新歌', '歌手A', '新专辑', 'Pop', '2025'),
+            makeTrack('j_stale', '旧歌改名', '歌手A', '旧专辑', 'Pop', '2010'),
+            makeTrack('j_low', 'Intro', '歌手A', '旧专辑', 'Pop', '2010'),
+            makeTrack('j_manual', '锁定曲目', '歌手A', '旧专辑', 'Pop', '2010'),
+        ]
+        const now = Date.now()
+        const base = {
+            schemaVersion: SEMANTIC_SCHEMA_VERSION,
+            model: 'old-model',
+            taggedAt: now,
+            updatedAt: now,
+            primaryGenre: 'pop' as const,
+            subGenres: ['mandopop' as const],
+            moods: ['chill' as const],
+            scenes: ['relax' as const],
+            energy: 3,
+            valence: 3,
+            tempo: 3,
+            language: 'zh' as const,
+            vocalType: 'male' as const,
+            era: '2010s' as const,
+        }
+        await jobSem.bulkUpsert([
+            { ...base, musicId: 'j_stale', metaHash: 'outdated_hash_123', source: 'llm', confidence: 0.9 },
+            { ...base, musicId: 'j_low', metaHash: computeTrackMetaHash(jobTracks[2]), source: 'llm', confidence: 0.35 },
+            { ...base, musicId: 'j_manual', metaHash: 'outdated_manual', source: 'manual', model: 'manual', confidence: 1 },
+        ])
+
+        const unconfigured = new SemanticsTaggerService({
+            getMusicList: async () => jobTracks,
+            semanticsModel: jobSem,
+            getEnv: () => ({ apiUrl: 'https://example.invalid/v1', apiKey: '', model: 'test-llm' }),
+        })
+        const missingKeyRes = await unconfigured.startJob()
+        assert.strictEqual(missingKeyRes.started, false)
+        assert.strictEqual(missingKeyRes.reason, 'missing_api_key')
+
+        const seenIds: string[] = []
+        const configured = new SemanticsTaggerService({
+            getMusicList: async () => jobTracks,
+            semanticsModel: jobSem,
+            getEnv: () => ({ apiUrl: 'https://example.invalid/v1', apiKey: 'sk-test', model: 'test-llm' }),
+            llmFetcher: async ({ batch }) => {
+                return batch.tracks.map((t) => {
+                    seenIds.push(t.musicId)
+                    return {
+                        musicId: t.musicId,
+                        primaryGenre: 'rock',
+                        subGenres: ['pop_rock'],
+                        moods: ['energetic', 'uplifting', 'chill'],
+                        scenes: ['driving', 'commute', 'party'],
+                        energy: 4,
+                        valence: 4,
+                        tempo: 4,
+                        language: 'zh',
+                        vocalType: 'male',
+                        era: '2020s',
+                        confidence: 0.92,
+                    }
+                })
+            },
+        })
+
+        const startRes = await configured.startJob({ scope: 'untagged_stale', batchSize: 10 })
+        assert.strictEqual(startRes.started, true)
+        await configured.waitForIdle()
+        const finalStatus = configured.getStatus()
+        assert.strictEqual(finalStatus.phase, 'completed')
+        assert.strictEqual(finalStatus.upserted, 2)
+        // Only untagged + stale should be processed; low_confidence and manual are untouched
+        assert.deepStrictEqual(seenIds.sort(), ['j_stale', 'j_untagged'])
+        const taggedNew = await jobSem.getByMusicId('j_untagged')
+        assert.strictEqual(taggedNew?.primaryGenre, 'rock')
+        assert.strictEqual(taggedNew?.moods.length, 2)
+        assert.strictEqual(taggedNew?.scenes.length, 2)
+        const keptManual = await jobSem.getByMusicId('j_manual')
+        assert.strictEqual(keptManual?.source, 'manual')
+        assert.strictEqual(keptManual?.primaryGenre, 'pop')
+    } finally {
+        jobSem.stopAutocompaction()
+        fs.rmSync(jobDir, { recursive: true, force: true })
     }
 
     console.log('semantics tests passed!')

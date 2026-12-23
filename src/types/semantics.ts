@@ -1,5 +1,9 @@
 export const SEMANTIC_SCHEMA_VERSION = 1
 
+export const MAX_SUB_GENRES = 3
+export const MAX_MOODS = 2
+export const MAX_SCENES = 2
+
 export const PRIMARY_GENRES = [
     'pop',
     'rock',

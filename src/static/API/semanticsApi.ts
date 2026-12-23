@@ -79,3 +79,53 @@ export async function deleteTrackSemantics(musicId: string): Promise<number> {
     )
     return data.removed ?? 0
 }
+
+export type AutoTagJobPhase = 'idle' | 'running' | 'completed' | 'failed' | 'cancelled'
+export type AutoTagJobScope = 'untagged_stale' | 'missing'
+
+export interface AutoTagJobStatus {
+    phase: AutoTagJobPhase
+    jobId: string | null
+    configured: boolean
+    model: string
+    scope: AutoTagJobScope
+    startedAt: number | null
+    finishedAt: number | null
+    totalTracks: number
+    totalBatches: number
+    completedBatches: number
+    upserted: number
+    skippedManual: number
+    invalidCount: number
+    failedBatches: number
+    lastMessage: string
+    error: string | null
+}
+
+export async function getAutoTagStatus(): Promise<AutoTagJobStatus> {
+    const { data } = await axios.get<AutoTagJobStatus>('/api/semantics/auto-tag/status')
+    return data
+}
+
+export async function startAutoTag(options?: {
+    scope?: AutoTagJobScope
+    batchSize?: number
+    concurrency?: number
+    withLyrics?: boolean
+}): Promise<{
+    ok: boolean
+    started?: boolean
+    reason?: string
+    error?: string
+    status: AutoTagJobStatus
+}> {
+    const { data } = await axios.post('/api/semantics/auto-tag/start', options ?? {})
+    return data
+}
+
+export async function cancelAutoTag(): Promise<{ ok: boolean; status: AutoTagJobStatus }> {
+    const { data } = await axios.post<{ ok: boolean; status: AutoTagJobStatus }>(
+        '/api/semantics/auto-tag/cancel'
+    )
+    return data
+}

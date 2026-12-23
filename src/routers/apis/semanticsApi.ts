@@ -1,6 +1,11 @@
 import Router from '@koa/router'
 import { libraryModel } from '../../model/libraryModel'
-import { trackSemanticsModel } from '../../model/trackSemanticsModel'
+import {
+    classifyTrackSemanticStatus,
+    trackSemanticsModel,
+    type TrackSemanticStatus,
+} from '../../model/trackSemanticsModel'
+import { semanticsTagger, type SemanticTagJobScope } from '../../controller/semanticsTagger'
 import {
     PRIMARY_GENRES,
     PRIMARY_GENRE_LABELS_ZH,
@@ -25,7 +30,7 @@ export type SemanticTrackFilterStatus =
     | 'manual'
     | 'all'
 
-export type SemanticTrackItemStatus = 'untagged' | 'low_confidence' | 'stale' | 'manual' | 'ok'
+export type SemanticTrackItemStatus = TrackSemanticStatus
 
 const MOOD_LABELS_ZH: Record<string, string> = {
     chill: '松弛',
@@ -79,12 +84,7 @@ function classifyTrackStatus(
     music: Music,
     sem: TrackSemanticsRecord | undefined
 ): SemanticTrackItemStatus {
-    if (!sem) return 'untagged'
-    if (sem.source === 'manual') return 'manual'
-    if (sem.confidence < 0.5) return 'low_confidence'
-    const expectedHash = computeTrackMetaHash(music)
-    if (sem.metaHash !== expectedHash) return 'stale'
-    return 'ok'
+    return classifyTrackSemanticStatus(music, sem)
 }
 
 const semanticsApiRoute = new Router({ prefix: '/semantics' })
@@ -370,6 +370,64 @@ semanticsApiRoute.post('/bulk-import', async (ctx) => {
         skippedInvalid,
         ...(sampleErrors.length > 0 ? { errors: sampleErrors } : {}),
     }
+})
+
+semanticsApiRoute.get('/auto-tag/status', async (ctx) => {
+    ctx.body = semanticsTagger.getStatus()
+})
+
+semanticsApiRoute.post('/auto-tag/start', async (ctx) => {
+    const body = (ctx.request.body || {}) as {
+        scope?: unknown
+        batchSize?: unknown
+        concurrency?: unknown
+        withLyrics?: unknown
+        limit?: unknown
+    }
+    const scope: SemanticTagJobScope =
+        body.scope === 'missing' ? 'missing' : 'untagged_stale'
+
+    const res = await semanticsTagger.startJob({
+        scope,
+        batchSize: typeof body.batchSize === 'number' ? body.batchSize : undefined,
+        concurrency: typeof body.concurrency === 'number' ? body.concurrency : undefined,
+        withLyrics: Boolean(body.withLyrics),
+        limit: typeof body.limit === 'number' ? body.limit : undefined,
+    })
+
+    if (!res.started && res.reason === 'missing_api_key') {
+        ctx.status = 400
+        ctx.body = {
+            ok: false,
+            reason: res.reason,
+            error: '服务端未配置 LLM_API_KEY 环境变量，无法触发自动打标',
+            status: res.status,
+        }
+        return
+    }
+
+    if (!res.started && res.reason === 'already_running') {
+        ctx.status = 409
+        ctx.body = {
+            ok: false,
+            reason: res.reason,
+            error: '已有语义打标任务正在运行',
+            status: res.status,
+        }
+        return
+    }
+
+    ctx.body = {
+        ok: true,
+        started: res.started,
+        ...(res.reason ? { reason: res.reason } : {}),
+        status: res.status,
+    }
+})
+
+semanticsApiRoute.post('/auto-tag/cancel', async (ctx) => {
+    const status = semanticsTagger.cancelJob()
+    ctx.body = { ok: true, status }
 })
 
 export { semanticsApiRoute }

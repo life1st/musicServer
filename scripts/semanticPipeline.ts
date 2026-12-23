@@ -8,19 +8,17 @@ import { getDir } from '../src/utils/file'
 import { readCachedLyric, readSidecarLyric } from '../src/utils/lyrics'
 import {
     SEMANTIC_SCHEMA_VERSION,
-    type SemanticExportBatch,
     type SemanticExportPayload,
     type SemanticExportTrackInput,
     type TrackSemanticsRecord,
 } from '../src/types/semantics'
 import {
     buildAlbumGroupedBatches,
-    buildTaggingSystemPrompt,
-    buildTaggingUserPrompt,
     computeTrackMetaHash,
     extractLyricSnippet,
     validateAndNormalizeSemantics,
 } from '../src/utils/semantics'
+import { callLlmForBatch, stripJsonFences } from '../src/controller/semanticsTagger'
 
 interface CliArgs {
     command: string
@@ -56,11 +54,7 @@ function getSemanticsWorkDir(): string {
     return dir
 }
 
-function stripJsonFences(raw: string): string {
-    const trimmed = raw.trim()
-    const match = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed)
-    return match ? match[1].trim() : trimmed
-}
+
 
 function parseRawTaggedItems(fileContent: string): Array<Record<string, unknown>> {
     const trimmed = stripJsonFences(fileContent)
@@ -171,58 +165,7 @@ async function runExport(flags: Record<string, string | boolean>) {
     )
 }
 
-async function callLlmForBatch(params: {
-    apiUrl: string
-    apiKey: string
-    model: string
-    batch: SemanticExportBatch
-}): Promise<Array<Record<string, unknown>>> {
-    const { apiUrl, apiKey, model, batch } = params
-    const endpoint = apiUrl.replace(/\/+$/, '').endsWith('/chat/completions')
-        ? apiUrl.replace(/\/+$/, '')
-        : `${apiUrl.replace(/\/+$/, '')}/chat/completions`
 
-    const body = {
-        model,
-        temperature: 0.1,
-        response_format: { type: 'json_object' },
-        messages: [
-            { role: 'system', content: buildTaggingSystemPrompt() },
-            { role: 'user', content: buildTaggingUserPrompt(batch) },
-        ],
-    }
-
-    let lastErr: unknown
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
-        try {
-            const resp = await axios.post(endpoint, body, {
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${apiKey}`,
-                },
-                timeout: 120_000,
-            })
-            const content: string = resp.data?.choices?.[0]?.message?.content ?? ''
-            if (!content) {
-                throw new Error('Empty completion content from LLM')
-            }
-            const parsed = JSON.parse(stripJsonFences(content))
-            if (Array.isArray(parsed)) return parsed
-            if (Array.isArray(parsed?.items)) return parsed.items
-            throw new Error('LLM JSON missing "items" array')
-        } catch (err) {
-            lastErr = err
-            const delayMs = attempt * 1500
-            console.warn(
-                `[semantics:tag] Batch ${batch.batchId} attempt ${attempt}/3 failed: ${
-                    err instanceof Error ? err.message : String(err)
-                }. Retrying in ${delayMs}ms...`
-            )
-            await new Promise((r) => setTimeout(r, delayMs))
-        }
-    }
-    throw lastErr
-}
 
 async function runTag(flags: Record<string, string | boolean>) {
     const apiUrl =
@@ -527,13 +470,93 @@ async function runPush(flags: Record<string, string | boolean>) {
     )
 }
 
+async function runPull(flags: Record<string, string | boolean>) {
+    const baseUrl =
+        (typeof flags.url === 'string' && flags.url.trim()) ||
+        process.env.MUSIC_SERVER_URL ||
+        'http://localhost:3000'
+    const cookie =
+        (typeof flags.cookie === 'string' && flags.cookie.trim()) ||
+        process.env.MUSIC_SERVER_COOKIE ||
+        ''
+    const status =
+        typeof flags.status === 'string' && flags.status.trim()
+            ? flags.status.trim()
+            : 'untagged,stale'
+    const batchSize = Math.max(1, Number(flags['batch-size'] || 25))
+    const outPath =
+        typeof flags.out === 'string'
+            ? path.resolve(flags.out)
+            : path.join(getSemanticsWorkDir(), 'remote-pending-batches.json')
+
+    const statuses = status
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    const seenIds = new Set<string>()
+    const pendingTracks: SemanticExportTrackInput[] = []
+
+    for (const st of statuses) {
+        for (let page = 1; page <= 200; page += 1) {
+            const endpoint = `${baseUrl.replace(/\/+$/, '')}/api/semantics/tracks?status=${encodeURIComponent(st)}&page=${page}&limit=100`
+            const resp = await axios.get(endpoint, {
+                headers: {
+                    Accept: 'application/json',
+                    ...(cookie ? { Cookie: cookie } : {}),
+                },
+                timeout: 30_000,
+            })
+            const data = resp.data || {}
+            const items = Array.isArray(data.items) ? data.items : []
+            if (items.length === 0) break
+
+            for (const entry of items) {
+                const music = entry?.music
+                if (!music?.id || seenIds.has(music.id)) continue
+                seenIds.add(music.id)
+                pendingTracks.push({
+                    musicId: music.id,
+                    title: music.title || '',
+                    artist: music.artist || '',
+                    ...(Array.isArray(music.artists) && music.artists.length > 1
+                        ? { artists: music.artists }
+                        : {}),
+                    album: music.album || '',
+                    ...(music.year ? { year: music.year } : {}),
+                    ...(music.genre ? { rawGenre: music.genre } : {}),
+                    metaHash: computeTrackMetaHash(music),
+                })
+            }
+            if (page * 100 >= Number(data.total ?? 0)) break
+        }
+    }
+
+    const batches = buildAlbumGroupedBatches(pendingTracks, batchSize)
+    const payload: SemanticExportPayload = {
+        schemaVersion: SEMANTIC_SCHEMA_VERSION,
+        exportedAt: new Date().toISOString(),
+        totalTracks: pendingTracks.length,
+        totalBatches: batches.length,
+        batches,
+    }
+
+    getDir(path.dirname(outPath))
+    fs.writeFileSync(outPath, JSON.stringify(payload, null, 2), 'utf-8')
+    console.log(
+        `[semantics:pull] Pulled ${pendingTracks.length} tracks (status=${statuses.join(',')}, ${batches.length} batches) -> ${outPath}`
+    )
+}
+
 function printHelp() {
     console.log(`Usage: ts-node scripts/semanticPipeline.ts <command> [options]
 
 Commands:
-  export   Export untagged/stale tracks grouped by album into JSON batches
+  export   Export untagged/stale tracks grouped by album into JSON batches (local NeDB)
            Options: --batch-size=25 --limit=50 --with-lyrics --force --include-manual --out=<path>
-  tag      Call an OpenAI-compatible LLM API on exported batches (supports resume)
+  pull     Pull pending tracks from a running server via GET /api/semantics/tracks into JSON batches
+           Env/Options: MUSIC_SERVER_URL / --url, MUSIC_SERVER_COOKIE / --cookie
+                        --status=untagged,stale --batch-size=25 --out=<path>
+  tag      Call an OpenAI-compatible LLM API on exported/pulled batches (supports resume)
            Env/Options: LLM_API_URL / --api-url, LLM_API_KEY / --api-key, LLM_MODEL / --model
                         --in=<path> --out=<path> --concurrency=2 --import --overwrite-manual
   import   Validate & upsert a JSON/JSONL tagged file into local trackSemanticsModel
@@ -551,6 +574,9 @@ async function main() {
         switch (command) {
             case 'export':
                 await runExport(flags)
+                break
+            case 'pull':
+                await runPull(flags)
                 break
             case 'tag':
                 await runTag(flags)

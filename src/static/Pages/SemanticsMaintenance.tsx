@@ -10,24 +10,31 @@ import { musicState, playingState } from '../model/playing'
 import { globalData } from '../model/global'
 import { ROUTES } from '../consts'
 import {
+    cancelAutoTag,
     deleteTrackSemantics,
+    getAutoTagStatus,
     getSemanticsStats,
     getSemanticsTracks,
     saveManualTrackSemantics,
+    startAutoTag,
+    type AutoTagJobStatus,
     type SemanticFilterStatus,
     type SemanticItemStatus,
     type SemanticStatsResponse,
     type SemanticTaxonomy,
     type SemanticTrackItem,
 } from '../API/semanticsApi'
-import type {
-    PrimaryGenre,
-    SemanticEra,
-    SemanticLanguage,
-    SemanticMood,
-    SemanticScene,
-    SubGenre,
-    VocalType,
+import {
+    MAX_MOODS,
+    MAX_SCENES,
+    MAX_SUB_GENRES,
+    type PrimaryGenre,
+    type SemanticEra,
+    type SemanticLanguage,
+    type SemanticMood,
+    type SemanticScene,
+    type SubGenre,
+    type VocalType,
 } from '../../types/semantics'
 import * as style from './SemanticsMaintenance.module.less'
 
@@ -136,6 +143,8 @@ const SemanticsMaintenance = () => {
     const [editingItem, setEditingItem] = useState<SemanticTrackItem | null>(null)
     const [draft, setDraft] = useState<DraftForm | null>(null)
     const [savingId, setSavingId] = useState<string | null>(null)
+    const [autoTagStatus, setAutoTagStatus] = useState<AutoTagJobStatus | null>(null)
+    const [triggeringAutoTag, setTriggeringAutoTag] = useState(false)
 
     const limit = 30
     const rawTabParam = searchParams.get('tab')
@@ -202,13 +211,39 @@ const SemanticsMaintenance = () => {
         }
     }, [statusFilter, queryText, page, updateUrlParams])
 
+    const loadAutoTagStatus = useCallback(async () => {
+        try {
+            const st = await getAutoTagStatus()
+            setAutoTagStatus(st)
+            return st
+        } catch (err) {
+            console.error('Failed to load auto-tag status', err)
+            return null
+        }
+    }, [])
+
     useEffect(() => {
         void loadStats()
-    }, [loadStats])
+        void loadAutoTagStatus()
+    }, [loadStats, loadAutoTagStatus])
 
     useEffect(() => {
         void loadTracks()
     }, [loadTracks])
+
+    useEffect(() => {
+        if (autoTagStatus?.phase !== 'running') return
+        const timer = window.setInterval(async () => {
+            const next = await loadAutoTagStatus()
+            if (next && next.phase !== 'running') {
+                if (next.lastMessage) {
+                    toast({ text: next.lastMessage })
+                }
+                await Promise.all([loadStats(), loadTracks()])
+            }
+        }, 2500)
+        return () => window.clearInterval(timer)
+    }, [autoTagStatus?.phase, loadAutoTagStatus, loadStats, loadTracks])
 
     const handleCloseModal = useCallback(() => {
         if (savingId) return
@@ -299,6 +334,45 @@ const SemanticsMaintenance = () => {
         }
     }
 
+    const handleStartAutoTag = async () => {
+        if (triggeringAutoTag || autoTagStatus?.phase === 'running') return
+        if (autoTagStatus && !autoTagStatus.configured) {
+            toast({ text: '服务端未配置 LLM_API_KEY 环境变量，请先配置或通过 Agent 维护' })
+            return
+        }
+        setTriggeringAutoTag(true)
+        try {
+            const resp = await startAutoTag({ scope: 'untagged_stale' })
+            setAutoTagStatus(resp.status)
+            if (resp.started) {
+                toast({ text: resp.status.lastMessage || '已开始 AI 自动补齐语义标签' })
+            } else if (resp.reason === 'no_pending_tracks') {
+                toast({ text: '当前没有新增或元数据变更的待补齐曲目' })
+            } else if (resp.error) {
+                toast({ text: resp.error })
+            }
+        } catch (err: any) {
+            const msg = err?.response?.data?.error || '触发自动打标失败'
+            toast({ text: msg })
+            if (err?.response?.data?.status) {
+                setAutoTagStatus(err.response.data.status)
+            }
+        } finally {
+            setTriggeringAutoTag(false)
+        }
+    }
+
+    const handleCancelAutoTag = async () => {
+        try {
+            const resp = await cancelAutoTag()
+            setAutoTagStatus(resp.status)
+            toast({ text: '已发送停止指令' })
+        } catch (err) {
+            console.error('Cancel auto-tag failed', err)
+            toast({ text: '停止任务失败' })
+        }
+    }
+
     const totalPages = Math.max(1, Math.ceil(total / limit))
     const coveragePct =
         statsData && statsData.totalTracks > 0
@@ -332,6 +406,51 @@ const SemanticsMaintenance = () => {
                             <div className={style.statSub}>
                                 {statsData.upToDateTracks} / {statsData.totalTracks} 首就绪
                             </div>
+                        </div>
+                    </div>
+                )}
+
+                {autoTagStatus && (
+                    <div className={style.autoTagBar}>
+                        <div className={style.autoTagInfo}>
+                            <div className={style.autoTagTitle}>
+                                AI 语义补齐（无标签 + 需更新）
+                                {autoTagStatus.model ? ` · ${autoTagStatus.model}` : ''}
+                            </div>
+                            <div className={style.autoTagSub}>
+                                {autoTagStatus.phase === 'running'
+                                    ? autoTagStatus.lastMessage ||
+                                      `正在处理 ${autoTagStatus.completedBatches} / ${autoTagStatus.totalBatches} 批...`
+                                    : autoTagStatus.lastMessage
+                                    ? autoTagStatus.lastMessage
+                                    : autoTagStatus.configured
+                                    ? '默认仅处理无标签与元数据变更曲目，不覆盖人工锁定标签'
+                                    : '服务端未配置 LLM_API_KEY，可通过 Agent 手动维护或配置环境变量后使用'}
+                            </div>
+                        </div>
+                        <div className={style.autoTagActions}>
+                            {autoTagStatus.phase === 'running' ? (
+                                <button
+                                    type="button"
+                                    className={style.dangerBtnInline}
+                                    onClick={() => void handleCancelAutoTag()}
+                                >
+                                    停止打标
+                                </button>
+                            ) : (
+                                <button
+                                    type="button"
+                                    className={style.primaryBtn}
+                                    disabled={triggeringAutoTag}
+                                    onClick={() => void handleStartAutoTag()}
+                                >
+                                    {triggeringAutoTag
+                                        ? '启动中...'
+                                        : statsData && statsData.untaggedTracks + statsData.staleTracks > 0
+                                        ? `AI 补齐标签 (${statsData.untaggedTracks + statsData.staleTracks})`
+                                        : 'AI 补齐标签'}
+                                </button>
+                            )}
                         </div>
                     </div>
                 )}
@@ -624,7 +743,7 @@ const SemanticsMaintenance = () => {
 
                                 <div className={style.fieldBlock}>
                                     <span className={style.fieldLabel}>
-                                        情绪（最多选 3 个，已选 {draft.moods.length}）
+                                        情绪（最多选 {MAX_MOODS} 个，已选 {draft.moods.length}）
                                     </span>
                                     <div className={style.chipWrap}>
                                         {taxonomy.moods.map((opt) => {
@@ -644,7 +763,7 @@ const SemanticsMaintenance = () => {
                                                             moods: toggleMultiValue(
                                                                 draft.moods,
                                                                 opt.value as SemanticMood,
-                                                                3
+                                                                MAX_MOODS
                                                             ),
                                                         })
                                                     }
@@ -658,7 +777,7 @@ const SemanticsMaintenance = () => {
 
                                 <div className={style.fieldBlock}>
                                     <span className={style.fieldLabel}>
-                                        场景（最多选 3 个，已选 {draft.scenes.length}）
+                                        场景（最多选 {MAX_SCENES} 个，已选 {draft.scenes.length}）
                                     </span>
                                     <div className={style.chipWrap}>
                                         {taxonomy.scenes.map((opt) => {
@@ -678,7 +797,7 @@ const SemanticsMaintenance = () => {
                                                             scenes: toggleMultiValue(
                                                                 draft.scenes,
                                                                 opt.value as SemanticScene,
-                                                                3
+                                                                MAX_SCENES
                                                             ),
                                                         })
                                                     }
@@ -692,7 +811,7 @@ const SemanticsMaintenance = () => {
 
                                 <div className={style.fieldBlock}>
                                     <span className={style.fieldLabel}>
-                                        细分风格（可选，最多 3 个，已选 {draft.subGenres.length}）
+                                        细分风格（可选，最多 {MAX_SUB_GENRES} 个，已选 {draft.subGenres.length}）
                                     </span>
                                     <div className={style.chipWrap}>
                                         {taxonomy.subGenres.map((opt) => {
@@ -712,7 +831,7 @@ const SemanticsMaintenance = () => {
                                                             subGenres: toggleMultiValue(
                                                                 draft.subGenres,
                                                                 opt.value as SubGenre,
-                                                                3
+                                                                MAX_SUB_GENRES
                                                             ),
                                                         })
                                                     }

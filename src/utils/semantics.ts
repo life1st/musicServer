@@ -2,6 +2,9 @@ import crypto from 'crypto'
 import type { Music } from '../types/Music'
 import type { UserTrackStats } from '../types/analytics'
 import {
+    MAX_MOODS,
+    MAX_SCENES,
+    MAX_SUB_GENRES,
     PRIMARY_GENRES,
     PRIMARY_GENRE_LABELS_ZH,
     SEMANTIC_ERAS,
@@ -213,7 +216,7 @@ export function validateAndNormalizeSemantics(
         errors.push(`Invalid primaryGenre: "${String(raw.primaryGenre ?? '')}"`)
     }
 
-    // 2. subGenres (0..3)
+    // 2. subGenres (0..MAX_SUB_GENRES)
     const rawSubs = Array.isArray(raw.subGenres) ? raw.subGenres : []
     const subGenres: SubGenre[] = []
     for (const item of rawSubs) {
@@ -222,7 +225,7 @@ export function validateAndNormalizeSemantics(
             ? (tok as SubGenre)
             : SUB_GENRE_ALIASES[tok] || SUB_GENRE_ALIASES[String(item ?? '').trim().toLowerCase()]
         if (resolved) {
-            if (!subGenres.includes(resolved) && subGenres.length < 3) {
+            if (!subGenres.includes(resolved) && subGenres.length < MAX_SUB_GENRES) {
                 subGenres.push(resolved)
             }
         } else if (tok) {
@@ -230,13 +233,13 @@ export function validateAndNormalizeSemantics(
         }
     }
 
-    // 3. moods (0..2)
+    // 3. moods (0..MAX_MOODS)
     const rawMoods = Array.isArray(raw.moods) ? raw.moods : []
     const moods: SemanticMood[] = []
     for (const item of rawMoods) {
         const tok = normToken(item)
         if (MOOD_SET.has(tok)) {
-            if (!moods.includes(tok as SemanticMood) && moods.length < 2) {
+            if (!moods.includes(tok as SemanticMood) && moods.length < MAX_MOODS) {
                 moods.push(tok as SemanticMood)
             }
         } else if (tok) {
@@ -244,13 +247,13 @@ export function validateAndNormalizeSemantics(
         }
     }
 
-    // 4. scenes (0..2)
+    // 4. scenes (0..MAX_SCENES)
     const rawScenes = Array.isArray(raw.scenes) ? raw.scenes : []
     const scenes: SemanticScene[] = []
     for (const item of rawScenes) {
         const tok = normToken(item)
         if (SCENE_SET.has(tok)) {
-            if (!scenes.includes(tok as SemanticScene) && scenes.length < 2) {
+            if (!scenes.includes(tok as SemanticScene) && scenes.length < MAX_SCENES) {
                 scenes.push(tok as SemanticScene)
             }
         } else if (tok) {
@@ -397,9 +400,18 @@ export function buildAlbumGroupedBatches(
 
 export function buildTaggingSystemPrompt(): string {
     return [
-        'You are a musicologist and music metadata tagging engine for a personal music library.',
-        'Given a JSON batch of tracks (often grouped by album for context), output ONLY valid JSON matching the exact schema below.',
+        'You are a musicologist and per-track music metadata tagging engine for a personal music library.',
+        'Given a JSON batch of tracks (grouped by album for context), output ONLY valid JSON matching the exact schema below.',
         'You MUST strictly choose enum values from the allowed vocabularies. Never invent new enum values.',
+        '',
+        'Per-track quality rules (CRITICAL):',
+        '- Tag EACH track individually by its actual musical arrangement, tempo, and mood. NEVER copy one generic artist/album template across contrasting songs (e.g. separate upbeat dance/rock anthems from slow ballads).',
+        '- Place the 2 most defining moods and 2 most defining scenes first (at most 2 each).',
+        '- Live versions (excluding unplugged/acoustic/piano): bump energy by +1 (max 5).',
+        '- Remix / Club / Dub versions: energy >= 4, tempo >= 4, include "party" in scenes.',
+        '- Instrumental / Karaoke / Backing tracks: set language="instrumental" and vocalType="none".',
+        '- Formal instrumental album tracks (e.g. OST scores, artistic ambient/electronic tracks) deserve normal high confidence (0.85-0.95).',
+        '- Non-song audio ONLY (Intro, Outro, Interlude, Skit, Voice Memo, radio jingles, alarms, spoken talk) or severely corrupted/unidentifiable metadata: set confidence <= 0.45.',
         '',
         'Allowed vocabularies:',
         `- primaryGenre (1 value, required): ${PRIMARY_GENRES.join(', ')}`,
@@ -414,7 +426,7 @@ export function buildTaggingSystemPrompt(): string {
         '- energy: 1=very calm/ambient, 3=moderate pop/rock, 5=explosive/heavy',
         '- valence: 1=sad/dark/melancholic, 3=neutral/bittersweet, 5=joyful/bright',
         '- tempo: 1=very slow ballad, 3=mid-tempo, 5=fast/driving',
-        '- confidence: float 0.0 to 1.0 (use <= 0.5 if the track is obscure and you are inferring from album/artist/title)',
+        '- confidence: float 0.0 to 1.0 (use <= 0.45 for non-song tracks or unidentifiable/corrupted metadata)',
         '',
         'Output format (strict JSON object, no markdown fences):',
         '{"items":[{"musicId":"...","primaryGenre":"...","subGenres":["..."],"moods":["..."],"scenes":["..."],"energy":3,"valence":3,"tempo":3,"language":"zh","vocalType":"male","era":"2000s","confidence":0.9}]}',
