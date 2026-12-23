@@ -243,6 +243,35 @@ export const lrclibProvider: LyricProvider = {
     },
 }
 
+export const fetchNeteaseLyricById = async (id: string | number): Promise<string | null> => {
+    if (isOnlineDisabled()) {
+        return null
+    }
+    const cleanId = String(id ?? '').trim()
+    if (!/^\d+$/.test(cleanId)) {
+        return null
+    }
+
+    try {
+        const { data } = await httpClient.get('https://music.163.com/api/song/lyric', {
+            params: { id: cleanId, lv: 1, tv: 1 },
+            headers: {
+                Referer: 'https://music.163.com/',
+                'User-Agent': 'Mozilla/5.0',
+            },
+        })
+
+        const primaryLrc = typeof data?.lrc?.lyric === 'string' ? data.lrc.lyric : ''
+        if (!primaryLrc.trim()) {
+            return null
+        }
+        const translatedLrc = typeof data?.tlyric?.lyric === 'string' ? data.tlyric.lyric : undefined
+        return mergeSyncedTranslation(primaryLrc, translatedLrc)
+    } catch {
+        return null
+    }
+}
+
 export const neteaseProvider: LyricProvider = {
     name: 'netease',
 
@@ -301,20 +330,7 @@ export const neteaseProvider: LyricProvider = {
                 return null
             }
 
-            const { data } = await httpClient.get('https://music.163.com/api/song/lyric', {
-                params: { id: best.id, lv: 1, tv: 1 },
-                headers: {
-                    Referer: 'https://music.163.com/',
-                    'User-Agent': 'Mozilla/5.0',
-                },
-            })
-
-            const primaryLrc = typeof data?.lrc?.lyric === 'string' ? data.lrc.lyric : ''
-            if (!primaryLrc.trim()) {
-                return null
-            }
-            const translatedLrc = typeof data?.tlyric?.lyric === 'string' ? data.tlyric.lyric : undefined
-            return mergeSyncedTranslation(primaryLrc, translatedLrc)
+            return await fetchNeteaseLyricById(best.id)
         } catch {
             return null
         }

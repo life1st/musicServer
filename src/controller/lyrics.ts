@@ -4,6 +4,7 @@ import { LyricResponse, LyricSearchResult, LyricSource } from '../types/Lyric'
 import {
     deleteCachedLyric,
     extractEmbeddedLyric,
+    fetchNeteaseLyricById,
     fetchOnlineLyric,
     readCachedLyric,
     readSidecarLyric,
@@ -199,6 +200,35 @@ class Lyrics {
         await writeCachedLyric(music.path, text)
         this.missCache.delete(musicId)
         return this.buildResponse(musicId, text, 'manual')
+    }
+
+    async saveLyricFromProvider(
+        musicId: string,
+        provider: 'netease',
+        providerId: string | number,
+    ): Promise<
+        | { status: 'ok'; lyric: LyricResponse }
+        | { status: 'music_not_found' }
+        | { status: 'lyric_not_found' }
+    > {
+        const music = await libraryModel.getMusic(musicId)
+        if (!music) {
+            return { status: 'music_not_found' }
+        }
+
+        const text = provider === 'netease'
+            ? await fetchNeteaseLyricById(providerId)
+            : null
+        if (!text || !text.trim()) {
+            return { status: 'lyric_not_found' }
+        }
+
+        await writeCachedLyric(music.path, text)
+        this.missCache.delete(musicId)
+        return {
+            status: 'ok',
+            lyric: this.buildResponse(musicId, text, 'manual'),
+        }
     }
 
     async deleteLyric(musicId: string): Promise<{ deleted: boolean } | null> {

@@ -20,4 +20,5 @@ export {
     neteaseProvider,
     searchOnlineLyrics,
     fetchOnlineLyric,
+    fetchNeteaseLyricById,
 } from './providers'

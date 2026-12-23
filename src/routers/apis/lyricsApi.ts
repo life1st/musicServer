@@ -37,19 +37,41 @@ lyricsApiRoute
 })
 .post('/lyric/:id', async ctx => {
     const { id } = ctx.params
-    const { text } = (ctx.request.body || {}) as { text?: string }
-    if (typeof text !== 'string' || !text.trim()) {
-        ctx.status = 400
-        ctx.body = { error: 'body field "text" is required' }
+    const { text, provider, providerId } = (ctx.request.body || {}) as {
+        text?: string;
+        provider?: string;
+        providerId?: string | number;
+    }
+
+    if (typeof text === 'string' && text.trim()) {
+        const result = await lyrics.saveLyric(id, text)
+        if (!result) {
+            ctx.status = 404
+            ctx.body = { error: 'music not found' }
+            return
+        }
+        ctx.body = result
         return
     }
-    const result = await lyrics.saveLyric(id, text)
-    if (!result) {
-        ctx.status = 404
-        ctx.body = { error: 'music not found' }
+
+    if (provider === 'netease' && (typeof providerId === 'string' || typeof providerId === 'number')) {
+        const outcome = await lyrics.saveLyricFromProvider(id, 'netease', providerId)
+        if (outcome.status === 'music_not_found') {
+            ctx.status = 404
+            ctx.body = { error: 'music not found' }
+            return
+        }
+        if (outcome.status === 'lyric_not_found') {
+            ctx.status = 404
+            ctx.body = { error: 'lyric not found for provider item' }
+            return
+        }
+        ctx.body = outcome.lyric
         return
     }
-    ctx.body = result
+
+    ctx.status = 400
+    ctx.body = { error: 'body field "text" or ("provider" + "providerId") is required' }
 })
 .delete('/lyric/:id', async ctx => {
     const { id } = ctx.params
