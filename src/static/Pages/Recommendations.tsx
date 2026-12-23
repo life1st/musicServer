@@ -123,13 +123,6 @@ const Recommendations: React.FC = () => {
                         >
                             月度 / 年度报告
                         </button>
-                        <button
-                            type="button"
-                            className={style.statsQuickPill}
-                            onClick={() => navi(ROUTES.SEMANTICS_MAINTENANCE)}
-                        >
-                            语义标签维护
-                        </button>
                     </div>
                 </div>
 

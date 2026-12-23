@@ -1,9 +1,11 @@
 import * as React from 'react'
 import { createPortal } from 'react-dom'
+import { useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import cls from 'classnames'
 import { useAtom, useSetAtom } from 'jotai'
 import * as style from './SettingModal.module.less'
+import { ROUTES } from '../../consts'
 import {
   SCAN_EVENTS_URL,
   scanAlbumsFromMusic,
@@ -103,6 +105,7 @@ const writeStorage = (key: string, value: string): void => {
 }
 
 export const SettingModal: React.FC = () => {
+  const navi = useNavigate()
   const [open, setOpen] = useAtom(settingModalOpenAtom)
   const [focusLogs, setFocusLogs] = useAtom(settingModalFocusLogsAtom)
   const [themeMode, setThemeMode] = useAtom(themeModeAtom)
@@ -360,6 +363,11 @@ export const SettingModal: React.FC = () => {
     toast({ text: '用户标识已保存' })
   }
 
+  const handleOpenSemantics = () => {
+    setOpen(false)
+    navi(ROUTES.SEMANTICS_MAINTENANCE)
+  }
+
   if (!open || typeof document === 'undefined') {
     return null
   }
@@ -555,6 +563,20 @@ export const SettingModal: React.FC = () => {
                   onClick={handleScanArtists}
                 >
                   {artistScanning ? '处理中...' : '执行重建'}
+                </button>
+              </div>
+
+              <div className={style.row}>
+                <div className={style.rowInfo}>
+                  <span className={style.rowLabel}>语义标签维护</span>
+                  <span className={style.rowDesc}>查看并人工校对曲库风格、情绪与场景语义标签</span>
+                </div>
+                <button
+                  type="button"
+                  className={style.btnSecondary}
+                  onClick={handleOpenSemantics}
+                >
+                  前往维护
                 </button>
               </div>
             </div>
