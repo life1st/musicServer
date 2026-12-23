@@ -7,6 +7,15 @@ import { album } from '../controller/album'
 import { UPLOAD_TMP_DIR } from '../utils/path'
 import { uploader } from '../utils/uploadUtil'
 import { artistUtil } from '../utils/artists'
+import {
+    ensureTranscodedToFile,
+    getInFlightTranscode,
+    getTranscodeCachePath,
+    getValidCachedTranscodeStat,
+    isTranscodeQueryEnabled,
+    shouldTranscodeToMp3,
+    startStreamingTranscodeAndCache,
+} from '../utils/transcode'
 
 const fileRoute = new Router()
 
@@ -78,24 +87,84 @@ const musicFileHandler = async ctx => {
         return
     }
 
-    const totalSize = fileStat.size
-    const etag = `W/"${totalSize}-${Math.floor(fileStat.mtimeMs)}"`
-    const lastModified = fileStat.mtime.toUTCString()
-    const contentType = getAudioContentType(music.path)
     const rangeHeader = ctx.headers.range as string | undefined
+    const isHead = ctx.method.toUpperCase() === 'HEAD'
+    const transcodeRequested = isTranscodeQueryEnabled(ctx.query?.transcode)
+
+    let targetPath = music.path
+    let targetStat = fileStat
+    let contentType = getAudioContentType(music.path)
+    let transcodeHeader: string | null = null
+
+    if (shouldTranscodeToMp3(music.path, fileStat.size, transcodeRequested)) {
+        const cachePath = getTranscodeCachePath(music.path)
+        const cachedStat = await getValidCachedTranscodeStat(cachePath, fileStat.mtimeMs)
+        if (cachedStat) {
+            targetPath = cachePath
+            targetStat = cachedStat
+            contentType = 'audio/mpeg'
+            transcodeHeader = 'hit'
+        } else if (isHead) {
+            ctx.status = 200
+            ctx.set('Content-Type', 'audio/mpeg')
+            ctx.set('Accept-Ranges', 'none')
+            ctx.set('Cache-Control', 'no-store')
+            ctx.set('X-Transcode-Cache', 'miss')
+            return
+        } else {
+            const inFlight = getInFlightTranscode(cachePath)
+            const isInitialFullStream = !rangeHeader || rangeHeader.trim() === 'bytes=0-'
+            if (!inFlight && isInitialFullStream) {
+                try {
+                    const session = await startStreamingTranscodeAndCache(music.path, cachePath)
+                    ctx.status = 200
+                    ctx.set('Content-Type', 'audio/mpeg')
+                    ctx.set('Accept-Ranges', 'none')
+                    ctx.set('Cache-Control', 'no-store')
+                    ctx.set('X-Transcode-Cache', 'stream-miss')
+                    const cleanup = () => session.detachClient()
+                    ctx.res.once('close', cleanup)
+                    ctx.res.once('error', cleanup)
+                    session.stream.once('error', cleanup)
+                    ctx.body = session.stream
+                    return
+                } catch (err) {
+                    console.warn(`[transcode] streaming failed for ${music.path}, falling back to original:`, err)
+                }
+            } else {
+                try {
+                    await (inFlight || ensureTranscodedToFile(music.path, cachePath, fileStat.mtimeMs))
+                    const readyStat = await getValidCachedTranscodeStat(cachePath, fileStat.mtimeMs)
+                    if (readyStat) {
+                        targetPath = cachePath
+                        targetStat = readyStat
+                        contentType = 'audio/mpeg'
+                        transcodeHeader = 'waited-hit'
+                    }
+                } catch (err) {
+                    console.warn(`[transcode] file transcode failed for ${music.path}, falling back to original:`, err)
+                }
+            }
+        }
+    }
+
+    const totalSize = targetStat.size
+    const etag = `W/"${totalSize}-${Math.floor(targetStat.mtimeMs)}"`
+    const lastModified = targetStat.mtime.toUTCString()
 
     ctx.set('Content-Type', contentType)
     ctx.set('Accept-Ranges', 'bytes')
     ctx.set('ETag', etag)
     ctx.set('Last-Modified', lastModified)
     ctx.set('Cache-Control', 'private, max-age=3600')
+    if (transcodeHeader) {
+        ctx.set('X-Transcode-Cache', transcodeHeader)
+    }
 
     if (!rangeHeader && ctx.fresh) {
         ctx.status = 304
         return
     }
-
-    const isHead = ctx.method.toUpperCase() === 'HEAD'
 
     if (rangeHeader) {
         const parsed = parseByteRange(rangeHeader, totalSize)
@@ -114,7 +183,7 @@ const musicFileHandler = async ctx => {
             return
         }
 
-        const stream = createReadStream(music.path, { start, end })
+        const stream = createReadStream(targetPath, { start, end })
         bindStreamCleanup(ctx, stream)
         ctx.body = stream
         return
@@ -126,7 +195,7 @@ const musicFileHandler = async ctx => {
         return
     }
 
-    const stream = createReadStream(music.path)
+    const stream = createReadStream(targetPath)
     bindStreamCleanup(ctx, stream)
     ctx.body = stream
 }

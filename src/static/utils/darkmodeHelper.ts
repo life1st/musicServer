@@ -3,6 +3,7 @@ export type ResolvedTheme = 'light' | 'dark'
 
 const THEME_MODE_KEY = '__music_theme_mode__'
 const DYNAMIC_COVER_ACCENT_KEY = '__music_dynamic_cover_accent__'
+const LOSSLESS_TRANSCODE_KEY = '__music_lossless_transcode__'
 const LEGACY_AUTO_DARK_KEY = '__auto_set_system_color__'
 const LEGACY_IS_USING_DARK_KEY = '__is_using_dark_mode__'
 
@@ -55,6 +56,25 @@ export const getStoredDynamicCoverAccent = (): boolean => {
 export const saveDynamicCoverAccent = (enabled: boolean): void => {
   try {
     localStorage.setItem(DYNAMIC_COVER_ACCENT_KEY, enabled ? '1' : '0')
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export const getStoredLosslessTranscode = (): boolean => {
+  try {
+    const saved = localStorage.getItem(LOSSLESS_TRANSCODE_KEY)
+    if (saved === '0') return false
+    if (saved === '1') return true
+  } catch {
+    // ignore storage errors
+  }
+  return true
+}
+
+export const saveLosslessTranscode = (enabled: boolean): void => {
+  try {
+    localStorage.setItem(LOSSLESS_TRANSCODE_KEY, enabled ? '1' : '0')
   } catch {
     // ignore storage errors
   }

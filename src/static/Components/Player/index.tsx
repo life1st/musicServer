@@ -8,7 +8,7 @@ import { ROUTES } from '../../consts'
 import { infinitePlayAtom, musicState, playingState } from '../../model/playing'
 import { getRadioNext } from '../../API/analyticsApi'
 import { globalData } from '../../model/global'
-import { dynamicCoverAccentAtom } from '../../model/settings'
+import { dynamicCoverAccentAtom, losslessTranscodeAtom } from '../../model/settings'
 import { PLAY_CONTROL } from '../../consts'
 import { RESP_STATE } from '../../../shareCommon/consts'
 import { Music } from '../../../types/Music'
@@ -92,6 +92,7 @@ const Player = (props: IPlayer) => {
     const { curIndex, list } = useAtomValue(playingState)
     const [ { themeColors, isWideScreen }, setGlobalData ] = useAtom(globalData)
     const dynamicCoverAccent = useAtomValue(dynamicCoverAccentAtom)
+    const losslessTranscode = useAtomValue(losslessTranscodeAtom)
     const setPlaying = useSetAtom(playingState)
     const [ isPlaying, setIsPlaying ] = useState(false)
     const [ time, setTime ] = useState(0)
@@ -496,10 +497,10 @@ const Player = (props: IPlayer) => {
         return {
             title: `${music.title} - ${music.artist}`,
             desc,
-            src: `${origin}/file/music/${music.id}`,
+            src: `${origin}/file/music/${music.id}${losslessTranscode ? '?transcode=1' : ''}`,
             cover: `${origin}/file/album_cover/${music.albumId}`,
         }
-    }, [music])
+    }, [music, losslessTranscode])
 
     const displayTimes = useMemo(() => {
         const formatTime = (value: number) => {

@@ -1078,6 +1078,74 @@ const main = async () => {
                 }
             }
         })
+        await runTest('transcode: query flag, >20MB lossless threshold, source-path cache mapping & args', async () => {
+            const {
+                TRANSCODE_SIZE_THRESHOLD_BYTES,
+                buildMp3TranscodeArgs,
+                getTranscodeCachePath,
+                isTranscodeQueryEnabled,
+                shouldTranscodeToMp3,
+            } = require('../src/utils/transcode') as typeof import('../src/utils/transcode')
+
+            assert.strictEqual(isTranscodeQueryEnabled('1'), true)
+            assert.strictEqual(isTranscodeQueryEnabled('true'), true)
+            assert.strictEqual(isTranscodeQueryEnabled('on'), true)
+            assert.strictEqual(isTranscodeQueryEnabled('mp3'), true)
+            assert.strictEqual(isTranscodeQueryEnabled('0'), false)
+            assert.strictEqual(isTranscodeQueryEnabled('false'), false)
+            assert.strictEqual(isTranscodeQueryEnabled(undefined), false)
+
+            assert.strictEqual(shouldTranscodeToMp3('/music/a.flac', TRANSCODE_SIZE_THRESHOLD_BYTES + 1, true), true)
+            assert.strictEqual(shouldTranscodeToMp3('/music/a.wav', TRANSCODE_SIZE_THRESHOLD_BYTES + 100, true), true)
+            assert.strictEqual(shouldTranscodeToMp3('/music/a.flac', TRANSCODE_SIZE_THRESHOLD_BYTES, true), false)
+            assert.strictEqual(shouldTranscodeToMp3('/music/a.flac', TRANSCODE_SIZE_THRESHOLD_BYTES + 1, false), false)
+            assert.strictEqual(shouldTranscodeToMp3('/music/a.mp3', TRANSCODE_SIZE_THRESHOLD_BYTES + 1, true), false)
+
+            const insideCache = getTranscodeCachePath('/music/Artist/Album/Track.flac', {
+                musicDir: '/music',
+                cacheDir: '/config/transcode_cache',
+            })
+            assert.strictEqual(insideCache, path.join('/config/transcode_cache', 'Artist', 'Album', 'Track.mp3'))
+
+            const extCache1 = getTranscodeCachePath('/other/dir/Track.flac', {
+                musicDir: '/music',
+                cacheDir: '/config/transcode_cache',
+            })
+            const extCache2 = getTranscodeCachePath('/other/dir/Track.flac', {
+                musicDir: '/music',
+                cacheDir: '/config/transcode_cache',
+            })
+            assert.strictEqual(extCache1, extCache2)
+            assert.ok(extCache1.startsWith(path.join('/config/transcode_cache', '_external')))
+            assert.ok(extCache1.endsWith('.mp3'))
+
+            const args = buildMp3TranscodeArgs('/music/a.flac', 'pipe:1')
+            assert.ok(args.includes('libmp3lame'))
+            assert.ok(args.includes('320k'))
+            assert.ok(args.includes('-vn'))
+            assert.strictEqual(args[args.length - 1], 'pipe:1')
+
+            // FILO slot pool: job 1 & 2 stay running, job 3 evicts job 2 while keeping job 1
+            const { FiloSlotPool } = require('../src/utils/transcode') as typeof import('../src/utils/transcode')
+            const cancelled: string[] = []
+            const pool = new FiloSlotPool<{ id: string; cancel: () => void }>(2)
+            const j1 = { id: 'j1', cancel: () => cancelled.push('j1') }
+            const j2 = { id: 'j2', cancel: () => cancelled.push('j2') }
+            const j3 = { id: 'j3', cancel: () => cancelled.push('j3') }
+            const j4 = { id: 'j4', cancel: () => cancelled.push('j4') }
+
+            assert.strictEqual(pool.register(j1), null)
+            assert.strictEqual(pool.register(j2), null)
+            assert.strictEqual(pool.size, 2)
+            assert.strictEqual(pool.register(j3), j2)
+            assert.deepStrictEqual(cancelled, ['j2'])
+            assert.strictEqual(pool.size, 2)
+
+            pool.remove(j1)
+            assert.strictEqual(pool.size, 1)
+            assert.strictEqual(pool.register(j4), null)
+            assert.strictEqual(pool.size, 2)
+        })
     } finally {
         await fs.rm(tmpRoot, { recursive: true, force: true })
     }

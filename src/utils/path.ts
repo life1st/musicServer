@@ -16,5 +16,6 @@ export const LRC_DIR = path.join(CONFIG_DIR, 'lrc')
 export const ARTISTS_DIR = path.join(CONFIG_DIR, 'artists')
 export const DB_DIR = path.join(CONFIG_DIR, 'db')
 export const UPLOAD_TMP_DIR = path.join(CONFIG_DIR, 'upload_tmp')
+export const TRANSCODE_CACHE_DIR = path.join(CONFIG_DIR, 'transcode_cache')
 
 export const STATIC_DIR = 'dist/static'

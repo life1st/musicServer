@@ -17,6 +17,7 @@ import {
 import {
   dynamicCoverAccentAtom,
   libraryRefreshKeyAtom,
+  losslessTranscodeAtom,
   pruneMissingAtom,
   scanLogsAtom,
   scanSseStateAtom,
@@ -29,6 +30,7 @@ import {
 import {
   applyThemeMode,
   saveDynamicCoverAccent,
+  saveLosslessTranscode,
   type ThemeMode,
 } from '../../utils/darkmodeHelper'
 import { toast } from '../ModalBox/Toast'
@@ -110,6 +112,7 @@ export const SettingModal: React.FC = () => {
   const [focusLogs, setFocusLogs] = useAtom(settingModalFocusLogsAtom)
   const [themeMode, setThemeMode] = useAtom(themeModeAtom)
   const [dynamicCoverAccent, setDynamicCoverAccent] = useAtom(dynamicCoverAccentAtom)
+  const [losslessTranscode, setLosslessTranscode] = useAtom(losslessTranscodeAtom)
   const [scanStatus, setScanStatus] = useAtom(scanStatusAtom)
   const [logs, setLogs] = useAtom(scanLogsAtom)
   const [sseState, setSseState] = useAtom(scanSseStateAtom)
@@ -313,6 +316,12 @@ export const SettingModal: React.FC = () => {
     saveDynamicCoverAccent(next)
   }
 
+  const handleToggleLosslessTranscode = () => {
+    const next = !losslessTranscode
+    setLosslessTranscode(next)
+    saveLosslessTranscode(next)
+  }
+
   const handleScanLibrary = async () => {
     if (scanStatus?.isScanning) return
     scanModeRef.current = 'scan'
@@ -469,6 +478,29 @@ export const SettingModal: React.FC = () => {
                   aria-checked={dynamicCoverAccent}
                   className={cls(style.switchBtn, dynamicCoverAccent && style.switchBtnOn)}
                   onClick={handleToggleDynamicAccent}
+                >
+                  <span className={style.switchThumb} />
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <section className={style.section}>
+            <div className={style.sectionTitle}>播放</div>
+            <div className={style.card}>
+              <div className={style.row}>
+                <div className={style.rowInfo}>
+                  <span className={style.rowLabel}>无损音频自动转码</span>
+                  <span className={style.rowDesc}>
+                    大于 20MB 的无损音频自动转为 320kbps MP3 播放并缓存至服务端
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={losslessTranscode}
+                  className={cls(style.switchBtn, losslessTranscode && style.switchBtnOn)}
+                  onClick={handleToggleLosslessTranscode}
                 >
                   <span className={style.switchThumb} />
                 </button>
