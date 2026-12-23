@@ -241,12 +241,20 @@ const SemanticsMaintenance = () => {
 
     const handleOpenEditor = (e: React.MouseEvent, item: SemanticTrackItem) => {
         e.stopPropagation()
+        if (!item.music.id) {
+            toast({ text: '该曲目缺少 ID（异常记录），请先执行曲库扫描自动修复或清理' })
+            return
+        }
         setEditingItem(item)
         setDraft(buildDraftFromItem(item))
     }
 
     const handleEditMetadata = (e: React.MouseEvent, musicId: string) => {
         e.stopPropagation()
+        if (!musicId) {
+            toast({ text: '该曲目缺少 ID（异常记录），请先执行曲库扫描自动修复或清理' })
+            return
+        }
         navi(ROUTES.MUSIC_EDITOR.replace(':id', musicId))
     }
 

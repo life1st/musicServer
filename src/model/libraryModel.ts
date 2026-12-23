@@ -150,6 +150,9 @@ export class LibraryModel {
     ): Promise<boolean> {
         const { prevId } = params || {}
         const id = prevId || music.id
+        if (!id || !music?.id?.trim()) {
+            return false
+        }
         const existMusic = await this.db.findOneAsync<MusicDoc>({ id })
         const nextDoc: MusicDoc = existMusic
             ? {
@@ -172,7 +175,9 @@ export class LibraryModel {
 
     async bulkInsert(tracks: Music[]): Promise<void> {
         if (!Array.isArray(tracks) || tracks.length === 0) return
-        const docs: MusicDoc[] = tracks.map(item => ({
+        const validTracks = tracks.filter(item => Boolean(item?.id?.trim()))
+        if (validTracks.length === 0) return
+        const docs: MusicDoc[] = validTracks.map(item => ({
             ...item,
             keyword: item.keyword || genMusicKeyword(item),
             extraInfo: item.extraInfo ?? {},
@@ -266,6 +271,23 @@ export class LibraryModel {
             }
         }
         return await this.db.removeAsync({ id }, {})
+    }
+
+    async deleteByPath(musicPath: string): Promise<number> {
+        if (!musicPath) return 0
+        return await this.db.removeAsync({ path: musicPath }, { multi: true })
+    }
+
+    async deleteCorruptEmptyIdWithoutPath(): Promise<number> {
+        return await this.db.removeAsync(
+            {
+                $and: [
+                    { $or: [{ id: '' }, { id: { $exists: false } }] },
+                    { $or: [{ path: '' }, { path: { $exists: false } }] },
+                ],
+            },
+            { multi: true },
+        )
     }
 
     async getDeletedMusic({ path: musicPath }: { path: string }): Promise<MusicDoc | null> {

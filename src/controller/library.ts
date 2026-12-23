@@ -360,13 +360,15 @@ class Library {
 
             const discoveredSet = new Set(musicFiles)
 
-            // Prune ignored (e.g. macOS ._*) and missing tracks BEFORE parsing
+            // Prune ignored (e.g. macOS ._*), corrupt empty-ID ghost records, and missing tracks BEFORE parsing
             // so cleanup completes immediately even on large libraries.
             if (!signal.aborted) {
-                const toRemove = new Map<string, { id: string; albumId?: string; reason: 'ignored' | 'missing' }>()
+                const toRemove = new Map<string, { id: string; albumId?: string; reason: 'ignored' | 'missing' | 'corrupt' }>()
                 for (const [existingPath, meta] of existingMap.entries()) {
                     if (shouldIgnorePath(existingPath, musicDir, extraIgnore)) {
                         toRemove.set(existingPath, { id: meta.id, albumId: meta.albumId, reason: 'ignored' })
+                    } else if ((!meta.id || !meta.id.trim()) && rootReadable && !discoveredSet.has(existingPath)) {
+                        toRemove.set(existingPath, { id: meta.id, albumId: meta.albumId, reason: 'corrupt' })
                     }
                 }
                 if (pruneMissing && rootReadable && dirErrors.length === 0) {
@@ -377,20 +379,31 @@ class Library {
                     }
                 }
 
+                const corruptNoPathRemoved = await libraryModel.deleteCorruptEmptyIdWithoutPath()
+                if (corruptNoPathRemoved > 0) {
+                    this.status.pruned += corruptNoPathRemoved
+                    wroteLibrary = true
+                    this.emitLog('info', `Pruned ${corruptNoPathRemoved} corrupt records with empty id and path`)
+                }
+
                 if (toRemove.size > 0) {
                     this.status.phase = 'pruning'
                     this.emitStatus(true)
                     let ignoredPruned = 0
                     let missingPruned = 0
+                    let corruptPruned = 0
                     const logPruneDetails = toRemove.size <= DETAILED_LOG_THRESHOLD
 
                     for (const [existingPath, info] of toRemove.entries()) {
                         if (signal.aborted) break
-                        const deleted = await libraryModel.deleteMusic(info.id, { saveToDel: false })
+                        const deleted = info.id && info.id.trim()
+                            ? await libraryModel.deleteMusic(info.id, { saveToDel: false })
+                            : await libraryModel.deleteByPath(existingPath)
                         if (deleted > 0) {
                             this.status.pruned++
                             existingMap.delete(existingPath)
                             if (info.reason === 'ignored') ignoredPruned++
+                            else if (info.reason === 'corrupt') corruptPruned++
                             else missingPruned++
                             wroteLibrary = true
                             if (logPruneDetails) {
@@ -401,7 +414,7 @@ class Library {
                                 )
                             }
                         }
-                        if (info.albumId) {
+                        if (info.albumId && info.id) {
                             const removed = await albumModel.removeMusicFromAlbum(info.albumId, info.id)
                             if (removed) wroteAlbums = true
                         }
@@ -411,7 +424,7 @@ class Library {
                     if (removedAlbums > 0) wroteAlbums = true
                     this.emitLog(
                         'info',
-                        `Pruned ${this.status.pruned} tracks (ignored=${ignoredPruned}, missing=${missingPruned}, emptyAlbums=${removedAlbums})`,
+                        `Pruned ${this.status.pruned} tracks (ignored=${ignoredPruned}, missing=${missingPruned}, corrupt=${corruptPruned}, emptyAlbums=${removedAlbums})`,
                     )
                     this.emitStatus(true)
                 }
@@ -427,7 +440,7 @@ class Library {
                     continue
                 }
                 const existing = existingMap.get(musicPath)
-                if (skipExist && existing) {
+                if (skipExist && existing && existing.id && existing.id.trim()) {
                     if (!checkModified) {
                         this.status.skipped++
                         continue
@@ -438,7 +451,7 @@ class Library {
                 queueItems.push({
                     musicPath,
                     fallbackCoverPath: dirCovers.get(path.dirname(musicPath)),
-                    existingId: existing?.id,
+                    existingId: existing?.id || undefined,
                     existingAlbumId: existing?.albumId,
                 })
             }
