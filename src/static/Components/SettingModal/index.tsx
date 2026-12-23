@@ -213,7 +213,7 @@ export const SettingModal: React.FC = () => {
         }
       })
 
-      es.addEventListener('status', (ev: MessageEvent) => {
+      const handleStatusEvent = (ev: MessageEvent) => {
         if (!mountedRef.current) return
         try {
           const status = JSON.parse(ev.data) as ScanStatus
@@ -232,7 +232,10 @@ export const SettingModal: React.FC = () => {
         } catch {
           // ignore
         }
-      })
+      }
+
+      es.addEventListener('status', handleStatusEvent)
+      es.addEventListener('done', handleStatusEvent)
 
       es.addEventListener('log', (ev: MessageEvent) => {
         if (!mountedRef.current) return
@@ -322,6 +325,29 @@ export const SettingModal: React.FC = () => {
     saveLosslessTranscode(next)
   }
 
+  const applyHttpScanStatus = (nextStatus: ScanStatus | undefined) => {
+    if (!mountedRef.current || !nextStatus) return
+    setScanStatus((prev) => {
+      if (
+        prev &&
+        !prev.isScanning &&
+        nextStatus.isScanning &&
+        prev.scanId &&
+        prev.scanId === nextStatus.scanId
+      ) {
+        return prev
+      }
+      return nextStatus
+    })
+    if (nextStatus.scanId && nextStatus.scanId !== lastScanIdRef.current) {
+      lastScanIdRef.current = nextStatus.scanId
+      setLogs([])
+    }
+    if (!nextStatus.isScanning) {
+      finishScanIfNeeded(nextStatus)
+    }
+  }
+
   const handleScanLibrary = async () => {
     if (scanStatus?.isScanning) return
     scanModeRef.current = 'scan'
@@ -329,14 +355,7 @@ export const SettingModal: React.FC = () => {
     setLogsOpen(true)
     try {
       const resp = await scanLibrary({ pruneMissing })
-      const nextStatus = resp?.data?.status as ScanStatus | undefined
-      if (mountedRef.current && nextStatus) {
-        if (nextStatus.scanId && nextStatus.scanId !== lastScanIdRef.current) {
-          lastScanIdRef.current = nextStatus.scanId
-          setLogs([])
-        }
-        setScanStatus(nextStatus)
-      }
+      applyHttpScanStatus(resp?.data?.status as ScanStatus | undefined)
     } catch {
       wasScanningRef.current = false
       toast({ text: '曲库扫描启动失败' })
@@ -350,14 +369,7 @@ export const SettingModal: React.FC = () => {
     setLogsOpen(true)
     try {
       const resp = await scanLibrary({ pruneOnly: true, pruneMissing: true, checkModified: false })
-      const nextStatus = resp?.data?.status as ScanStatus | undefined
-      if (mountedRef.current && nextStatus) {
-        if (nextStatus.scanId && nextStatus.scanId !== lastScanIdRef.current) {
-          lastScanIdRef.current = nextStatus.scanId
-          setLogs([])
-        }
-        setScanStatus(nextStatus)
-      }
+      applyHttpScanStatus(resp?.data?.status as ScanStatus | undefined)
     } catch {
       wasScanningRef.current = false
       scanModeRef.current = 'scan'

@@ -775,6 +775,7 @@ class Library {
             const summary = `Scan finished: workers=${this.status.workerCount} discovered=${this.status.discovered} added=${this.status.added} updated=${this.status.updated} skipped=${this.status.skipped} pruned=${this.status.pruned} failed=${this.status.failed} time=${((finishedAt - startTime) / 1000).toFixed(2)}s`
             console.log(summary)
             this.emitLog(signal.aborted ? 'warn' : 'info', signal.aborted ? `Aborted - ${summary}` : summary)
+            this.emitStatus(true)
             this.emitSse({
                 event: 'done',
                 data: this.getScanStatus(),
