@@ -7,6 +7,9 @@ export interface ScanConfig {
     skipDeleted?: boolean;
     checkModified?: boolean;
     pruneMissing?: boolean;
+    pruneOnly?: boolean;
+    dirConcurrency?: number;
+    statConcurrency?: number;
 }
 
 export type ScanLogLevel = 'info' | 'warn' | 'error'

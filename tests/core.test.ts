@@ -645,20 +645,26 @@ const main = async () => {
             assert.strictEqual(shouldIgnoreEntry('._track.mp3'), true)
             assert.strictEqual(shouldIgnoreEntry('.DS_Store'), true)
             assert.strictEqual(shouldIgnoreEntry('@eaDir'), true)
+            assert.strictEqual(shouldIgnoreEntry('raw'), true)
+            assert.strictEqual(shouldIgnoreEntry('raw.mp3'), false)
+            assert.strictEqual(shouldIgnoreEntry('My Raw Album'), false)
             assert.strictEqual(shouldIgnoreEntry('My Streams Album'), false)
             assert.strictEqual(shouldIgnoreEntry('customIgnore', new Set(['customIgnore'])), true)
 
             const treeRoot = path.join(tmpRoot, 'scan_tree_test')
             const albumDir = path.join(treeRoot, 'My Streams Album')
             const eaDir = path.join(treeRoot, '@eaDir')
+            const rawDir = path.join(albumDir, 'raw')
             await fs.mkdir(albumDir, { recursive: true })
             await fs.mkdir(eaDir, { recursive: true })
+            await fs.mkdir(rawDir, { recursive: true })
             await fs.writeFile(path.join(albumDir, 'keep.mp3'), Buffer.alloc(16, 1))
             await fs.writeFile(path.join(albumDir, '._fake.mp3'), Buffer.alloc(16, 2))
             await fs.writeFile(path.join(albumDir, '.DS_Store'), Buffer.alloc(8, 0))
             await fs.writeFile(path.join(albumDir, 'cover.jpg'), Buffer.from('best-cover'))
             await fs.writeFile(path.join(albumDir, 'folder.png'), Buffer.from('fallback-cover'))
             await fs.writeFile(path.join(eaDir, 'skip.mp3'), Buffer.alloc(16, 3))
+            await fs.writeFile(path.join(rawDir, 'raw-skip.flac'), Buffer.alloc(16, 4))
             await fs.symlink(treeRoot, path.join(albumDir, 'loop'))
 
             const res = await scanDirectoryTree(treeRoot, { dirConcurrency: 4 })
@@ -673,6 +679,9 @@ const main = async () => {
             assert.strictEqual(shouldIgnorePath('/home/.local/music/Artist/Album/song.mp3', '/home/.local/music'), false)
             assert.strictEqual(shouldIgnorePath('/home/.local/music/Artist/._song.mp3', '/home/.local/music'), true)
             assert.strictEqual(shouldIgnorePath('/home/.local/music/@eaDir/song.mp3', '/home/.local/music'), true)
+            assert.strictEqual(shouldIgnorePath('/home/.local/music/Artist/raw/song.flac', '/home/.local/music'), true)
+            assert.strictEqual(shouldIgnorePath('/home/.local/music/raw/song.mp3', '/home/.local/music'), true)
+            assert.strictEqual(shouldIgnorePath('/home/.local/music/Artist/My Raw Album/raw.mp3', '/home/.local/music'), false)
             assert.strictEqual(shouldIgnorePath('/home/.local/music/My Streams Album/song.mp3', '/home/.local/music'), false)
             assert.strictEqual(shouldIgnorePath('/other/.hidden/song.mp3', '/music'), false)
             assert.strictEqual(shouldIgnorePath('/other/.hidden/._song.mp3', '/music'), true)
@@ -823,6 +832,36 @@ const main = async () => {
                 assert.strictEqual((await libraryModel.getMusicBy({ path: flacPath })).length, 0)
                 assert.strictEqual(await libraryModel.getDeletedMusic({ path: flacPath }), null)
                 assert.strictEqual(await albumModel.getAlbum(albumBId!), null)
+
+                // 6. Fast pruneOnly mode: removes raw/ignored & missing tracks without parsing new files
+                const newUnparsedPath = path.join(albumADir, 'new-unparsed.mp3')
+                await fs.writeFile(newUnparsedPath, ID3.write({ title: 'Should Not Parse', artist: 'ArtistA', album: 'AlbumA' }, Buffer.alloc(512, 0x11)))
+                const rawDbPath = path.join(scanRoot, 'ArtistA', 'raw', 'old-raw.flac')
+                const missingPruneOnlyPath = path.join(scanRoot, 'GoneDir', 'gone2.mp3')
+                await libraryModel.bulkUpsert([
+                    { id: 'raw-1', path: rawDbPath, title: 'Raw Track', artist: 'ArtistA', album: 'A', genre: '', size: 10, extraInfo: {} },
+                    { id: 'miss-2', path: missingPruneOnlyPath, title: 'Gone 2', artist: 'ArtistA', album: 'A', genre: '', size: 10, extraInfo: {} },
+                ])
+                const sPruneOnly = await library.runScan({ musicDir: scanRoot, pruneOnly: true })
+                assert.strictEqual(sPruneOnly.queued, 0)
+                assert.strictEqual(sPruneOnly.added, 0)
+                assert.strictEqual(sPruneOnly.updated, 0)
+                assert.strictEqual(sPruneOnly.pruned, 2)
+                assert.strictEqual((await libraryModel.getMusicBy({ path: rawDbPath })).length, 0)
+                assert.strictEqual((await libraryModel.getMusicBy({ path: missingPruneOnlyPath })).length, 0)
+                assert.strictEqual((await libraryModel.getMusicBy({ path: newUnparsedPath })).length, 0)
+                await fs.unlink(newUnparsedPath)
+
+                // 7. No-op removeMusicFromAlbum returns false, bulkRemoveMusicFromAlbums removes in one pass
+                await albumModel.updateAlbum({
+                    albumInfo: { albumId: 'alb-bulk-rm', name: 'Bulk', artist: 'T', musicIds: ['x1', 'x2', 'x3'] },
+                })
+                assert.strictEqual(await albumModel.removeMusicFromAlbum('alb-bulk-rm', 'not-exist'), false)
+                const bulkRemoved = await albumModel.bulkRemoveMusicFromAlbums(new Map([
+                    ['alb-bulk-rm', new Set(['x1', 'x3'])],
+                ]))
+                assert.strictEqual(bulkRemoved, 1)
+                assert.deepStrictEqual((await albumModel.getAlbum('alb-bulk-rm'))?.musicIds, ['x2'])
             } finally {
                 coverUtil.genCoverInfo = origGenCoverInfo
             }

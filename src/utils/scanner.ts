@@ -7,6 +7,7 @@ import { isMusicFile } from './file'
 export const DEFAULT_SCAN_IGNORE_NAMES = new Set([
     'streams',
     'thumb',
+    'raw',
     'Recycle',
     '$RECYCLE.BIN',
     '@eaDir',
@@ -175,7 +176,7 @@ export const scanDirectoryTree = async (
         signal?: AbortSignal;
     }
 ): Promise<ScanDirectoryResult> => {
-    const dirConcurrency = Math.max(1, Math.floor(opts?.dirConcurrency ?? 4))
+    const dirConcurrency = Math.max(1, Math.floor(opts?.dirConcurrency ?? 8))
     const extraIgnore = opts?.extraIgnore ?? getExtraIgnoreNames()
     const signal = opts?.signal
 

@@ -236,9 +236,31 @@ export class AlbumModel {
             }
             const musicIds = Array.isArray(album.musicIds) ? album.musicIds : []
             const newMusicIds = musicIds.filter(id => id !== musicId)
+            if (newMusicIds.length === musicIds.length) {
+                return false
+            }
             const { numAffected } = await this.db.updateAsync({ albumId }, { ...album, musicIds: newMusicIds }, {})
             return numAffected > 0
         })
+    }
+
+    async bulkRemoveMusicFromAlbums(removals: Map<string, Set<string>>): Promise<number> {
+        if (!removals || removals.size === 0) return 0
+        let updated = 0
+        for (const [albumId, idsToRemove] of removals.entries()) {
+            if (!albumId || idsToRemove.size === 0) continue
+            const changed = await this.withAlbumLock(albumId, async () => {
+                const album = await this.db.findOneAsync<AlbumDoc>({ albumId })
+                if (!album) return false
+                const musicIds = Array.isArray(album.musicIds) ? album.musicIds : []
+                const newMusicIds = musicIds.filter(id => !idsToRemove.has(id))
+                if (newMusicIds.length === musicIds.length) return false
+                const { numAffected } = await this.db.updateAsync({ albumId }, { ...album, musicIds: newMusicIds }, {})
+                return numAffected > 0
+            })
+            if (changed) updated++
+        }
+        return updated
     }
 
     async replaceMusicId(oldId: string, newId: string, albumId?: string): Promise<number> {

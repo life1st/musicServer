@@ -278,6 +278,30 @@ export class LibraryModel {
         return await this.db.removeAsync({ path: musicPath }, { multi: true })
     }
 
+    async deleteByIds(ids: string[]): Promise<number> {
+        const validIds = Array.from(new Set(ids.filter(id => Boolean(id && id.trim()))))
+        if (validIds.length === 0) return 0
+        let total = 0
+        const CHUNK_SIZE = 500
+        for (let i = 0; i < validIds.length; i += CHUNK_SIZE) {
+            const chunk = validIds.slice(i, i + CHUNK_SIZE)
+            total += await this.db.removeAsync({ id: { $in: chunk } }, { multi: true })
+        }
+        return total
+    }
+
+    async deleteByPaths(paths: string[]): Promise<number> {
+        const validPaths = Array.from(new Set(paths.filter(Boolean)))
+        if (validPaths.length === 0) return 0
+        let total = 0
+        const CHUNK_SIZE = 500
+        for (let i = 0; i < validPaths.length; i += CHUNK_SIZE) {
+            const chunk = validPaths.slice(i, i + CHUNK_SIZE)
+            total += await this.db.removeAsync({ path: { $in: chunk } }, { multi: true })
+        }
+        return total
+    }
+
     async deleteCorruptEmptyIdWithoutPath(): Promise<number> {
         return await this.db.removeAsync(
             {

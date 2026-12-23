@@ -126,6 +126,7 @@ export const SettingModal: React.FC = () => {
   const lastLogIdRef = useRef(0)
   const lastScanIdRef = useRef<string | null>(null)
   const wasScanningRef = useRef(false)
+  const scanModeRef = useRef<'scan' | 'prune'>('scan')
   const mountedRef = useRef(true)
   const logBoxRef = useRef<HTMLDivElement | null>(null)
 
@@ -133,7 +134,9 @@ export const SettingModal: React.FC = () => {
     (nextStatus: ScanStatus) => {
       if (wasScanningRef.current) {
         wasScanningRef.current = false
-        toast({ text: `曲库扫描完成：${formatScanSummary(nextStatus)}` })
+        const label = scanModeRef.current === 'prune' ? '无效数据清理完成' : '曲库扫描完成'
+        scanModeRef.current = 'scan'
+        toast({ text: `${label}：${formatScanSummary(nextStatus)}` })
         setLibraryRefreshKey((k) => k + 1)
       }
     },
@@ -312,6 +315,7 @@ export const SettingModal: React.FC = () => {
 
   const handleScanLibrary = async () => {
     if (scanStatus?.isScanning) return
+    scanModeRef.current = 'scan'
     wasScanningRef.current = true
     setLogsOpen(true)
     try {
@@ -327,6 +331,28 @@ export const SettingModal: React.FC = () => {
     } catch {
       wasScanningRef.current = false
       toast({ text: '曲库扫描启动失败' })
+    }
+  }
+
+  const handlePruneLibrary = async () => {
+    if (scanStatus?.isScanning) return
+    scanModeRef.current = 'prune'
+    wasScanningRef.current = true
+    setLogsOpen(true)
+    try {
+      const resp = await scanLibrary({ pruneOnly: true, pruneMissing: true, checkModified: false })
+      const nextStatus = resp?.data?.status as ScanStatus | undefined
+      if (mountedRef.current && nextStatus) {
+        if (nextStatus.scanId && nextStatus.scanId !== lastScanIdRef.current) {
+          lastScanIdRef.current = nextStatus.scanId
+          setLogs([])
+        }
+        setScanStatus(nextStatus)
+      }
+    } catch {
+      wasScanningRef.current = false
+      scanModeRef.current = 'scan'
+      toast({ text: '清理无效数据启动失败' })
     }
   }
 
@@ -473,6 +499,14 @@ export const SettingModal: React.FC = () => {
                     onClick={handleScanLibrary}
                   >
                     {isScanning ? '扫描中...' : '立即扫描'}
+                  </button>
+                  <button
+                    type="button"
+                    className={style.btnSecondary}
+                    disabled={isScanning}
+                    onClick={handlePruneLibrary}
+                  >
+                    清理无效数据
                   </button>
                   <button
                     type="button"

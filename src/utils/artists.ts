@@ -79,6 +79,15 @@ const fileExists = async (filePath: string): Promise<boolean> => {
     }
 }
 
+const readDirFileSet = async (dirPath: string): Promise<Set<string>> => {
+    try {
+        const entries = await fs.readdir(dirPath)
+        return new Set(entries)
+    } catch {
+        return new Set()
+    }
+}
+
 export const computePinyin = (name: string): string => {
     if (!name) return ''
     try {
@@ -654,9 +663,11 @@ export class ArtistsUtil {
         const aliasMap = this.getAliasMap()
         const prevCount = this.artists.length
 
-        const [allMusic, allAlbums] = await Promise.all([
+        const [allMusic, allAlbums, knownCoverFiles, knownArtistFiles] = await Promise.all([
             libraryModel.getMusicList(0, 100_000),
             albumModel.getAlbumListBy({}, { pageNum: 0, limit: 100_000 }),
+            readDirFileSet(this.coverDir),
+            readDirFileSet(this.artistsDir),
         ])
 
         const albumById = new Map(allAlbums.map(a => [a.albumId, a]))
@@ -664,13 +675,15 @@ export class ArtistsUtil {
         for (const alb of allAlbums) {
             let hasCover = false
             if (alb.coverUrl) {
-                hasCover = await fileExists(alb.coverUrl)
+                const resolvedCover = path.resolve(alb.coverUrl)
+                if (isPathInsideDir(this.coverDir, resolvedCover) && path.dirname(resolvedCover) === this.coverDir) {
+                    hasCover = knownCoverFiles.has(path.basename(resolvedCover))
+                } else {
+                    hasCover = await fileExists(alb.coverUrl)
+                }
             }
             if (!hasCover && alb.albumId) {
-                const defaultPath = path.resolve(this.coverDir, `${alb.albumId}.jpg`)
-                if (isPathInsideDir(this.coverDir, defaultPath)) {
-                    hasCover = await fileExists(defaultPath)
-                }
+                hasCover = knownCoverFiles.has(`${alb.albumId}.jpg`)
             }
             albumHasCover.set(alb.albumId, hasCover)
         }
@@ -760,8 +773,9 @@ export class ArtistsUtil {
 
             // P1 & P3: Preserve existing manual / online / local cover if file still exists
             if (override?.cover && override.coverSource) {
-                const candidatePath = path.resolve(this.artistsDir, path.basename(override.cover))
-                if (isPathInsideDir(this.artistsDir, candidatePath) && await fileExists(candidatePath)) {
+                const coverBaseName = path.basename(override.cover)
+                const candidatePath = path.resolve(this.artistsDir, coverBaseName)
+                if (isPathInsideDir(this.artistsDir, candidatePath) && knownArtistFiles.has(coverBaseName)) {
                     cover = override.cover
                     coverSource = override.coverSource
                 }

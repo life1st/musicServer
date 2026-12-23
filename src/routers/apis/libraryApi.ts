@@ -116,12 +116,18 @@ libraryApiRoute
       skipDeleted?: boolean;
       checkModified?: boolean;
       pruneMissing?: boolean;
+      pruneOnly?: boolean;
+      dirConcurrency?: number;
+      statConcurrency?: number;
     }
     const [scanning, finishCount] = await library.scan({
       skipExist: body.skipExist,
       skipDeleted: body.skipDeleted,
       checkModified: body.checkModified,
       pruneMissing: body.pruneMissing,
+      pruneOnly: body.pruneOnly,
+      dirConcurrency: body.dirConcurrency,
+      statConcurrency: body.statConcurrency,
     })
     ctx.body = {
       isScan: true,
