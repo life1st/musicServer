@@ -58,6 +58,16 @@ const FILTER_TABS: Array<{ key: SemanticFilterStatus; label: string }> = [
     { key: 'all', label: '全部曲库' },
 ]
 
+const DEFAULT_TAB: SemanticFilterStatus = 'missing'
+const VALID_TAB_KEYS = new Set<string>(FILTER_TABS.map((t) => t.key))
+
+function parseTabParam(raw: string | null): SemanticFilterStatus {
+    if (raw && VALID_TAB_KEYS.has(raw)) {
+        return raw as SemanticFilterStatus
+    }
+    return DEFAULT_TAB
+}
+
 function parsePageParam(raw: string | null): number {
     if (!raw) return 1
     const parsed = Number.parseInt(raw, 10)
@@ -118,7 +128,6 @@ const SemanticsMaintenance = () => {
 
     const [statsData, setStatsData] = useState<SemanticStatsResponse['stats'] | null>(null)
     const [taxonomy, setTaxonomy] = useState<SemanticTaxonomy | null>(null)
-    const [statusFilter, setStatusFilter] = useState<SemanticFilterStatus>('missing')
     const [searchText, setSearchText] = useState('')
     const [queryText, setQueryText] = useState('')
     const [total, setTotal] = useState(0)
@@ -129,16 +138,22 @@ const SemanticsMaintenance = () => {
     const [savingId, setSavingId] = useState<string | null>(null)
 
     const limit = 30
+    const rawTabParam = searchParams.get('tab')
+    const statusFilter = parseTabParam(rawTabParam)
     const rawPageParam = searchParams.get('p')
     const page = parsePageParam(rawPageParam)
 
-    const updatePage = useCallback(
-        (nextPage: number) => {
-            const safePage = Math.max(1, nextPage)
+    const updateUrlParams = useCallback(
+        (updates: { tab?: SemanticFilterStatus; page?: number }) => {
             setSearchParams(
                 (prev) => {
                     const next = new URLSearchParams(prev)
-                    next.set('p', String(safePage))
+                    if (updates.tab !== undefined) {
+                        next.set('tab', updates.tab)
+                    }
+                    if (updates.page !== undefined) {
+                        next.set('p', String(Math.max(1, updates.page)))
+                    }
                     return next
                 },
                 { replace: true }
@@ -148,10 +163,10 @@ const SemanticsMaintenance = () => {
     )
 
     useEffect(() => {
-        if (rawPageParam !== String(page)) {
-            updatePage(page)
+        if (rawTabParam !== statusFilter || rawPageParam !== String(page)) {
+            updateUrlParams({ tab: statusFilter, page })
         }
-    }, [rawPageParam, page, updatePage])
+    }, [rawTabParam, statusFilter, rawPageParam, page, updateUrlParams])
 
     const loadStats = useCallback(async () => {
         try {
@@ -174,7 +189,7 @@ const SemanticsMaintenance = () => {
             })
             const maxPage = Math.max(1, Math.ceil(resp.total / limit))
             if (page > maxPage) {
-                updatePage(maxPage)
+                updateUrlParams({ page: maxPage })
                 return
             }
             setItems(resp.items)
@@ -185,7 +200,7 @@ const SemanticsMaintenance = () => {
         } finally {
             setLoading(false)
         }
-    }, [statusFilter, queryText, page, updatePage])
+    }, [statusFilter, queryText, page, updateUrlParams])
 
     useEffect(() => {
         void loadStats()
@@ -323,8 +338,7 @@ const SemanticsMaintenance = () => {
                                     statusFilter === tab.key ? style.filterTabActive : ''
                                 }`}
                                 onClick={() => {
-                                    setStatusFilter(tab.key)
-                                    updatePage(1)
+                                    updateUrlParams({ tab: tab.key, page: 1 })
                                     setEditingItem(null)
                                     setDraft(null)
                                 }}
@@ -338,7 +352,7 @@ const SemanticsMaintenance = () => {
                         onSubmit={(e) => {
                             e.preventDefault()
                             setQueryText(searchText.trim())
-                            updatePage(1)
+                            updateUrlParams({ page: 1 })
                         }}
                         style={{ display: 'flex', gap: 6 }}
                     >
@@ -428,7 +442,7 @@ const SemanticsMaintenance = () => {
                             type="button"
                             className={style.secondaryBtn}
                             disabled={page <= 1}
-                            onClick={() => updatePage(Math.max(1, page - 1))}
+                            onClick={() => updateUrlParams({ page: Math.max(1, page - 1) })}
                         >
                             上一页
                         </button>
@@ -439,7 +453,7 @@ const SemanticsMaintenance = () => {
                             type="button"
                             className={style.secondaryBtn}
                             disabled={page >= totalPages}
-                            onClick={() => updatePage(Math.min(totalPages, page + 1))}
+                            onClick={() => updateUrlParams({ page: Math.min(totalPages, page + 1) })}
                         >
                             下一页
                         </button>
