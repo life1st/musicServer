@@ -173,6 +173,7 @@ class Library {
     private logBuffer: ScanLogEntry[] = []
     private lastStatusBroadcastAt = 0
     private sseSubscribers = new Set<{ onEvent: (ev: ScanSseEvent) => void; onClose: () => void }>()
+    private metaUpdateLocks = new Map<string, Promise<unknown>>()
 
     private emitSse(ev: ScanSseEvent): void {
         for (const sub of Array.from(this.sseSubscribers)) {
@@ -1030,36 +1031,56 @@ class Library {
         return null
     }
 
-    async updateMeta(musicId: string, info: Record<string, any>) {
-        const {
-            title, artist, album, year, genre, trackNumber,
-        } = info || {}
-        const tags = filterExistProps({
-            title, artist, album, year, genre, trackNumber
-        })
-        const music = await libraryModel.getMusic(musicId)
-
-        let isSuccess = false
-        if (music?.path) {
-            const needUpdateId3 = Object.keys(tags).some(k => tags[k] !== (music as any)[k])
-            isSuccess = needUpdateId3 ? await updateMusicID3(music.path, tags) : true
-            if (isSuccess) {
-                const musicMeta = needUpdateId3 ? await getMusicData(music.path, { extractCover: true }) : music
-                const idChanged = musicMeta.id !== musicId
-                if (idChanged) {
-                    await Promise.all([
-                        albumModel.replaceMusicId(musicId, musicMeta.id, music.albumId),
-                        playlistModel.replaceMusicId(musicId, musicMeta.id),
-                        trackSemanticsModel.replaceMusicId(musicId, musicMeta.id),
-                    ])
-                }
-                await albumController.updateAlbumBy({ music: musicMeta })
-                const updatedResult = await libraryModel.updateMusic(musicMeta, { prevId: musicId })
-                await artistUtil.rebuildFromLibrary().catch(() => {})
-                return updatedResult
+    private withMetaUpdateLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+        const prev = this.metaUpdateLocks.get(key) ?? Promise.resolve()
+        const next = prev.then(fn, fn)
+        const cleanup = () => {
+            if (this.metaUpdateLocks.get(key) === tracked) {
+                this.metaUpdateLocks.delete(key)
             }
         }
-        return isSuccess
+        const tracked = next.then(cleanup, cleanup)
+        this.metaUpdateLocks.set(key, tracked)
+        return next
+    }
+
+    async updateMeta(musicId: string, info: Record<string, any>) {
+        return this.withMetaUpdateLock(`id:${musicId}`, async () => {
+            const {
+                title, artist, album, year, genre, trackNumber,
+            } = info || {}
+            const tags = filterExistProps({
+                title, artist, album, year, genre, trackNumber
+            })
+            const music = await libraryModel.getMusic(musicId)
+            if (!music?.path) {
+                return false
+            }
+            return this.withMetaUpdateLock(`path:${music.path}`, async () => {
+                const latest = await libraryModel.getMusic(musicId)
+                if (!latest?.path) {
+                    return false
+                }
+                const needUpdateId3 = Object.keys(tags).some(k => tags[k] !== (latest as any)[k])
+                const isSuccess = needUpdateId3 ? await updateMusicID3(latest.path, tags) : true
+                if (isSuccess) {
+                    const musicMeta = needUpdateId3 ? await getMusicData(latest.path, { extractCover: true }) : latest
+                    const idChanged = musicMeta.id !== musicId
+                    if (idChanged) {
+                        await Promise.all([
+                            albumModel.replaceMusicId(musicId, musicMeta.id, latest.albumId),
+                            playlistModel.replaceMusicId(musicId, musicMeta.id),
+                            trackSemanticsModel.replaceMusicId(musicId, musicMeta.id),
+                        ])
+                    }
+                    await albumController.updateAlbumBy({ music: musicMeta })
+                    const updatedResult = await libraryModel.updateMusic(musicMeta, { prevId: musicId })
+                    await artistUtil.rebuildFromLibrary().catch(() => {})
+                    return updatedResult
+                }
+                return isSuccess
+            })
+        })
     }
 
     async searchMusic(

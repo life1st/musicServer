@@ -1146,6 +1146,82 @@ const main = async () => {
             assert.strictEqual(pool.register(j4), null)
             assert.strictEqual(pool.size, 2)
         })
+
+        await runTest('updateMusic & updateMeta: stale prevId deduplicates by id/path and concurrent updates serialize cleanly', async () => {
+            const { LibraryModel } = require('../src/model/libraryModel') as typeof import('../src/model/libraryModel')
+            const dedupDbDir = path.join(tmpRoot, 'dedup_update_test')
+            await fs.mkdir(dedupDbDir, { recursive: true })
+            const model = new LibraryModel(dedupDbDir)
+
+            await model.updateMusic({
+                id: 'id-old',
+                path: '/music/dedup/song.mp3',
+                title: 'Original',
+                artist: 'Artist',
+                album: 'Album',
+                genre: 'Pop',
+                size: 100,
+                extraInfo: {},
+            })
+
+            // Rename id-old -> id-new
+            await model.updateMusic({
+                id: 'id-new',
+                path: '/music/dedup/song.mp3',
+                title: 'Updated 1',
+                artist: 'Artist',
+                album: 'Album',
+                genre: 'Pop',
+                size: 100,
+                extraInfo: {},
+            }, { prevId: 'id-old' })
+
+            // Stale prevId with existing music.id must update in place (no duplicate)
+            await model.updateMusic({
+                id: 'id-new',
+                path: '/music/dedup/song.mp3',
+                title: 'Updated 2',
+                artist: 'Artist',
+                album: 'Album',
+                genre: 'Pop',
+                size: 100,
+                extraInfo: {},
+            }, { prevId: 'id-old' })
+
+            // Stale prevId with a DIFFERENT music.id but existing path must also update in place
+            await model.updateMusic({
+                id: 'id-newer',
+                path: '/music/dedup/song.mp3',
+                title: 'Updated 3',
+                artist: 'Artist',
+                album: 'Album',
+                genre: 'Pop',
+                size: 100,
+                extraInfo: {},
+            }, { prevId: 'id-old' })
+
+            const byPath = await model.getMusicBy({ path: '/music/dedup/song.mp3' })
+            assert.strictEqual(byPath.length, 1)
+            assert.strictEqual(byPath[0].id, 'id-newer')
+            assert.strictEqual(byPath[0].title, 'Updated 3')
+
+            // Concurrent updateMeta calls on the same musicId must leave exactly 1 row
+            const metaPath = path.join(musicDir, 'concurrent-meta.mp3')
+            const mp3Buf = ID3.write({ title: 'Before', artist: 'Artist', album: 'Album' }, Buffer.alloc(256, 0x22))
+            await fs.writeFile(metaPath, mp3Buf)
+            const { getMusicData } = require('../src/utils/music') as typeof import('../src/utils/music')
+            const initialMeta = await getMusicData(metaPath, { extractCover: false })
+            await libraryModel.updateMusic(initialMeta)
+
+            const results = await Promise.all([
+                library.updateMeta(initialMeta.id, { title: 'After A', artist: 'Artist', album: 'Album' }),
+                library.updateMeta(initialMeta.id, { title: 'After B', artist: 'Artist', album: 'Album' }),
+            ])
+            const afterRows = await libraryModel.getMusicBy({ path: metaPath })
+            assert.strictEqual(afterRows.length, 1)
+            assert.strictEqual(results.filter(Boolean).length, 1)
+            assert.ok(afterRows[0].title === 'After A' || afterRows[0].title === 'After B')
+        })
     } finally {
         await fs.rm(tmpRoot, { recursive: true, force: true })
     }

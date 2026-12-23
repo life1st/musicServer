@@ -153,7 +153,14 @@ export class LibraryModel {
         if (!id || !music?.id?.trim()) {
             return false
         }
-        const existMusic = await this.db.findOneAsync<MusicDoc>({ id })
+        await this.ensureLoaded()
+        let existMusic = await this.db.findOneAsync<MusicDoc>({ id })
+        if (!existMusic && music.id !== id) {
+            existMusic = await this.db.findOneAsync<MusicDoc>({ id: music.id })
+        }
+        if (!existMusic && music.path) {
+            existMusic = await this.db.findOneAsync<MusicDoc>({ path: music.path })
+        }
         const nextDoc: MusicDoc = existMusic
             ? {
                 ...existMusic,
@@ -167,7 +174,8 @@ export class LibraryModel {
         nextDoc.keyword = genMusicKeyword(nextDoc)
 
         if (existMusic) {
-            const { numAffected } = await this.db.updateAsync({ id }, nextDoc, {})
+            const query = existMusic._id ? { _id: existMusic._id } : { id: existMusic.id }
+            const { numAffected } = await this.db.updateAsync(query, nextDoc, {})
             return numAffected > 0
         }
         return (await this.db.insertAsync(nextDoc)) !== null
