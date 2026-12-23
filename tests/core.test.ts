@@ -978,6 +978,67 @@ const main = async () => {
             assert.ok(kw.includes('pop 17'))
             assert.ok(kw.includes('track01'))
         })
+
+        await runTest('updateMusicID3: non-MP3 ffmpeg writeback args & round-trip (.mp4, .flac, .wav)', async () => {
+            const { execFile } = require('child_process') as typeof import('child_process')
+            const { promisify } = require('util') as typeof import('util')
+            const execFileAsync = promisify(execFile)
+            const { buildFfmpegMetadataArgs, updateMusicID3 } = require('../src/utils/file') as typeof import('../src/utils/file')
+            const { getMusicData } = require('../src/utils/music') as typeof import('../src/utils/music')
+
+            // Verify argument construction
+            const mp4Args = buildFfmpegMetadataArgs('/music/a.mp4', '/music/.a.tmp.mp4', {
+                title: '中国话',
+                artist: 'S.H.E',
+                album: 'Play',
+                year: '2007',
+                genre: 'Pop',
+                trackNumber: '1',
+            })
+            assert.ok(mp4Args.includes('-movflags'))
+            assert.ok(mp4Args.includes('+faststart'))
+            assert.ok(mp4Args.includes('title=中国话'))
+            assert.ok(mp4Args.includes('artist=S.H.E'))
+            assert.ok(mp4Args.includes('album=Play'))
+            assert.ok(mp4Args.includes('date=2007'))
+
+            // Check if ffmpeg is installed on this host for real round-trip verification
+            let hasFfmpeg = false
+            try {
+                await execFileAsync('ffmpeg', ['-version'], { timeout: 5000 })
+                hasFfmpeg = true
+            } catch {
+                hasFfmpeg = false
+            }
+
+            if (hasFfmpeg) {
+                const tagDir = path.join(tmpRoot, 'non_mp3_tags')
+                await fs.mkdir(tagDir, { recursive: true })
+
+                const fixtures: Array<{ ext: string; genArgs: string[] }> = [
+                    { ext: '.mp4', genArgs: ['-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono', '-t', '0.2', '-c:a', 'aac'] },
+                    { ext: '.flac', genArgs: ['-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono', '-t', '0.2', '-c:a', 'flac'] },
+                    { ext: '.wav', genArgs: ['-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono', '-t', '0.2', '-c:a', 'pcm_s16le'] },
+                ]
+
+                for (const fx of fixtures) {
+                    const filePath = path.join(tagDir, `sample${fx.ext}`)
+                    await execFileAsync('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', ...fx.genArgs, filePath])
+                    const ok = await updateMusicID3(filePath, {
+                        title: '中国话',
+                        artist: 'S.H.E',
+                        album: 'Play',
+                        year: '2007',
+                        genre: 'Pop',
+                    })
+                    assert.strictEqual(ok, true, `expected updateMusicID3 to succeed for ${fx.ext}`)
+                    const parsed = await getMusicData(filePath, { extractCover: false })
+                    assert.strictEqual(parsed.title, '中国话', `title mismatch for ${fx.ext}`)
+                    assert.strictEqual(parsed.artist, 'S.H.E', `artist mismatch for ${fx.ext}`)
+                    assert.strictEqual(parsed.album, 'Play', `album mismatch for ${fx.ext}`)
+                }
+            }
+        })
     } finally {
         await fs.rm(tmpRoot, { recursive: true, force: true })
     }

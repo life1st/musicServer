@@ -113,6 +113,26 @@ export class TrackSemanticsModel {
         return removed
     }
 
+    async replaceMusicId(oldId: string, newId: string): Promise<boolean> {
+        await this.ensureLoaded()
+        if (!oldId || !newId || oldId === newId) return false
+        const existing = this.cache.get(oldId)
+        if (!existing) return false
+        const migrated: TrackSemanticsRecord = {
+            ...existing,
+            musicId: newId,
+        }
+        await this.db.updateAsync(
+            { musicId: newId },
+            { $set: migrated },
+            { upsert: true }
+        )
+        await this.db.removeAsync({ musicId: oldId }, { multi: true })
+        this.cache.delete(oldId)
+        this.cache.set(newId, migrated)
+        return true
+    }
+
     async getCoverageStats(allMusics: Music[]): Promise<SemanticCoverageStats> {
         await this.ensureLoaded()
         let taggedTracks = 0

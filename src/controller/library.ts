@@ -15,6 +15,7 @@ import {
 import { libraryModel } from '../model/libraryModel'
 import { albumModel } from '../model/albumModel'
 import { playlistModel } from '../model/playlistModel'
+import { trackSemanticsModel } from '../model/trackSemanticsModel'
 import { album as albumController } from './album'
 import { Music } from '../types/Music'
 import { RESP_STATE } from '../shareCommon/consts'
@@ -975,6 +976,7 @@ class Library {
                     await Promise.all([
                         albumModel.replaceMusicId(musicId, musicMeta.id, music.albumId),
                         playlistModel.replaceMusicId(musicId, musicMeta.id),
+                        trackSemanticsModel.replaceMusicId(musicId, musicMeta.id),
                     ])
                 }
                 await albumController.updateAlbumBy({ music: musicMeta })
