@@ -15,6 +15,7 @@ import {
 import { TrackSemanticsModel, trackSemanticsModel } from '../model/trackSemanticsModel'
 import {
     generateDailyRecommendations,
+    generateEnergyBoostRecommendations,
     generateGenreMixRecommendations,
     generateHiddenGemsRecommendations,
     generateRadioNextRecommendations,
@@ -72,6 +73,13 @@ function getSceneMeta(scene: RecommendationScene, localHour: number, range: TopP
                 ttlMs: 4 * 60 * 60 * 1000,
             }
         }
+        case 'energy_boost':
+            return {
+                name: '能量充电',
+                description: '节奏明快、高能提神的专属歌单，不影响常规时段偏好',
+                refreshable: true,
+                ttlMs: 12 * 60 * 60 * 1000,
+            }
         case 'top_played': {
             const rangeText = range === '7d' ? '近 7 天' : range === 'all' ? '全部历史' : '近 30 天'
             return {
@@ -196,6 +204,9 @@ export class RecommendationsService {
                 case 'time_slot':
                     scored = generateTimeSlotRecommendations(ctx)
                     break
+                case 'energy_boost':
+                    scored = generateEnergyBoostRecommendations(ctx)
+                    break
                 case 'unheard_explore':
                     scored = generateUnheardExploreRecommendations(ctx)
                     break
@@ -246,8 +257,21 @@ export class RecommendationsService {
         userId: string,
         options: { localDate?: string; localHour?: number; now?: number } = {}
     ): Promise<UnifiedPlaylist[]> {
+        const now = options.now ?? Date.now()
+        const localHour = Number.isFinite(options.localHour)
+            ? ((Math.floor(options.localHour as number) % 24) + 24) % 24
+            : new Date(now).getHours()
+        const prioritizeEnergyBoost =
+            localHour >= 22 || localHour <= 5 || (localHour >= 13 && localHour <= 16)
+        const orderedScenes: RecommendationScene[] = prioritizeEnergyBoost
+            ? RECOMMENDATION_SCENES
+            : [
+                  ...RECOMMENDATION_SCENES.filter((s) => s !== 'energy_boost'),
+                  'energy_boost',
+              ]
+
         const list = await Promise.all(
-            RECOMMENDATION_SCENES.map((scene) =>
+            orderedScenes.map((scene) =>
                 this.getRecommendationPlaylist(userId, scene, {
                     ...options,
                     includeSongs: true,

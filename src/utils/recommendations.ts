@@ -15,6 +15,7 @@ import {
     buildUserSemanticProfile,
     computeProfileMatchScore,
     computeTrackSemanticSimilarity,
+    getSceneSemanticFit,
     getTimeSlotSemanticFit,
     resolvePrimaryGenreFromRaw,
 } from './semantics'
@@ -49,6 +50,7 @@ export interface RecommendationContext {
 export const RECOMMENDATION_SCENES: RecommendationScene[] = [
     'daily',
     'time_slot',
+    'energy_boost',
     'top_played',
     'rediscover',
     'unheard_explore',
@@ -630,6 +632,139 @@ export function generateTimeSlotRecommendations(ctx: RecommendationContext): Sco
         merged.push(c)
     }
     for (const c of slotCandidates) {
+        if (merged.length >= limit) break
+        if (picked.has(c.music.id)) continue
+        picked.add(c.music.id)
+        merged.push(c)
+    }
+
+    return diversifyCandidates(merged, limit, 3, 2)
+}
+
+export function generateEnergyBoostRecommendations(ctx: RecommendationContext): ScoredCandidate[] {
+    const limit = ctx.limit ?? 20
+    if (ctx.allMusics.length === 0) return []
+
+    const prefs = buildPreferenceMaps(ctx.allMusics, ctx.trackStats)
+    const semanticProfile = buildUserSemanticProfile(ctx.trackStats, ctx.semanticsMap)
+    const rng = createSeededRng(ctx.seed)
+
+    if (!ctx.semanticsMap || ctx.semanticsMap.size === 0) {
+        return generateDailyRecommendations({ ...ctx, limit }).map((c) => ({
+            ...c,
+            reason: '完成语义打标后将更精准匹配节奏与能量',
+        }))
+    }
+
+    const mainCandidates: ScoredCandidate[] = []
+    const seedSemantics: Array<{ sem: TrackSemanticsRecord; weight: number }> = []
+
+    for (const music of ctx.allMusics) {
+        const s = prefs.statsMap.get(music.id)
+        if (s && s.quickSkipCount >= 2) continue
+
+        const sem = ctx.semanticsMap.get(music.id)
+        if (!sem) continue
+
+        const fit = getSceneSemanticFit(sem, 'energy_boost')
+        if (fit <= 0) continue
+
+        const behaviorScore = s
+            ? Math.min(
+                  3.5,
+                  Math.log1p(s.totalPlayCount) * (0.7 + 0.6 * s.avgCompletionRate) -
+                      s.quickSkipCount * 0.5
+              )
+            : 0
+        const artistAff = Math.min(1.5, (prefs.artistAffinity.get(normKey(music.artist)) ?? 0) * 0.2)
+        const profileMatch = semanticProfile
+            ? computeProfileMatchScore(sem, semanticProfile).score * 0.6
+            : 0
+        const score = fit * 1.6 + behaviorScore + artistAff + profileMatch + rng() * 0.35
+
+        const firstSub = sem.subGenres[0]
+        const subLabel = firstSub ? SUB_GENRE_LABELS_ZH[firstSub] : undefined
+        const reason =
+            sem.energy >= 4 && subLabel
+                ? `能量充电 · ${subLabel}`
+                : sem.scenes.includes('driving')
+                    ? '公路律动 · 节奏提神'
+                    : '高能节拍 · 提神充电'
+
+        mainCandidates.push({ music, score, reason })
+        if (fit >= 0.5) {
+            seedSemantics.push({
+                sem,
+                weight: (1 + Math.max(0, behaviorScore)) * fit * Math.max(0.3, sem.confidence),
+            })
+        }
+    }
+
+    if (mainCandidates.length === 0) {
+        return generateDailyRecommendations({ ...ctx, limit }).map((c) => ({
+            ...c,
+            reason: '曲库高能标签不足，先为你精选热门节奏',
+        }))
+    }
+
+    mainCandidates.sort((a, b) => b.score - a.score)
+    const directTarget = Math.round(limit * 0.7)
+    const picked = new Set<string>()
+    const merged: ScoredCandidate[] = []
+
+    for (const c of mainCandidates) {
+        if (merged.length >= directTarget) break
+        picked.add(c.music.id)
+        merged.push(c)
+    }
+
+    const topSeeds = seedSemantics.sort((a, b) => b.weight - a.weight).slice(0, 8)
+    const expandPool: ScoredCandidate[] = []
+    if (topSeeds.length > 0) {
+        for (const music of ctx.allMusics) {
+            if (picked.has(music.id)) continue
+            const s = prefs.statsMap.get(music.id)
+            if (s && s.quickSkipCount >= 2) continue
+            const sem = ctx.semanticsMap.get(music.id)
+            if (!sem) continue
+
+            const fit = getSceneSemanticFit(sem, 'energy_boost')
+            if (fit < 0) continue
+
+            let bestSim = 0
+            for (const seed of topSeeds) {
+                const sim = computeTrackSemanticSimilarity(sem, seed.sem)
+                if (sim > bestSim) bestSim = sim
+            }
+            if (bestSim < 0.45) continue
+
+            const profileBonus = semanticProfile
+                ? computeProfileMatchScore(sem, semanticProfile).score * 0.35
+                : 0
+            const unheardBonus = !s || s.totalPlayCount === 0 ? 0.35 : 0
+            const score =
+                bestSim * 2.8 * Math.max(0.3, sem.confidence) +
+                fit * 1.4 +
+                profileBonus +
+                unheardBonus +
+                rng() * 0.4
+            const firstSub = sem.subGenres[0]
+            const subLabel = firstSub ? SUB_GENRE_LABELS_ZH[firstSub] : undefined
+            expandPool.push({
+                music,
+                score,
+                reason: subLabel ? `能量延伸 · ${subLabel}` : '相似高能律动',
+            })
+        }
+    }
+
+    expandPool.sort((a, b) => b.score - a.score)
+    for (const c of expandPool) {
+        if (merged.length >= limit) break
+        picked.add(c.music.id)
+        merged.push(c)
+    }
+    for (const c of mainCandidates) {
         if (merged.length >= limit) break
         if (picked.has(c.music.id)) continue
         picked.add(c.music.id)

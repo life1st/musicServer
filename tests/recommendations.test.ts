@@ -158,8 +158,14 @@ async function run() {
 
         // Snapshot consistency & Pin multi-user isolation
         const overview1 = await service.getOverview('alice', { localDate: '2026-12-20', localHour: 22, now })
-        assert.strictEqual(overview1.length, 6)
+        assert.strictEqual(overview1.length, 7)
+        assert.strictEqual(overview1[1].scene, 'time_slot')
+        assert.strictEqual(overview1[2].scene, 'energy_boost')
         assert.strictEqual(overview1.every((p) => p.pinned === false), true)
+
+        // Daytime non-slump hour puts energy_boost at the end
+        const overviewMorning = await service.getOverview('alice', { localDate: '2026-12-20', localHour: 9, now })
+        assert.strictEqual(overviewMorning[overviewMorning.length - 1].scene, 'energy_boost')
 
         await service.pinScene('alice', 'daily')
         await service.pinScene('alice', 'rediscover')

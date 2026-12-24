@@ -702,3 +702,51 @@ export function getTimeSlotSemanticFit(
 
     return fit * Math.max(0.3, sem.confidence)
 }
+
+export type SemanticFitProfile = 'morning' | 'afternoon' | 'evening' | 'late_night' | 'energy_boost'
+
+/**
+ * Unified semantic suitability score across time slots and explicit complementary scenes.
+ */
+export function getSceneSemanticFit(
+    sem: TrackSemanticsCore,
+    profile: SemanticFitProfile
+): number {
+    if (profile !== 'energy_boost') {
+        return getTimeSlotSemanticFit(sem, profile)
+    }
+
+    let fit = 0
+    const sceneSet = new Set(sem.scenes)
+    const moodSet = new Set(sem.moods)
+
+    if (
+        sceneSet.has('workout') ||
+        sceneSet.has('driving') ||
+        sceneSet.has('party') ||
+        sceneSet.has('commute')
+    ) {
+        fit += 0.8
+    }
+    if (
+        moodSet.has('energetic') ||
+        moodSet.has('uplifting') ||
+        moodSet.has('groovy') ||
+        moodSet.has('intense')
+    ) {
+        fit += 0.4
+    }
+    if (sem.energy >= 4) {
+        fit += 0.4
+    }
+    if (sem.tempo >= 3) {
+        fit += 0.2
+    }
+    if (sceneSet.has('sleep') || sem.energy <= 1) {
+        fit -= 1.2
+    } else if (sem.energy <= 2) {
+        fit -= 0.9
+    }
+
+    return fit * Math.max(0.3, sem.confidence)
+}

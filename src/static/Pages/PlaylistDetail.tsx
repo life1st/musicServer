@@ -29,6 +29,7 @@ const REC_SCENES = new Set<RecommendationScene>([
     'top_played',
     'rediscover',
     'time_slot',
+    'energy_boost',
     'unheard_explore',
     'hidden_gems',
 ])

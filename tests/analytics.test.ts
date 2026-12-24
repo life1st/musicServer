@@ -191,6 +191,41 @@ async function run() {
         assert.strictEqual(selfDelete, true)
         const afterStats = await model.getUserTrackStats('alice')
         assert.strictEqual(afterStats.length, 0)
+
+        // Non-normal context (rec:energy_boost) at 03:30 UTC+8 must NOT pollute hourBuckets[3],
+        // while still recording PlayEvent & totalPlayCount normally.
+        const lateNightTs = Date.UTC(2026, 11, 20, 19, 30, 0) // 03:30 UTC+8 (localHour = 3)
+        await model.ingestBatch('alice', [
+            {
+                ...baseEvent,
+                clientEventId: 'evt-energy-1',
+                musicId: 'song-energy',
+                startedAt: lateNightTs,
+                endedAt: lateNightTs + 180_000,
+                playedMs: 180_000,
+                sourceType: 'recommendation' as const,
+                sourceId: 'rec:energy_boost',
+            },
+            {
+                ...baseEvent,
+                clientEventId: 'evt-normal-1',
+                musicId: 'song-calm',
+                startedAt: lateNightTs + 200_000,
+                endedAt: lateNightTs + 380_000,
+                playedMs: 180_000,
+                sourceType: 'recommendation' as const,
+                sourceId: 'rec:time_slot',
+            },
+        ])
+        const pollutionStats = await model.getUserTrackStats('alice')
+        const energyStat = pollutionStats.find((s) => s.musicId === 'song-energy')
+        const calmStat = pollutionStats.find((s) => s.musicId === 'song-calm')
+        assert.ok(energyStat, 'energy_boost play should still be tracked in UserTrackStats')
+        assert.strictEqual(energyStat.totalPlayCount, 1)
+        assert.strictEqual(energyStat.hourBuckets[3], 0, 'energy_boost must not pollute hourBuckets[3]')
+        assert.ok(calmStat)
+        assert.strictEqual(calmStat.totalPlayCount, 1)
+        assert.strictEqual(calmStat.hourBuckets[3], 1, 'normal time_slot play should write hourBuckets[3]')
     } finally {
         model.stopAutocompaction()
         fs.rmSync(tmpDir, { recursive: true, force: true })

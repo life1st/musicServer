@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 import type {
     ClientType,
+    PlayContextType,
     PlayEndReason,
     PlayEvent,
     PlayEventInput,
@@ -27,6 +28,49 @@ const VALID_SOURCE_TYPES = new Set<PlaySourceType>([
     'unknown',
 ])
 const VALID_CLIENT_TYPES = new Set<ClientType>(['android', 'ios', 'web'])
+const VALID_CONTEXT_TYPES = new Set<PlayContextType>([
+    'normal',
+    'energy_boost',
+    'driving',
+    'workout',
+    'focus',
+])
+
+const NON_NORMAL_RECOMMENDATION_SOURCE_CONTEXT: Record<string, PlayContextType> = {
+    'rec:energy_boost': 'energy_boost',
+    'rec-energy_boost': 'energy_boost',
+    energy_boost: 'energy_boost',
+    'rec:driving': 'driving',
+    'rec-driving': 'driving',
+    driving: 'driving',
+    'rec:workout': 'workout',
+    'rec-workout': 'workout',
+    workout: 'workout',
+    'rec:focus': 'focus',
+    'rec-focus': 'focus',
+    focus: 'focus',
+}
+
+export function resolvePlayContextType(
+    rawContextType: unknown,
+    sourceType: PlaySourceType,
+    sourceId?: string
+): PlayContextType {
+    if (typeof rawContextType === 'string' && VALID_CONTEXT_TYPES.has(rawContextType as PlayContextType)) {
+        return rawContextType as PlayContextType
+    }
+    if (sourceType === 'recommendation' && sourceId) {
+        const key = sourceId.trim().toLowerCase()
+        if (NON_NORMAL_RECOMMENDATION_SOURCE_CONTEXT[key]) {
+            return NON_NORMAL_RECOMMENDATION_SOURCE_CONTEXT[key]
+        }
+    }
+    return 'normal'
+}
+
+export function isNormalTimeSlotContext(contextType?: PlayContextType): boolean {
+    return !contextType || contextType === 'normal'
+}
 
 export function sanitizeUserId(raw: unknown): string {
     if (typeof raw !== 'string') return 'default'
@@ -174,6 +218,10 @@ export function normalizePlayEventInput(
         ? (raw.clientType as ClientType)
         : 'web'
 
+    const normalizedSourceId =
+        typeof raw.sourceId === 'string' && raw.sourceId.trim() ? raw.sourceId.trim() : undefined
+    const contextType = resolvePlayContextType(raw.contextType, sourceType, normalizedSourceId)
+
     const { localDate, localHour, localWeekday } = computeLocalTimeParts(startedAt, timezoneOffsetMin)
 
     const event: PlayEvent = {
@@ -195,7 +243,8 @@ export function normalizePlayEventInput(
         isQuickSkip,
         endReason,
         sourceType,
-        ...(typeof raw.sourceId === 'string' && raw.sourceId.trim() ? { sourceId: raw.sourceId.trim() } : {}),
+        ...(normalizedSourceId ? { sourceId: normalizedSourceId } : {}),
+        contextType,
         clientType,
         isOfflinePlay: Boolean(raw.isOfflinePlay),
         createdAt: now,
@@ -233,7 +282,7 @@ export function aggregateTrackStatsFromEvents(
             if (lastEffectivePlayedAt === null || evt.startedAt > lastEffectivePlayedAt) {
                 lastEffectivePlayedAt = evt.startedAt
             }
-            if (evt.localHour >= 0 && evt.localHour < 24) {
+            if (isNormalTimeSlotContext(evt.contextType) && evt.localHour >= 0 && evt.localHour < 24) {
                 hourBuckets[evt.localHour] += 1
             }
         }

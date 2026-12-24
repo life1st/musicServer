@@ -14,6 +14,8 @@ export type PlaySourceType =
 
 export type ClientType = 'android' | 'ios' | 'web'
 
+export type PlayContextType = 'normal' | 'energy_boost' | 'driving' | 'workout' | 'focus'
+
 export type AuthMode = 'open' | 'single_token' | 'multi_user'
 
 export interface AuthUserInfo {
@@ -35,6 +37,7 @@ export interface PlayEventInput {
     endReason: PlayEndReason
     sourceType?: PlaySourceType
     sourceId?: string
+    contextType?: PlayContextType
     clientType: ClientType
     isOfflinePlay?: boolean
 }
@@ -59,6 +62,7 @@ export interface PlayEvent {
     endReason: PlayEndReason
     sourceType: PlaySourceType
     sourceId?: string
+    contextType?: PlayContextType
     clientType: ClientType
     isOfflinePlay: boolean
     createdAt: number
@@ -92,6 +96,7 @@ export type RecommendationScene =
     | 'top_played'
     | 'rediscover'
     | 'time_slot'
+    | 'energy_boost'
     | 'unheard_explore'
     | 'hidden_gems'
 

@@ -444,6 +444,47 @@ async function run() {
         assert.ok(lateNight.musicIds.includes('b2'), 'expected cross-artist late-night ballad b2')
         assert.ok(!lateNight.musicIds.includes('d1'), 'expected E5 dance track d1 excluded from late_night')
 
+        // Energy boost should prioritize E5 dance / driving rock tracks and exclude E2 ballads b1/b2
+        const energyBoost = await service.getRecommendationPlaylist('u1', 'energy_boost', {
+            localDate: '2026-12-22',
+            localHour: 23,
+            now,
+            limit: 5,
+        })
+        assert.strictEqual(energyBoost.id, 'rec:energy_boost')
+        assert.strictEqual(energyBoost.name, '能量充电')
+        assert.ok(energyBoost.musicIds.includes('d1'), 'expected E5 track d1 in energy_boost')
+        assert.ok(!energyBoost.musicIds.includes('b1') && !energyBoost.musicIds.includes('b2'), 'expected calm ballads excluded from energy_boost')
+
+        // Playing d1 15 times via rec:energy_boost at 23:00 must NOT pollute late_night time_slot
+        await p2Events.ingestBatch(
+            'u1',
+            Array.from({ length: 15 }, (_, idx) => ({
+                clientEventId: `p2_eb_${idx}`,
+                musicId: 'd1',
+                startedAt: lateNightBase + (idx + 1) * 300_000,
+                endedAt: lateNightBase + (idx + 1) * 300_000 + 180_000,
+                timezoneOffsetMin: 480,
+                playedMs: 180_000,
+                trackDurationMs: 200_000,
+                endReason: 'completed' as const,
+                sourceType: 'recommendation' as const,
+                sourceId: 'rec:energy_boost',
+                clientType: 'android' as const,
+            }))
+        )
+        const lateNightAfterBoost = await service.getRecommendationPlaylist('u1', 'time_slot', {
+            localDate: '2026-12-22',
+            localHour: 23,
+            now,
+            refresh: true,
+            limit: 5,
+        })
+        assert.ok(
+            !lateNightAfterBoost.musicIds.includes('d1'),
+            'expected energy_boost late-night plays not to pollute late_night time_slot'
+        )
+
         // Available genres should reflect semantics (rock=2 even though r1 rawGenre was Pop & r2 was empty)
         const genres = await service.getAvailableGenres('u1')
         const rockGenre = genres.find((g) => g.genre === 'rock')
