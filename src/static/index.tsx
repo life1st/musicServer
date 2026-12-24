@@ -6,6 +6,7 @@ import { Provider, useAtom } from 'jotai'
 import { globalData } from './model/global'
 import Menubar from './Components/Menubar'
 import { useGlobalTitle } from './hooks/useGlobalTitle'
+import { useScanStream } from './hooks/useScanStream'
 import './theme.less'
 import './global.less'
 import 'reset-css'
@@ -50,6 +51,7 @@ const App = () => {
         }
     }, [getScreenWidth])
     useGlobalTitle({ useMatch })
+    useScanStream()
     return (
         <Fragment>
             <div className='pages-content-container' style={styles.page}>

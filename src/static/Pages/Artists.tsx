@@ -9,7 +9,7 @@ import { ROUTES } from '../consts'
 import Navibar from '../Components/Navibar'
 import { artistState } from '../model/artistEditor'
 import { useCalColumn } from '../hooks/useCalColumn'
-import { toast } from '../Components/ModalBox/Toast'
+import { settingModalOpenAtom } from '../model/settings'
 
 const { useState, useEffect, useRef, useCallback } = React
 
@@ -28,11 +28,11 @@ interface ArtistItem {
 const Artists = () => {
   const naviTo = useNavigate()
   const setArtistState = useSetAtom(artistState)
+  const setSettingModalOpen = useSetAtom(settingModalOpenAtom)
   const [artists, setArtists] = useState<ArtistItem[]>([])
   const [sortBy, setSortBy] = useState<SortMode>('pinyin')
   const [albumArtistsOnly, setAlbumArtistsOnly] = useState(false)
   const [query, setQuery] = useState('')
-  const [scanning, setScanning] = useState(false)
   const [showIssues, setShowIssues] = useState(false)
   const [issues, setIssues] = useState<Array<{ id: string; title: string; artist?: string; album?: string; metaIssues?: string[] }>>([])
   const [issuesTotal, setIssuesTotal] = useState(0)
@@ -97,27 +97,17 @@ const Artists = () => {
     naviTo(ROUTES.ARTIST_EDITOR)
   }
 
-  const handleScan = async () => {
-    if (scanning) return
-    setScanning(true)
-    try {
-      const resp = await axios.post('/api/artists/scan')
-      const total = resp.data?.total ?? 0
-      const queued = resp.data?.queuedCovers ?? 0
-      toast({ text: `歌手重建完成（${total} 位，后台刮削 ${queued} 个头像）` })
-      fetchArtists()
-    } catch {
-      toast({ text: '歌手扫描失败' })
-    } finally {
-      setScanning(false)
-    }
-  }
-
   return (
     <>
       <Navibar rightNode={(
         <div className={style.navActions}>
-          <p className={style.scanBtn} onClick={handleScan}>{scanning ? 'scanning...' : 'scan'}</p>
+          <button
+            type="button"
+            className={style.settingsBtn}
+            onClick={() => setSettingModalOpen(true)}
+          >
+            曲库维护
+          </button>
         </div>
       )} />
       <div className={style.toolbar}>
