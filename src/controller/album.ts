@@ -8,8 +8,31 @@ import { Album as IAlbum } from '../types/Album'
 import { genAlbumInfo, resolveAlbumArtistSummary } from '../utils/album'
 import { genCoverInfo } from '../utils/cover'
 import { escapeRegExp, sanitizeSearchQuery } from '../utils/security'
+import type { TaskError } from '../types/libraryTask'
 
 const MAX_COVER_CACHE = 300
+const MAX_REBUILD_ERRORS = 50
+
+export interface RebuildAlbumsProgress {
+    phase: 'collecting' | 'rebuilding' | 'cleanup';
+    done: number;
+    total: number;
+}
+
+export interface RebuildAlbumsOptions {
+    signal?: AbortSignal;
+    onProgress?: (progress: RebuildAlbumsProgress) => void;
+    onLog?: (level: 'info' | 'warn' | 'error', message: string, filePath?: string) => void;
+}
+
+export interface RebuildAlbumsResult {
+    skipped: boolean;
+    reason?: string;
+    aborted?: boolean;
+    count?: number;
+    deleteAlbumsCount?: number;
+    errors?: TaskError[];
+}
 
 export class Album {
     private model: AlbumModel
@@ -213,56 +236,115 @@ export class Album {
         return deleted
     }
 
-    async createAlbumFromLibrary() {
+    async createAlbumFromLibrary(options?: RebuildAlbumsOptions): Promise<RebuildAlbumsResult> {
         if (this.isRebuilding) {
             return { skipped: true, reason: 'already running' }
         }
         this.isRebuilding = true
+        const signal = options?.signal
+        const onProgress = options?.onProgress
+        const onLog = options?.onLog
         const LIMIT = 100
-        let page = 0
         const start = Date.now()
         console.log('start create album from library', start)
         let count = 0
+        let aborted = false
+        const errors: TaskError[] = []
+        const pushError = (filePath: string, error: string) => {
+            if (errors.length < MAX_REBUILD_ERRORS) {
+                errors.push({ path: filePath, error })
+            }
+        }
         try {
+            // Snapshot all track IDs before deleting any missing rows so pagination never skips records.
+            const allIds: string[] = []
+            const seenIds = new Set<string>()
+            let page = 0
             while (true) {
+                if (signal?.aborted) {
+                    aborted = true
+                    break
+                }
                 const musicList = await libraryModel.getMusicList(page++, LIMIT)
-                console.log(`create album from library page ${page}`)
-                count += musicList.length
                 for (const music of musicList) {
-                    let musicExist = false
-                    try {
-                        musicExist = Boolean(await fs.stat(music.path))
-                    } catch {
-                        console.log(`${music.path} not exist anymore.`)
-                    }
-                    if (musicExist) {
-                        const albumInfo = await this.updateAlbumBy({ music })
-                        if (albumInfo) {
-                            if (music.albumId !== albumInfo.albumId) {
-                                await libraryModel.updateMusic({
-                                    ...music,
-                                    albumId: albumInfo.albumId,
-                                })
-                            }
-                        } else if (music.albumId) {
-                            const { albumId: _removed, ...restMusic } = music
-                            await libraryModel.updateMusic(restMusic)
-                        }
-                    } else {
-                        await Promise.all([
-                            music.albumId ? this.model.removeMusicFromAlbum(music.albumId, music.id) : Promise.resolve(false),
-                            libraryModel.deleteMusic(music.id, { saveToDel: false })
-                        ])
+                    if (music?.id && !seenIds.has(music.id)) {
+                        seenIds.add(music.id)
+                        allIds.push(music.id)
                     }
                 }
+                onProgress?.({ phase: 'collecting', done: allIds.length, total: 0 })
                 if (musicList.length < LIMIT) {
                     break
                 }
             }
+
+            const total = allIds.length
+            if (!aborted) {
+                onLog?.('info', `已收集 ${total} 首曲目，开始重建专辑索引`)
+                onProgress?.({ phase: 'rebuilding', done: 0, total })
+            }
+
+            for (let offset = 0; offset < total && !aborted; offset += LIMIT) {
+                if (signal?.aborted) {
+                    aborted = true
+                    break
+                }
+                const chunkIds = allIds.slice(offset, offset + LIMIT)
+                const musicList = await libraryModel.getMusicListBy({ ids: chunkIds })
+                console.log(`create album from library batch ${Math.floor(offset / LIMIT) + 1}`)
+                for (const music of musicList) {
+                    if (signal?.aborted) {
+                        aborted = true
+                        break
+                    }
+                    try {
+                        let musicExist = false
+                        try {
+                            musicExist = Boolean(await fs.stat(music.path))
+                        } catch {
+                            console.log(`${music.path} not exist anymore.`)
+                        }
+                        if (musicExist) {
+                            const albumInfo = await this.updateAlbumBy({ music })
+                            if (albumInfo) {
+                                if (music.albumId !== albumInfo.albumId) {
+                                    await libraryModel.updateMusic({
+                                        ...music,
+                                        albumId: albumInfo.albumId,
+                                    })
+                                }
+                            } else if (music.albumId) {
+                                const { albumId: _removed, ...restMusic } = music
+                                await libraryModel.updateMusic(restMusic)
+                            }
+                        } else {
+                            await Promise.all([
+                                music.albumId ? this.model.removeMusicFromAlbum(music.albumId, music.id) : Promise.resolve(false),
+                                libraryModel.deleteMusic(music.id, { saveToDel: false }),
+                            ])
+                            onLog?.('info', '移除已不存在的曲目记录', music.path)
+                        }
+                    } catch (err: any) {
+                        const msg = err?.message || String(err)
+                        pushError(music.path || music.id, msg)
+                        onLog?.('error', `处理曲目失败: ${msg}`, music.path || music.id)
+                    } finally {
+                        count++
+                        onProgress?.({ phase: 'rebuilding', done: count, total })
+                    }
+                }
+            }
+
+            if (aborted) {
+                console.log('createAlbumFromLibrary aborted', (Date.now() - start) / 1000 + ' sec.', count, 'songs')
+                return { skipped: false, aborted: true, count, deleteAlbumsCount: 0, errors }
+            }
+
             console.log('createAlbumFromLibrary finish', (Date.now() - start) / 1000 + ' sec.', count, 'songs')
+            onProgress?.({ phase: 'cleanup', done: count, total })
             const deleteAlbumsCount = await this.model.deleteEmptyAlbums()
             console.log('delete empty album finish, count:', deleteAlbumsCount, (Date.now() - start) / 1000 + ' sec.')
-            return { skipped: false, count, deleteAlbumsCount }
+            return { skipped: false, aborted: false, count, deleteAlbumsCount, errors }
         } finally {
             this.isRebuilding = false
         }

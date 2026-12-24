@@ -7,8 +7,6 @@ import { playingState } from '../model/playing'
 import { globalData } from '../model/global'
 import {
   libraryRefreshKeyAtom,
-  scanStatusAtom,
-  settingModalFocusLogsAtom,
   settingModalOpenAtom,
 } from '../model/settings'
 import { useLoadmore } from '../hooks/useLoadmore'
@@ -28,9 +26,7 @@ const Library = () => {
   const setLibraryScroll = useSetAtom(libraryScrollState)
   const setLibraryState = useSetAtom(libraryState)
   const refreshKey = useAtomValue(libraryRefreshKeyAtom)
-  const scanStatus = useAtomValue(scanStatusAtom)
   const setSettingModalOpen = useSetAtom(settingModalOpenAtom)
-  const setSettingModalFocusLogs = useSetAtom(settingModalFocusLogsAtom)
 
   const navi = useNavigate()
 
@@ -66,38 +62,21 @@ const Library = () => {
     navi(ROUTES.ARTISTS)
   }
 
-  const handleOpenSettings = (focusLogs = false) => {
-    if (focusLogs) {
-      setSettingModalFocusLogs(true)
-    }
+  const handleOpenSettings = () => {
     setSettingModalOpen(true)
   }
-
-  const isScanning = Boolean(scanStatus?.isScanning)
 
   return (
     <Fragment>
       <div className={style.topBar}>
         <h1 className={style.pageTitle}>曲库</h1>
         <div className={style.topActions}>
-          {isScanning && scanStatus && (
-            <button
-              type="button"
-              className={style.scanBadge}
-              onClick={() => handleOpenSettings(true)}
-            >
-              <span className={style.scanDot} />
-              <span>
-                扫描中 {scanStatus.processed}/{scanStatus.queued || scanStatus.discovered}
-              </span>
-            </button>
-          )}
           <button
             type="button"
             className={style.settingBtn}
             aria-label="打开设置"
             title="设置"
-            onClick={() => handleOpenSettings(false)}
+            onClick={handleOpenSettings}
           >
             <Svg src={require('../imgs/ic-menu.svg')} className={style.settingIcon} />
           </button>

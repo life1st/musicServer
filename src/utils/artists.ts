@@ -63,9 +63,18 @@ export interface GetArtistsOptions {
     q?: string;
 }
 
+export interface RebuildArtistsProgress {
+    phase: 'loading' | 'aggregating' | 'building' | 'saving';
+    done: number;
+    total: number;
+}
+
 export interface RebuildArtistsOptions {
     dirArtistCovers?: Map<string, string>;
     pruneOrphans?: boolean;
+    signal?: AbortSignal;
+    onProgress?: (progress: RebuildArtistsProgress) => void;
+    onLog?: (level: 'info' | 'warn' | 'error', message: string, filePath?: string) => void;
 }
 
 const ALBUM_FALLBACK_COVER_RE = /^album_([a-f0-9]{16,64})\.(?:jpg|jpeg|png|webp)$/i
@@ -658,10 +667,18 @@ export class ArtistsUtil {
      * - Assigns representative album cover fallback when no artist portrait exists
      * - Removes orphan/ghost artists with 0 songs
      */
-    async rebuildFromLibrary(options?: RebuildArtistsOptions): Promise<{ total: number; pruned: number }> {
+    async rebuildFromLibrary(options?: RebuildArtistsOptions): Promise<{ total: number; pruned: number; aborted?: boolean }> {
         await this.ready
+        const signal = options?.signal
+        const onProgress = options?.onProgress
+        const onLog = options?.onLog
         const aliasMap = this.getAliasMap()
         const prevCount = this.artists.length
+
+        if (signal?.aborted) {
+            return { total: prevCount, pruned: 0, aborted: true }
+        }
+        onProgress?.({ phase: 'loading', done: 0, total: 0 })
 
         const [allMusic, allAlbums, knownCoverFiles, knownArtistFiles] = await Promise.all([
             libraryModel.getMusicList(0, 100_000),
@@ -670,9 +687,16 @@ export class ArtistsUtil {
             readDirFileSet(this.artistsDir),
         ])
 
+        if (signal?.aborted) {
+            return { total: prevCount, pruned: 0, aborted: true }
+        }
+
         const albumById = new Map(allAlbums.map(a => [a.albumId, a]))
         const albumHasCover = new Map<string, boolean>()
         for (const alb of allAlbums) {
+            if (signal?.aborted) {
+                return { total: prevCount, pruned: 0, aborted: true }
+            }
             let hasCover = false
             if (alb.coverUrl) {
                 const resolvedCover = path.resolve(alb.coverUrl)
@@ -720,7 +744,14 @@ export class ArtistsUtil {
             return entry
         }
 
-        for (const music of allMusic) {
+        onLog?.('info', `已读取 ${allMusic.length} 首曲目与 ${allAlbums.length} 张专辑，开始聚合歌手`)
+        onProgress?.({ phase: 'aggregating', done: 0, total: allMusic.length })
+
+        for (let i = 0; i < allMusic.length; i++) {
+            if (signal?.aborted) {
+                return { total: prevCount, pruned: 0, aborted: true }
+            }
+            const music = allMusic[i]
             let names: string[]
             if (Array.isArray(music.artists) && music.artists.length > 0) {
                 names = splitArtistNames(music.artists, { aliases: aliasMap })
@@ -746,10 +777,16 @@ export class ArtistsUtil {
                     agg.parentDirs.set(parentDir, (agg.parentDirs.get(parentDir) || 0) + 1)
                 }
             }
+            if ((i + 1) % 200 === 0 || i + 1 === allMusic.length) {
+                onProgress?.({ phase: 'aggregating', done: i + 1, total: allMusic.length })
+            }
         }
 
         // Link album-artist ownership
         for (const alb of allAlbums) {
+            if (signal?.aborted) {
+                return { total: prevCount, pruned: 0, aborted: true }
+            }
             if (alb.isCompilation || isCompilationArtistName(alb.artist || '')) continue
             const names = splitArtistNames(alb.albumArtist || alb.artist, { aliases: aliasMap })
             for (const name of names) {
@@ -763,8 +800,14 @@ export class ArtistsUtil {
 
         const dirArtistCovers = options?.dirArtistCovers
         const nextArtists: Artist[] = []
+        const artistTotal = aggMap.size
+        onProgress?.({ phase: 'building', done: 0, total: artistTotal })
 
+        let builtCount = 0
         for (const agg of aggMap.values()) {
+            if (signal?.aborted) {
+                return { total: prevCount, pruned: 0, aborted: true }
+            }
             const override = this.overrides.get(agg.artistId)
             let cover: string | undefined
             let coverSource: ArtistCoverSource = 'none'
@@ -855,8 +898,18 @@ export class ArtistsUtil {
                 ...(coverFetchedAt ? { coverFetchedAt } : {}),
                 ...(coverMissAt ? { coverMissAt } : {}),
             })
+
+            builtCount++
+            if (builtCount % 50 === 0 || builtCount === artistTotal) {
+                onProgress?.({ phase: 'building', done: builtCount, total: artistTotal })
+            }
         }
 
+        if (signal?.aborted) {
+            return { total: prevCount, pruned: 0, aborted: true }
+        }
+
+        onProgress?.({ phase: 'saving', done: artistTotal, total: artistTotal })
         nextArtists.sort((a, b) => (a.pinyin || a.name).localeCompare(b.pinyin || b.name))
         this.artists = nextArtists
         await this.persistNow()

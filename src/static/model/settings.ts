@@ -1,5 +1,5 @@
 import { atom } from 'jotai'
-import type { ScanLogEntry, ScanStatus } from '../API'
+import type { LibraryTask, TaskLogEntry } from '../API'
 import {
   getStoredDynamicCoverAccent,
   getStoredLosslessTranscode,
@@ -8,7 +8,6 @@ import {
 } from '../utils/darkmodeHelper'
 
 export type SseState = 'connecting' | 'connected' | 'reconnecting'
-export type ScanMode = 'scan' | 'sync' | 'prune'
 
 export const themeModeAtom = atom(getStoredThemeMode() as ThemeMode)
 export const dynamicCoverAccentAtom = atom(getStoredDynamicCoverAccent())
@@ -17,7 +16,10 @@ export const settingModalOpenAtom = atom(false)
 export const settingModalFocusLogsAtom = atom(false)
 
 export const libraryRefreshKeyAtom = atom(0)
-export const scanStatusAtom = atom(null as ScanStatus | null)
-export const scanLogsAtom = atom([] as ScanLogEntry[])
-export const scanSseStateAtom = atom('connecting' as SseState)
-export const scanModeAtom = atom('scan' as ScanMode)
+export const albumRefreshKeyAtom = atom(0)
+export const artistRefreshKeyAtom = atom(0)
+
+export const currentTaskAtom = atom(null as LibraryTask | null)
+export const lastTaskAtom = atom(null as LibraryTask | null)
+export const taskLogsAtom = atom([] as TaskLogEntry[])
+export const sseStateAtom = atom('connecting' as SseState)

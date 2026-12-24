@@ -1,6 +1,20 @@
 import axios from 'axios'
 import { Album } from '../../types/Album'
 import { Music } from '../../types/Music'
+import type { LibraryTask, TaskKind } from '../../types/libraryTask'
+
+export type {
+    LibraryTask,
+    TaskError,
+    TaskKind,
+    TaskLogEntry,
+    TaskLogLevel,
+    TaskProgress,
+    TaskSnapshot,
+    TaskState,
+    TaskSummary,
+    TaskTrigger,
+} from '../../types/libraryTask'
 
 export interface ScanConfig {
     skipExist?: boolean;
@@ -33,6 +47,7 @@ export interface ScanSnapshot {
 }
 
 export const SCAN_EVENTS_URL = '/api/scan/events'
+export const LIBRARY_TASK_EVENTS_URL = '/api/library/tasks/events'
 
 export interface ScanStatus {
     scanId: string | null;
@@ -52,6 +67,18 @@ export interface ScanStatus {
     lastDurationMs: number | null;
     waiting: string[];
     errors: Array<{ path: string; error: string }>;
+}
+
+export const startLibraryTask = (kind: TaskKind) => {
+    return axios.post<{ task: LibraryTask }>('/api/library/tasks', { kind })
+}
+
+export const abortLibraryTask = (taskId: string) => {
+    return axios.post<{ task: LibraryTask }>(`/api/library/tasks/${encodeURIComponent(taskId)}/abort`)
+}
+
+export const getLibraryTasks = () => {
+    return axios.get<{ current: LibraryTask | null; last: LibraryTask | null }>('/api/library/tasks/current')
 }
 
 export const getLibrary = (pageNum: number) => {

@@ -6,7 +6,7 @@ import { Provider, useAtom } from 'jotai'
 import { globalData } from './model/global'
 import Menubar from './Components/Menubar'
 import { useGlobalTitle } from './hooks/useGlobalTitle'
-import { useScanStream } from './hooks/useScanStream'
+import { useLibraryTaskStream } from './hooks/useLibraryTaskStream'
 import './theme.less'
 import './global.less'
 import 'reset-css'
@@ -14,6 +14,7 @@ import { darkModeSupport } from './utils/darkmodeHelper'
 import Player from './Components/Player'
 import { EndFix } from './Components/Scroller'
 import SettingModal from './Components/SettingModal'
+import GlobalTaskIndicator from './Components/GlobalTaskIndicator'
 
 darkModeSupport()
 const { useMemo, useEffect, useCallback, Fragment, lazy, Suspense } = React
@@ -51,7 +52,7 @@ const App = () => {
         }
     }, [getScreenWidth])
     useGlobalTitle({ useMatch })
-    useScanStream()
+    useLibraryTaskStream()
     return (
         <Fragment>
             <div className='pages-content-container' style={styles.page}>
@@ -60,6 +61,7 @@ const App = () => {
                 </Suspense>
                 { isWideScreen ? (
                     <div className='pages-full-nav'>
+                        <GlobalTaskIndicator />
                         <Menubar />
                     </div>
                 ) : null }
@@ -67,7 +69,12 @@ const App = () => {
             <div className='page-full-player' style={styles.player}>
                 <Player />
             </div>
-            {isWideScreen ? null : <Menubar />}
+            {isWideScreen ? null : (
+                <Fragment>
+                    <GlobalTaskIndicator />
+                    <Menubar />
+                </Fragment>
+            )}
             <SettingModal />
         </Fragment>
     )

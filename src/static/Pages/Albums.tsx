@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { albumState, albumScrollState, albumPageState } from '../model/album'
 import { globalData } from '../model/global'
+import { albumRefreshKeyAtom } from '../model/settings'
 import { getAlbums, searchAlbum } from '../API'
 import { Album as IAlbum } from '../../types/Album'
 import { useLoadmore } from '../hooks/useLoadmore'
@@ -59,6 +60,7 @@ const Albums = () => {
   const setAlbumScroll = useSetAtom(albumScrollState)
   const { searchText } = useAtomValue(albumPageState)
   const { isWideScreen } = useAtomValue(globalData)
+  const albumRefreshKey = useAtomValue(albumRefreshKeyAtom)
   const setAlbumPageState = useSetAtom(albumPageState)
 
   const fetchData = useCallback((pageNum: number) => {
@@ -69,7 +71,8 @@ const Albums = () => {
     }
   }, [searchText])
 
-  const { list, loadNextPage, hasMore, loading, curPage } = useLoadmore({fetchData, listState: albumState}, searchText)
+  const loadDep = `${searchText}::${albumRefreshKey}`
+  const { list, loadNextPage, hasMore, loading, curPage } = useLoadmore({fetchData, listState: albumState}, loadDep)
 
   const containerRef = useRef<HTMLElement>(null)
   const location = useLocation()
@@ -92,7 +95,7 @@ const Albums = () => {
   }
   const handleReachEnd = () => {
     if (!loading && hasMore) {
-      loadNextPage((curPage || 0) + 1, { deps: [searchText] })
+      loadNextPage((curPage || 0) + 1, { deps: [loadDep] })
     }
   }
   const BASE_WIDTH = isWideScreen ? 160 : 116

@@ -1,6 +1,7 @@
 import Router from '@koa/router'
 import { artistUtil } from '../../utils/artists'
 import { artistCoverFetcher } from '../../utils/artistCoverProvider'
+import { libraryTasks } from '../../controller/libraryTasks'
 
 const artistsApiRoute = new Router()
 
@@ -28,10 +29,27 @@ artistsApiRoute
   })
 })
 .post('/artists/scan', async ctx => {
-  const result = await artistUtil.scan()
-  const artists = await artistUtil.getArtists()
-  const queuedCovers = artistCoverFetcher.enqueueMissing(artists)
-  ctx.body = { status: true, ...result, queuedCovers }
+  const started = libraryTasks.start('rebuild_artists', { trigger: 'user' })
+  if ('error' in started) {
+    ctx.status = 409
+    ctx.body = { error: 'busy', current: started.current }
+    return
+  }
+  const finished = await started.done
+  if (finished.state === 'failed') {
+    ctx.status = 500
+    ctx.body = {
+      status: false,
+      error: finished.errors?.[0]?.error || 'artist rebuild failed',
+    }
+    return
+  }
+  ctx.body = {
+    status: finished.state === 'done',
+    total: Number(finished.summary?.total ?? 0),
+    pruned: Number(finished.summary?.pruned ?? 0),
+    queuedCovers: Number(finished.summary?.queuedCovers ?? 0),
+  }
 })
 .post('/artists/fetch-covers', async ctx => {
   const artists = await artistUtil.getArtists()

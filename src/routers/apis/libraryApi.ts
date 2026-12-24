@@ -1,5 +1,7 @@
 import Router from '@koa/router'
 import { library, ScanSseEvent } from '../../controller/library'
+import { libraryTasks } from '../../controller/libraryTasks'
+import type { TaskKind } from '../../types/libraryTask'
 import { musicFileHandler } from '../file'
 import { parsePagination, sanitizeSearchQuery } from '../../utils/security'
 
@@ -120,20 +122,30 @@ libraryApiRoute
       dirConcurrency?: number;
       statConcurrency?: number;
     }
-    const [scanning, finishCount] = await library.scan({
-      skipExist: body.skipExist,
-      skipDeleted: body.skipDeleted,
-      checkModified: body.checkModified,
-      pruneMissing: body.pruneMissing,
-      pruneOnly: body.pruneOnly,
-      dirConcurrency: body.dirConcurrency,
-      statConcurrency: body.statConcurrency,
+    const kind: TaskKind = body.pruneOnly
+      ? 'prune'
+      : body.pruneMissing
+        ? 'sync'
+        : 'scan'
+    const result = libraryTasks.start(kind, {
+      trigger: 'user',
+      scanConfig: {
+        skipExist: body.skipExist,
+        skipDeleted: body.skipDeleted,
+        checkModified: body.checkModified,
+        pruneMissing: body.pruneMissing,
+        pruneOnly: body.pruneOnly,
+        dirConcurrency: body.dirConcurrency,
+        statConcurrency: body.statConcurrency,
+      },
     })
+    void result
+    const status = library.getScanStatus()
     ctx.body = {
       isScan: true,
-      waiting: scanning.slice(0, 10),
-      finishCount,
-      status: library.getScanStatus(),
+      waiting: status.waiting,
+      finishCount: library.finishCount,
+      status,
     }
   } catch (e) {
     console.error('[api/scan] failed:', e)

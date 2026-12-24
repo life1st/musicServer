@@ -7,26 +7,32 @@ import { useAtom, useAtomValue, useStore } from 'jotai'
 import * as style from './SettingModal.module.less'
 import { ROUTES } from '../../consts'
 import {
-  scanAlbumsFromMusic,
-  scanLibrary,
-  type ScanConfig,
-  type ScanLogEntry,
-  type ScanStatus,
+  abortLibraryTask,
+  startLibraryTask,
+  type LibraryTask,
+  type TaskKind,
+  type TaskLogEntry,
+  type TaskState,
 } from '../../API'
 import {
+  currentTaskAtom,
   dynamicCoverAccentAtom,
+  lastTaskAtom,
   losslessTranscodeAtom,
-  scanLogsAtom,
-  scanModeAtom,
-  scanSseStateAtom,
-  scanStatusAtom,
   settingModalFocusLogsAtom,
   settingModalOpenAtom,
+  sseStateAtom,
+  taskLogsAtom,
   themeModeAtom,
-  type ScanMode,
   type SseState,
 } from '../../model/settings'
-import { formatScanSummary } from '../../hooks/useScanStream'
+import {
+  formatTaskProgress,
+  formatTaskSummary,
+  TASK_KIND_LABEL,
+  TASK_PHASE_LABEL,
+  TASK_TRIGGER_LABEL,
+} from '../../hooks/useLibraryTaskStream'
 import {
   applyThemeMode,
   saveDynamicCoverAccent,
@@ -46,10 +52,12 @@ const SSE_STATE_LABEL: Record<SseState, string> = {
   reconnecting: '重连中',
 }
 
-const SCAN_ERROR_LABEL: Record<ScanMode, string> = {
-  scan: '曲库扫描启动失败',
-  sync: '完整同步启动失败',
-  prune: '清理无效数据启动失败',
+const TASK_STATE_LABEL: Record<TaskState, string> = {
+  queued: '排队中',
+  running: '执行中',
+  done: '已完成',
+  failed: '失败',
+  aborted: '已中止',
 }
 
 const THEME_OPTIONS: Array<{ value: ThemeMode; label: string }> = [
@@ -92,23 +100,21 @@ export const SettingModal: React.FC = () => {
   const [themeMode, setThemeMode] = useAtom(themeModeAtom)
   const [dynamicCoverAccent, setDynamicCoverAccent] = useAtom(dynamicCoverAccentAtom)
   const [losslessTranscode, setLosslessTranscode] = useAtom(losslessTranscodeAtom)
-  const [scanStatus, setScanStatus] = useAtom(scanStatusAtom)
-  const [scanMode, setScanMode] = useAtom(scanModeAtom)
-  const logs = useAtomValue(scanLogsAtom)
-  const sseState = useAtomValue(scanSseStateAtom)
+  const [currentTask, setCurrentTask] = useAtom(currentTaskAtom)
+  const lastTask = useAtomValue(lastTaskAtom)
+  const logs = useAtomValue(taskLogsAtom)
+  const sseState = useAtomValue(sseStateAtom)
 
   const [logsOpen, setLogsOpen] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
-  const [albumScanning, setAlbumScanning] = useState(false)
-  const [artistScanning, setArtistScanning] = useState(false)
+  const [submittingKind, setSubmittingKind] = useState<TaskKind | null>(null)
+  const [abortingTaskId, setAbortingTaskId] = useState<string | null>(null)
   const [userId, setUserId] = useState(() => readStorage(USER_ID_KEY))
 
   const logBoxRef = useRef<HTMLDivElement | null>(null)
-  const isMaintenanceBusyRef = useRef(false)
+  const submittingKindRef = useRef<TaskKind | null>(null)
 
-  const isScanning = Boolean(scanStatus?.isScanning)
-  const isMaintenanceBusy = isScanning || albumScanning || artistScanning
-  isMaintenanceBusyRef.current = isMaintenanceBusy
+  const isMaintenanceBusy = Boolean(currentTask) || submittingKind !== null
 
   useEffect(() => {
     if (!open) return
@@ -157,37 +163,44 @@ export const SettingModal: React.FC = () => {
     saveLosslessTranscode(next)
   }
 
-  const applyHttpScanStatus = (nextStatus: ScanStatus | undefined) => {
-    if (!nextStatus) return
-    setScanStatus((prev) => {
-      if (
-        prev &&
-        !prev.isScanning &&
-        nextStatus.isScanning &&
-        prev.scanId &&
-        prev.scanId === nextStatus.scanId
-      ) {
-        return prev
-      }
-      return nextStatus
-    })
-  }
-
-  const startScan = async (mode: ScanMode, config: ScanConfig) => {
-    if (isMaintenanceBusyRef.current || store.get(scanStatusAtom)?.isScanning) return
-    setScanMode(mode)
+  const startTask = async (kind: TaskKind) => {
+    const existing = store.get(currentTaskAtom)
+    if (existing) {
+      toast({ text: `已有任务在运行：${TASK_KIND_LABEL[existing.kind]}`, type: 'warning' })
+      return
+    }
+    if (submittingKindRef.current) return
+    submittingKindRef.current = kind
+    setSubmittingKind(kind)
     setLogsOpen(true)
     try {
-      const resp = await scanLibrary(config)
-      applyHttpScanStatus(resp?.data?.status as ScanStatus | undefined)
-    } catch {
-      setScanMode('scan')
-      toast({ text: SCAN_ERROR_LABEL[mode] })
+      const resp = await startLibraryTask(kind)
+      const task = resp?.data?.task
+      // Guard against fast tasks whose SSE task.done arrived before this HTTP 202 response
+      if (task && store.get(lastTaskAtom)?.taskId !== task.taskId) {
+        setCurrentTask(task)
+      }
+    } catch (err) {
+      if (axios.isAxiosError(err) && err.response?.status === 409) {
+        const running = (err.response.data as { current?: LibraryTask } | undefined)?.current
+        if (running) {
+          setCurrentTask(running)
+        }
+        toast({
+          text: running ? `已有任务在运行：${TASK_KIND_LABEL[running.kind]}` : '已有任务在运行',
+          type: 'warning',
+        })
+      } else {
+        toast({ text: `${TASK_KIND_LABEL[kind]}启动失败`, type: 'error' })
+      }
+    } finally {
+      submittingKindRef.current = null
+      setSubmittingKind(null)
     }
   }
 
   const handleScanLibrary = () => {
-    void startScan('scan', { pruneMissing: false })
+    void startTask('scan')
   }
 
   const handleFullSync = () => {
@@ -198,7 +211,7 @@ export const SettingModal: React.FC = () => {
         {
           text: '开始完整同步',
           action: () => {
-            void startScan('sync', { pruneMissing: true })
+            void startTask('sync')
           },
         },
         {
@@ -217,11 +230,7 @@ export const SettingModal: React.FC = () => {
         {
           text: '开始清理',
           action: () => {
-            void startScan('prune', {
-              pruneOnly: true,
-              pruneMissing: true,
-              checkModified: false,
-            })
+            void startTask('prune')
           },
         },
         {
@@ -232,31 +241,37 @@ export const SettingModal: React.FC = () => {
     })
   }
 
-  const handleScanAlbums = async () => {
-    if (isMaintenanceBusy) return
-    setAlbumScanning(true)
-    try {
-      await scanAlbumsFromMusic()
-      toast({ text: '已开始在后台重建专辑索引' })
-    } catch {
-      toast({ text: '专辑索引重建失败' })
-    } finally {
-      setAlbumScanning(false)
-    }
+  const handleRebuildAlbums = () => {
+    void startTask('rebuild_albums')
   }
 
-  const handleScanArtists = async () => {
-    if (isMaintenanceBusy) return
-    setArtistScanning(true)
+  const handleRebuildArtists = () => {
+    void startTask('rebuild_artists')
+  }
+
+  const handleViewProgress = () => {
+    setLogsOpen(true)
+    window.setTimeout(() => {
+      if (logBoxRef.current) {
+        logBoxRef.current.scrollTop = logBoxRef.current.scrollHeight
+      }
+    }, 0)
+  }
+
+  const handleAbortTask = async () => {
+    const target = store.get(currentTaskAtom)
+    if (!target || abortingTaskId === target.taskId) return
+    setAbortingTaskId(target.taskId)
     try {
-      const resp = await axios.post('/api/artists/scan')
-      const total = resp.data?.total ?? 0
-      const queued = resp.data?.queuedCovers ?? 0
-      toast({ text: `歌手重建完成（${total} 位，后台刮削 ${queued} 个头像）` })
-    } catch {
-      toast({ text: '歌手重建失败' })
+      await abortLibraryTask(target.taskId)
+    } catch (err) {
+      if (axios.isAxiosError(err) && (err.response?.status === 404 || err.response?.status === 409)) {
+        toast({ text: '任务已结束', type: 'info' })
+      } else {
+        toast({ text: '中止请求失败', type: 'error' })
+      }
     } finally {
-      setArtistScanning(false)
+      setAbortingTaskId((prev) => (prev === target.taskId ? null : prev))
     }
   }
 
@@ -274,11 +289,21 @@ export const SettingModal: React.FC = () => {
     return null
   }
 
-  const logLevelClass = (level: ScanLogEntry['level']) => {
+  const logLevelClass = (level: TaskLogEntry['level']) => {
     if (level === 'error') return style.logError
     if (level === 'warn') return style.logWarn
     return style.logInfo
   }
+
+  const activePhaseLabel = currentTask
+    ? TASK_PHASE_LABEL[currentTask.phase] || currentTask.phase
+    : ''
+  const activeProgressText = currentTask ? formatTaskProgress(currentTask) : ''
+  const activeTotal = currentTask?.progress?.total ?? 0
+  const activeDone = currentTask?.progress?.done ?? 0
+  const activePercent = activeTotal > 0 ? Math.min(100, Math.max(0, Math.round((activeDone / activeTotal) * 100))) : 0
+
+  const lastSummaryText = lastTask ? formatTaskSummary(lastTask) : ''
 
   return createPortal(
     <div
@@ -380,14 +405,52 @@ export const SettingModal: React.FC = () => {
               <div className={style.rowColumn}>
                 <div className={style.rowInfo}>
                   <span className={style.rowLabel}>扫描曲库</span>
-                  <span className={style.rowDesc}>
-                    {isScanning && scanStatus
-                      ? `${scanStatus.phase} | 发现 ${scanStatus.discovered} | 进度 ${scanStatus.processed}/${scanStatus.queued} | 跳过 ${scanStatus.skipped}`
-                      : scanStatus?.lastFinishedAt
-                        ? `上次扫描：${formatScanSummary(scanStatus)}`
+                  {!currentTask && (
+                    <span className={style.rowDesc}>
+                      {lastTask
+                        ? `上次：${TASK_KIND_LABEL[lastTask.kind]}（${TASK_STATE_LABEL[lastTask.state]}）${lastSummaryText ? ` · ${lastSummaryText}` : ''}`
                         : '增量扫描音乐目录并更新元信息'}
-                  </span>
+                    </span>
+                  )}
                 </div>
+
+                {currentTask && (
+                  <div className={style.activeTaskBanner}>
+                    <div className={style.activeTaskHeader}>
+                      <div className={style.activeTaskInfo}>
+                        <span className={style.activeTaskDot} />
+                        <span className={style.activeTaskTitle}>
+                          正在执行：{TASK_KIND_LABEL[currentTask.kind]}（{TASK_TRIGGER_LABEL[currentTask.trigger]}）
+                        </span>
+                      </div>
+                      <span className={style.activeTaskProgress}>
+                        {activeProgressText ? `${activePhaseLabel} ${activeProgressText}` : activePhaseLabel}
+                      </span>
+                    </div>
+                    {activeTotal > 0 && (
+                      <div className={style.activeTaskTrack}>
+                        <div className={style.activeTaskFill} style={{ width: `${activePercent}%` }} />
+                      </div>
+                    )}
+                    <div className={style.btnRow}>
+                      <button
+                        type="button"
+                        className={style.btnSecondary}
+                        onClick={handleViewProgress}
+                      >
+                        查看进度
+                      </button>
+                      <button
+                        type="button"
+                        className={style.btnDanger}
+                        disabled={abortingTaskId === currentTask.taskId}
+                        onClick={handleAbortTask}
+                      >
+                        {abortingTaskId === currentTask.taskId ? '中止中...' : '中止'}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div className={style.btnRow}>
                   <button
@@ -396,7 +459,7 @@ export const SettingModal: React.FC = () => {
                     disabled={isMaintenanceBusy}
                     onClick={handleScanLibrary}
                   >
-                    {isScanning && scanMode === 'scan' ? '扫描中...' : '扫描新增与变更'}
+                    {currentTask?.kind === 'scan' || submittingKind === 'scan' ? '扫描中...' : '扫描新增与变更'}
                   </button>
                   <button
                     type="button"
@@ -404,7 +467,7 @@ export const SettingModal: React.FC = () => {
                     disabled={isMaintenanceBusy}
                     onClick={handleFullSync}
                   >
-                    {isScanning && scanMode === 'sync' ? '同步中...' : '完整同步'}
+                    {currentTask?.kind === 'sync' || submittingKind === 'sync' ? '同步中...' : '完整同步'}
                   </button>
                   <button
                     type="button"
@@ -429,7 +492,7 @@ export const SettingModal: React.FC = () => {
                     </div>
                     <div className={style.logPanel} ref={logBoxRef}>
                       {logs.length === 0 ? (
-                        <div className={style.logEmpty}>暂无扫描日志</div>
+                        <div className={style.logEmpty}>暂无任务日志</div>
                       ) : (
                         logs.map((entry) => (
                           <div
@@ -437,7 +500,7 @@ export const SettingModal: React.FC = () => {
                             className={cls(style.logLine, logLevelClass(entry.level))}
                           >
                             <span className={style.logMeta}>
-                              [{formatLogTime(entry.ts)}] [{entry.phase}]
+                              [{formatLogTime(entry.ts)}] [{TASK_KIND_LABEL[entry.kind] || entry.kind}] [{TASK_PHASE_LABEL[entry.phase] || entry.phase}]
                             </span>{' '}
                             <span>{entry.message}</span>
                             {entry.path && (
@@ -478,7 +541,7 @@ export const SettingModal: React.FC = () => {
                       disabled={isMaintenanceBusy}
                       onClick={handlePruneLibrary}
                     >
-                      {isScanning && scanMode === 'prune' ? '清理中...' : '仅清理失效记录'}
+                      {currentTask?.kind === 'prune' || submittingKind === 'prune' ? '清理中...' : '仅清理失效记录'}
                     </button>
                   </div>
 
@@ -491,9 +554,9 @@ export const SettingModal: React.FC = () => {
                       type="button"
                       className={style.btnSecondary}
                       disabled={isMaintenanceBusy}
-                      onClick={handleScanAlbums}
+                      onClick={handleRebuildAlbums}
                     >
-                      {albumScanning ? '处理中...' : '执行重建'}
+                      {currentTask?.kind === 'rebuild_albums' || submittingKind === 'rebuild_albums' ? '重建中...' : '执行重建'}
                     </button>
                   </div>
 
@@ -506,9 +569,9 @@ export const SettingModal: React.FC = () => {
                       type="button"
                       className={style.btnSecondary}
                       disabled={isMaintenanceBusy}
-                      onClick={handleScanArtists}
+                      onClick={handleRebuildArtists}
                     >
-                      {artistScanning ? '处理中...' : '执行重建'}
+                      {currentTask?.kind === 'rebuild_artists' || submittingKind === 'rebuild_artists' ? '重建中...' : '执行重建'}
                     </button>
                   </div>
 

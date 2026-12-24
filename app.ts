@@ -9,6 +9,7 @@ import { staticHandler } from './src/routers/static'
 import { errorHandler } from './src/middleware/errorHandler'
 import { authMiddleware } from './src/middleware/auth'
 import { library } from './src/controller/library'
+import { libraryTasks } from './src/controller/libraryTasks'
 
 const app = new Koa()
 
@@ -55,7 +56,10 @@ const scanIntervalMin = rawScanIntervalMin ? Number.parseInt(rawScanIntervalMin,
 let scanTimer: NodeJS.Timeout | null = null
 if (Number.isFinite(scanIntervalMin) && scanIntervalMin > 0) {
     scanTimer = setInterval(() => {
-        void library.scan({ skipExist: true, skipDeleted: true, checkModified: true })
+        void libraryTasks.start('scan', {
+            trigger: 'schedule',
+            scanConfig: { skipExist: true, skipDeleted: true, checkModified: true },
+        })
     }, scanIntervalMin * 60_000)
     scanTimer.unref()
 }
@@ -71,6 +75,8 @@ const shutdown = (signal: string) => {
         clearInterval(scanTimer)
         scanTimer = null
     }
+    libraryTasks.abort()
+    libraryTasks.closeSseClients()
     library.stopScan()
     library.closeSseClients()
     const forceTimer = setTimeout(() => {

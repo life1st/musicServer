@@ -2,14 +2,14 @@ import * as React from 'react'
 import * as style from './styles/Artists.module.less'
 import axios from 'axios'
 import { useNavigate } from 'react-router-dom'
-import { useSetAtom } from 'jotai'
+import { useAtomValue, useSetAtom } from 'jotai'
 import Cover from '../Components/Cover'
 import { Scroller } from '../Components/Scroller'
 import { ROUTES } from '../consts'
 import Navibar from '../Components/Navibar'
 import { artistState } from '../model/artistEditor'
 import { useCalColumn } from '../hooks/useCalColumn'
-import { settingModalOpenAtom } from '../model/settings'
+import { artistRefreshKeyAtom, settingModalOpenAtom } from '../model/settings'
 
 const { useState, useEffect, useRef, useCallback } = React
 
@@ -29,6 +29,7 @@ const Artists = () => {
   const naviTo = useNavigate()
   const setArtistState = useSetAtom(artistState)
   const setSettingModalOpen = useSetAtom(settingModalOpenAtom)
+  const artistRefreshKey = useAtomValue(artistRefreshKeyAtom)
   const [artists, setArtists] = useState<ArtistItem[]>([])
   const [sortBy, setSortBy] = useState<SortMode>('pinyin')
   const [albumArtistsOnly, setAlbumArtistsOnly] = useState(false)
@@ -60,7 +61,7 @@ const Artists = () => {
 
   useEffect(() => {
     fetchArtists()
-  }, [fetchArtists])
+  }, [fetchArtists, artistRefreshKey])
 
   useEffect(() => {
     if (!showIssues) return
@@ -70,7 +71,7 @@ const Artists = () => {
         setIssuesTotal(resp.data.total ?? resp.data.items.length)
       }
     }).catch(() => {})
-  }, [showIssues])
+  }, [showIssues, artistRefreshKey])
 
   const handleOpenArtist = (artist: ArtistItem) => {
     const id = artist.artistId || encodeURIComponent(artist.name)

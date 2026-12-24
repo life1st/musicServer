@@ -1,5 +1,6 @@
 import Router from '@koa/router'
 import { album } from '../../controller/album'
+import { libraryTasks } from '../../controller/libraryTasks'
 import { excludeProps } from '../../utils/obj'
 import { albumCoverFileHandler } from '../file'
 import { parsePagination, sanitizeSearchQuery } from '../../utils/security'
@@ -8,8 +9,12 @@ const albumApiRoute = new Router()
 
 albumApiRoute
 .post('/album_scan', async ctx => {
-  const result = album.createAlbumFromLibrary()
-  void result
+  const result = libraryTasks.start('rebuild_albums', { trigger: 'user' })
+  if ('error' in result) {
+    ctx.status = 409
+    ctx.body = { error: 'busy', current: result.current }
+    return
+  }
   ctx.body = { status: 'ok' }
 })
 .get('/album_cover/:albumId', albumCoverFileHandler)
