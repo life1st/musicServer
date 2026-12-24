@@ -1,4 +1,5 @@
 import * as React from 'react'
+import cls from 'classnames'
 import * as style from './Confirm.module.less'
 import { mountModal } from './portal'
 
@@ -9,11 +10,13 @@ interface Option {
 
 const Confirm = ({
   title,
+  content,
   options,
   resolve,
   dispose,
 }: {
   title: string;
+  content?: React.ReactNode;
   options: Option[];
   resolve: (result: boolean) => void;
   dispose: () => void;
@@ -23,9 +26,10 @@ const Confirm = ({
     dispose()
   }
   return (
-    <div className={style.mask} onClick={() => close(true)}>
-      <div className={style.confirm} onClick={e => e.stopPropagation()}>
+    <div className={style.mask} onClick={() => close(false)}>
+      <div className={cls(style.confirm, content && style.confirmWide)} onClick={e => e.stopPropagation()}>
         {title ? <p className={style.title}>{title}</p> : null}
+        {content ? <div className={style.content}>{content}</div> : null}
         <ul>
           {options.map(op => (
             <li
@@ -48,16 +52,18 @@ const Confirm = ({
 export const confirm = (config: {
   unmountDelay?: number;
   title?: string;
+  content?: React.ReactNode;
   options: Option[];
 }) => {
   const {
     unmountDelay = 100,
     title = '',
+    content,
     options = [],
   } = config || {}
   return mountModal<boolean>(
     ({ resolve, dispose }) => (
-      <Confirm title={title} options={options} resolve={resolve} dispose={dispose} />
+      <Confirm title={title} content={content} options={options} resolve={resolve} dispose={dispose} />
     ),
     unmountDelay,
   )

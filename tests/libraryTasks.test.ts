@@ -182,7 +182,7 @@ const main = async () => {
     const { AlbumModel } = require('../src/model/albumModel') as typeof import('../src/model/albumModel')
     const { Album } = require('../src/controller/album') as typeof import('../src/controller/album')
     const { ArtistsUtil } = require('../src/utils/artists') as typeof import('../src/utils/artists')
-    const { library } = require('../src/controller/library') as typeof import('../src/controller/library')
+    const { library, computePruneCandidates } = require('../src/controller/library') as typeof import('../src/controller/library')
     const { album } = require('../src/controller/album') as typeof import('../src/controller/album')
     const { artistUtil } = require('../src/utils/artists') as typeof import('../src/utils/artists')
     const { artistCoverFetcher } = require('../src/utils/artistCoverProvider') as typeof import('../src/utils/artistCoverProvider')
@@ -474,6 +474,13 @@ const main = async () => {
                 const curJson = await curRes.json() as { current: { taskId: string } | null; last: any }
                 assert.strictEqual(curJson.current?.taskId, startedJson.task.taskId)
 
+                // GET prune-preview while busy -> 409 {error:'busy', current}
+                const previewBusyRes = await fetch(`${base}/api/library/prune-preview`)
+                assert.strictEqual(previewBusyRes.status, 409)
+                const previewBusyJson = await previewBusyRes.json() as { error: string; current: { taskId: string } }
+                assert.strictEqual(previewBusyJson.error, 'busy')
+                assert.strictEqual(previewBusyJson.current.taskId, startedJson.task.taskId)
+
                 // SSE snapshot + abort + task.done
                 const ac = new AbortController()
                 const sseRes = await fetch(`${base}/api/library/tasks/events`, { signal: ac.signal })
@@ -520,6 +527,24 @@ const main = async () => {
                 const doneEv = seen.find(e => e.event === 'task.done')
                 assert.ok(doneEv)
                 assert.strictEqual(doneEv!.data.task.state, 'aborted')
+
+                // GET prune-preview when idle -> 200
+                const previewIdleRes = await fetch(`${base}/api/library/prune-preview`)
+                assert.strictEqual(previewIdleRes.status, 200)
+                const previewIdleJson = await previewIdleRes.json() as {
+                    missing: number;
+                    ignored: number;
+                    corrupt: number;
+                    total: number;
+                    discovered: number;
+                    samples: string[];
+                }
+                assert.strictEqual(typeof previewIdleJson.missing, 'number')
+                assert.strictEqual(typeof previewIdleJson.ignored, 'number')
+                assert.strictEqual(typeof previewIdleJson.corrupt, 'number')
+                assert.strictEqual(typeof previewIdleJson.total, 'number')
+                assert.strictEqual(typeof previewIdleJson.discovered, 'number')
+                assert.ok(Array.isArray(previewIdleJson.samples))
 
                 // Legacy /api/album_scan when idle -> 200 {status:'ok'}
                 const legacyAlbOk = await fetch(`${base}/api/album_scan`, { method: 'POST' })
@@ -611,6 +636,228 @@ const main = async () => {
             const abortedRebuild = await util.rebuildFromLibrary({ signal: ac.signal })
             assert.strictEqual(abortedRebuild.aborted, true)
             assert.strictEqual((await util.getArtists()).length, 1)
+        })
+
+        await runTest('computePruneCandidates: classifies ignored/corrupt/missing and handles skippedReason', () => {
+            const root = '/tmp/music-lib'
+            const existingMap = new Map([
+                [`${root}/keep.mp3`, { id: 'k1', albumId: 'a1' }],
+                [`${root}/._hidden.mp3`, { id: 'h1', albumId: 'a1' }],
+                [`${root}/@eaDir/meta.mp3`, { id: '', albumId: 'a1' }], // ignored takes precedence over corrupt
+                [`${root}/ghost.mp3`, { id: '   ', albumId: 'a2' }],
+                [`${root}/ghost-on-disk.mp3`, { id: '', albumId: 'a2' }], // discovered -> not corrupt
+                [`${root}/missing1.mp3`, { id: 'm1', albumId: 'a3' }],
+                [`${root}/missing2.mp3`, { id: 'm2', albumId: 'a3' }],
+            ])
+            const discovered = new Set([`${root}/keep.mp3`, `${root}/ghost-on-disk.mp3`])
+
+            // 1. Normal pruneMissing=true
+            const normal = computePruneCandidates(existingMap, discovered, {
+                musicDir: root,
+                rootReadable: true,
+                dirErrorsCount: 0,
+                pruneMissing: true,
+            })
+            assert.strictEqual(normal.skippedReason, undefined)
+            assert.deepStrictEqual(normal.counts, { ignored: 2, corrupt: 1, missing: 2 })
+            assert.strictEqual(normal.toRemove.size, 5)
+            assert.strictEqual(normal.toRemove.get(`${root}/._hidden.mp3`)?.reason, 'ignored')
+            assert.strictEqual(normal.toRemove.get(`${root}/@eaDir/meta.mp3`)?.reason, 'ignored')
+            assert.strictEqual(normal.toRemove.get(`${root}/ghost.mp3`)?.reason, 'corrupt')
+            assert.strictEqual(normal.toRemove.get(`${root}/missing1.mp3`)?.reason, 'missing')
+            assert.strictEqual(normal.toRemove.get(`${root}/missing2.mp3`)?.reason, 'missing')
+
+            // 2. dirErrorsCount > 0 skips missing and sets skippedReason
+            const withDirErr = computePruneCandidates(existingMap, discovered, {
+                musicDir: root,
+                rootReadable: true,
+                dirErrorsCount: 3,
+                pruneMissing: true,
+            })
+            assert.strictEqual(
+                withDirErr.skippedReason,
+                '有 3 个目录读取失败，为避免误删已跳过清理失效曲目',
+            )
+            assert.deepStrictEqual(withDirErr.counts, { ignored: 2, corrupt: 1, missing: 0 })
+            assert.strictEqual(withDirErr.toRemove.has(`${root}/missing1.mp3`), false)
+
+            // 3. !rootReadable skips corrupt and missing and sets skippedReason
+            const unreadable = computePruneCandidates(existingMap, discovered, {
+                musicDir: root,
+                rootReadable: false,
+                dirErrorsCount: 1,
+                pruneMissing: true,
+            })
+            assert.strictEqual(unreadable.skippedReason, '音乐目录不可读，已跳过清理')
+            assert.deepStrictEqual(unreadable.counts, { ignored: 2, corrupt: 0, missing: 0 })
+            assert.strictEqual(unreadable.toRemove.has(`${root}/ghost.mp3`), false)
+            assert.strictEqual(unreadable.toRemove.has(`${root}/missing1.mp3`), false)
+
+            // 4. pruneMissing=false does not populate skippedReason or missing
+            const noPrune = computePruneCandidates(existingMap, discovered, {
+                musicDir: root,
+                rootReadable: false,
+                dirErrorsCount: 2,
+                pruneMissing: false,
+            })
+            assert.strictEqual(noPrune.skippedReason, undefined)
+            assert.deepStrictEqual(noPrune.counts, { ignored: 2, corrupt: 0, missing: 0 })
+        })
+
+        await runTest('library.previewPrune: read-only, counts missing/ignored/corrupt, caps samples at 20', async () => {
+            const previewRoot = path.join(tmpRoot, 'preview_music')
+            const keepDir = path.join(previewRoot, 'KeepArtist', 'KeepAlbum')
+            await fs.mkdir(keepDir, { recursive: true })
+            const keepPath = path.join(keepDir, 'keep.mp3')
+            await fs.writeFile(keepPath, Buffer.alloc(32, 7))
+
+            // Start from a clean library DB state for accurate counts
+            const beforeAll = await libraryModel.getAllPathMeta()
+            await libraryModel.deleteByIds(Array.from(beforeAll.values()).map(v => v.id).filter(Boolean))
+            await libraryModel.deleteByPaths(Array.from(beforeAll.keys()))
+
+            const ignoredPath = path.join(previewRoot, 'KeepArtist', '._ignored.mp3')
+            const corruptPath = path.join(previewRoot, 'Corrupt', 'empty-id.mp3')
+            const missingTracks = Array.from({ length: 25 }, (_, i) => ({
+                id: `prev-miss-${i}`,
+                path: path.join(previewRoot, 'Missing', `gone-${i}.mp3`),
+                title: `Gone ${i}`,
+                artist: 'Missing',
+                album: 'Gone',
+                genre: 'Pop',
+                size: 10,
+                extraInfo: {},
+            }))
+
+            await libraryModel.bulkInsert([
+                {
+                    id: 'prev-keep',
+                    path: keepPath,
+                    title: 'Keep',
+                    artist: 'KeepArtist',
+                    album: 'KeepAlbum',
+                    genre: 'Pop',
+                    size: 32,
+                    extraInfo: {},
+                },
+                {
+                    id: 'prev-ignored',
+                    path: ignoredPath,
+                    title: 'Ignored',
+                    artist: 'KeepArtist',
+                    album: 'KeepAlbum',
+                    genre: 'Pop',
+                    size: 10,
+                    extraInfo: {},
+                },
+                ...missingTracks,
+            ])
+            await (libraryModel as any).db.insertAsync({
+                id: '',
+                path: corruptPath,
+                title: 'Corrupt',
+                artist: 'Corrupt',
+                album: 'Corrupt',
+                genre: '',
+                size: 10,
+                extraInfo: {},
+            })
+
+            const countBefore = (await libraryModel.getAllPathMeta()).size
+            assert.strictEqual(countBefore, 28)
+
+            const preview = await library.previewPrune({ musicDir: previewRoot })
+            assert.strictEqual(preview.discovered, 1)
+            assert.strictEqual(preview.ignored, 1)
+            assert.strictEqual(preview.corrupt, 1)
+            assert.strictEqual(preview.missing, 25)
+            assert.strictEqual(preview.total, 27)
+            assert.strictEqual(preview.skippedReason, undefined)
+            assert.strictEqual(preview.samples.length, 20)
+            assert.ok(preview.samples.every(s => !s.startsWith(previewRoot)))
+
+            // DB must remain completely untouched
+            const countAfter = (await libraryModel.getAllPathMeta()).size
+            assert.strictEqual(countAfter, countBefore)
+
+            // Non-existent root dir returns skippedReason and keeps missing=0
+            const unreadablePreview = await library.previewPrune({ musicDir: path.join(tmpRoot, 'no-such-music-dir') })
+            assert.strictEqual(unreadablePreview.skippedReason, '音乐目录不可读，已跳过清理')
+            assert.strictEqual(unreadablePreview.missing, 0)
+            assert.strictEqual((await libraryModel.getAllPathMeta()).size, countBefore)
+        })
+
+        await runTest('skippedPruneReason: propagates to LibraryTask for sync (stub + unreadable subdir)', async () => {
+            // 1. Stub propagation + clearing on subsequent task
+            const reason = '有 1 个目录读取失败，为避免误删已跳过清理失效曲目'
+            const { deps } = createStubDeps()
+            let callIdx = 0
+            deps.library.runScan = async () => {
+                callIdx++
+                return makeScanStatus({
+                    isScanning: false,
+                    phase: 'idle',
+                    discovered: 1,
+                    ...(callIdx === 1
+                        ? {
+                            errors: [{ path: '/music/locked', error: 'EACCES: permission denied' }],
+                            skippedPruneReason: reason,
+                        }
+                        : {}),
+                })
+            }
+            const executor = new LibraryTaskExecutor(deps)
+            const syncStarted = executor.start('sync')
+            assert.ok(syncStarted.ok)
+            const syncDone = await syncStarted.done
+            assert.strictEqual(syncDone.skippedPruneReason, reason)
+            assert.strictEqual(executor.getLast()?.skippedPruneReason, reason)
+
+            const scanStarted = executor.start('scan')
+            assert.ok(scanStarted.ok)
+            const scanDone = await scanStarted.done
+            assert.strictEqual(scanDone.skippedPruneReason, undefined)
+
+            // 2. Real unreadable subdir via chmod (when running non-root)
+            const root = path.join(tmpRoot, 'unreadable_subdir_test')
+            const lockedDir = path.join(root, 'locked')
+            await fs.mkdir(lockedDir, { recursive: true })
+            const existingBefore = await libraryModel.getAllPathMeta()
+            await libraryModel.deleteByIds(Array.from(existingBefore.values()).map(v => v.id).filter(Boolean))
+            await libraryModel.deleteByPaths(Array.from(existingBefore.keys()))
+            const missingInRoot = path.join(root, 'missing-keep.mp3')
+            await libraryModel.bulkInsert([
+                {
+                    id: 'keep-on-err',
+                    path: missingInRoot,
+                    title: 'Keep On Dir Err',
+                    artist: 'A',
+                    album: 'B',
+                    genre: '',
+                    size: 10,
+                    extraInfo: {},
+                },
+            ])
+
+            const isRoot = typeof process.getuid === 'function' && process.getuid() === 0
+            if (!isRoot) {
+                await fs.chmod(lockedDir, 0o000)
+                try {
+                    const realExec = new LibraryTaskExecutor()
+                    const realSync = realExec.start('sync', { scanConfig: { musicDir: root, workerCount: 1 } })
+                    assert.ok(realSync.ok)
+                    const doneTask = await realSync.done
+                    assert.strictEqual(
+                        doneTask.skippedPruneReason,
+                        '有 1 个目录读取失败，为避免误删已跳过清理失效曲目',
+                    )
+                    assert.ok((doneTask.errors?.length ?? 0) >= 1)
+                    // Missing record must NOT have been pruned
+                    assert.strictEqual((await libraryModel.getMusicBy({ path: missingInRoot })).length, 1)
+                } finally {
+                    await fs.chmod(lockedDir, 0o755)
+                }
+            }
         })
     } finally {
         await fs.rm(tmpRoot, { recursive: true, force: true })

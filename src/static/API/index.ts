@@ -1,10 +1,11 @@
 import axios from 'axios'
 import { Album } from '../../types/Album'
 import { Music } from '../../types/Music'
-import type { LibraryTask, TaskKind } from '../../types/libraryTask'
+import type { LibraryTask, PrunePreview, TaskKind } from '../../types/libraryTask'
 
 export type {
     LibraryTask,
+    PrunePreview,
     TaskError,
     TaskKind,
     TaskLogEntry,
@@ -79,6 +80,10 @@ export const abortLibraryTask = (taskId: string) => {
 
 export const getLibraryTasks = () => {
     return axios.get<{ current: LibraryTask | null; last: LibraryTask | null }>('/api/library/tasks/current')
+}
+
+export const getPrunePreview = () => {
+    return axios.get<PrunePreview>('/api/library/prune-preview')
 }
 
 export const getLibrary = (pageNum: number) => {

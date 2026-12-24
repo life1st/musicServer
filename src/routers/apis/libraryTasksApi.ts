@@ -1,4 +1,5 @@
 import Router from '@koa/router'
+import { library } from '../../controller/library'
 import { libraryTasks } from '../../controller/libraryTasks'
 import { isTaskKind, type TaskSseEvent } from '../../types/libraryTask'
 
@@ -24,6 +25,15 @@ const parseAfterId = (rawHeader: unknown, rawQuery: unknown): number => {
 }
 
 libraryTasksApiRoute
+.get('/library/prune-preview', async ctx => {
+    const current = libraryTasks.getCurrent()
+    if (current) {
+        ctx.status = 409
+        ctx.body = { error: 'busy', current }
+        return
+    }
+    ctx.body = await library.previewPrune()
+})
 .get('/library/tasks/current', async ctx => {
     ctx.body = libraryTasks.getState()
 })

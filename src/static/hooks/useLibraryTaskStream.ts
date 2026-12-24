@@ -14,6 +14,9 @@ import {
   currentTaskAtom,
   lastTaskAtom,
   libraryRefreshKeyAtom,
+  settingModalFocusErrorsAtom,
+  settingModalFocusLogsAtom,
+  settingModalOpenAtom,
   sseStateAtom,
   taskLogsAtom,
 } from '../model/settings'
@@ -114,16 +117,19 @@ export const formatTaskDoneToast = (
   }
 
   const summary = task.summary || {}
-  const failed = Number(summary.failed ?? task.errors?.length ?? 0)
+  const failed = Number(summary.failed ?? 0)
+  const errorCount = task.errors?.length ?? 0
+  const hasIssues = failed > 0 || errorCount > 0
   if (task.kind === 'rebuild_albums') {
     const count = Number(summary.count ?? summary.total ?? task.progress?.done ?? 0)
     const deletedAlbums = Number(summary.deletedAlbums ?? 0)
     const extras: string[] = [`${count} 首`]
     if (deletedAlbums > 0) extras.push(`清理空专辑 ${deletedAlbums} 个`)
     if (failed > 0) extras.push(`${failed} 失败`)
+    else if (errorCount > 0) extras.push(`${errorCount} 项错误`)
     return {
       text: `专辑索引重建完成（${extras.join('，')}）`,
-      type: failed > 0 ? 'warning' : 'success',
+      type: hasIssues ? 'warning' : 'success',
     }
   }
   if (task.kind === 'rebuild_artists') {
@@ -131,9 +137,11 @@ export const formatTaskDoneToast = (
     const queuedCovers = Number(summary.queuedCovers ?? 0)
     const extras: string[] = [`${total} 位`]
     if (queuedCovers > 0) extras.push(`后台刮削 ${queuedCovers} 个头像`)
+    if (failed > 0) extras.push(`${failed} 失败`)
+    else if (errorCount > 0) extras.push(`${errorCount} 项错误`)
     return {
       text: `歌手索引重建完成（${extras.join('，')}）`,
-      type: failed > 0 ? 'warning' : 'success',
+      type: hasIssues ? 'warning' : 'success',
     }
   }
 
@@ -142,9 +150,13 @@ export const formatTaskDoneToast = (
     sync: '完整同步完成',
     prune: '清理失效记录完成',
   }
+  let summaryText = formatTaskSummary(task)
+  if (failed === 0 && errorCount > 0) {
+    summaryText = summaryText ? `${summaryText} · ${errorCount} 项错误` : `${errorCount} 项错误`
+  }
   return {
-    text: `${donePrefix[task.kind]}：${formatTaskSummary(task)}`,
-    type: failed > 0 ? 'warning' : 'success',
+    text: `${donePrefix[task.kind]}：${summaryText}`,
+    type: hasIssues ? 'warning' : 'success',
   }
 }
 
@@ -174,6 +186,9 @@ export const useLibraryTaskStream = () => {
   const setLastTask = useSetAtom(lastTaskAtom)
   const setLogs = useSetAtom(taskLogsAtom)
   const setSseState = useSetAtom(sseStateAtom)
+  const setSettingModalOpen = useSetAtom(settingModalOpenAtom)
+  const setSettingModalFocusLogs = useSetAtom(settingModalFocusLogsAtom)
+  const setSettingModalFocusErrors = useSetAtom(settingModalFocusErrorsAtom)
   const setLibraryRefreshKey = useSetAtom(libraryRefreshKeyAtom)
   const setAlbumRefreshKey = useSetAtom(albumRefreshKeyAtom)
   const setArtistRefreshKey = useSetAtom(artistRefreshKeyAtom)
@@ -212,12 +227,32 @@ export const useLibraryTaskStream = () => {
       observedRunningTaskIdsRef.current.delete(task.taskId)
       toastedTaskIdsRef.current.add(task.taskId)
       const { text, type } = formatTaskDoneToast(task)
-      toast({ text, type })
+      const errorCount = task.errors?.length ?? 0
+      const hasFailures = errorCount > 0 || task.state === 'failed' || Number(task.summary?.failed ?? 0) > 0
+      toast({
+        text,
+        type,
+        ...(hasFailures
+          ? {
+              action: {
+                label: '查看失败',
+                onClick: () => {
+                  if (errorCount > 0) {
+                    setSettingModalFocusErrors(true)
+                  } else {
+                    setSettingModalFocusLogs(true)
+                  }
+                  setSettingModalOpen(true)
+                },
+              },
+            }
+          : {}),
+      })
       if (task.state === 'done' || task.state === 'aborted') {
         refreshByKind(task.kind)
       }
     },
-    [refreshByKind]
+    [refreshByKind, setSettingModalFocusErrors, setSettingModalFocusLogs, setSettingModalOpen]
   )
 
   // 当 HTTP 202 先于 SSE 写入 currentTaskAtom 时同步记录，避免快任务漏掉完成 toast

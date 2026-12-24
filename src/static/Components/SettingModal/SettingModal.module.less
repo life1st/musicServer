@@ -363,6 +363,227 @@
   font-family: var(--font-mono);
 }
 
+.lastTaskCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background-color: var(--surface-elevated);
+}
+
+.lastTaskHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lastTaskTitleGroup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.lastTaskKind {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.triggerBadge {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  padding: 1px 7px;
+  line-height: 1.4;
+}
+
+.stateBadge {
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: var(--radius-pill);
+  padding: 2px 8px;
+  line-height: 1.4;
+  flex-shrink: 0;
+}
+
+.stateDone {
+  color: var(--success);
+  background-color: var(--success-soft);
+}
+
+.stateFailed {
+  color: var(--danger);
+  background-color: var(--danger-soft);
+}
+
+.stateAborted {
+  color: var(--warning);
+  background-color: var(--warning-soft);
+}
+
+.lastTaskMeta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+.metricsRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.metricChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: var(--radius-xs);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.metricValue {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.metricValueDanger {
+  color: var(--danger);
+}
+
+.warningBanner {
+  padding: 7px 10px;
+  border-radius: var(--radius-xs);
+  background-color: var(--warning-soft);
+  border: 1px solid var(--warning);
+  color: var(--warning);
+  font-size: 12px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.errorToggleBtn {
+  align-self: flex-start;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-xs);
+  background-color: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 3px 9px;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+
+  &:hover {
+    opacity: 0.88;
+  }
+}
+
+.errorList {
+  max-height: 160px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background-color: var(--surface);
+}
+
+.errorItem {
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.errorPath {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text);
+  word-break: break-all;
+}
+
+.errorMsg {
+  font-size: 11px;
+  color: var(--danger);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.previewConfirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+
+.previewSummary {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.previewNote {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.previewWarning {
+  padding: 6px 9px;
+  border-radius: var(--radius-xs);
+  background-color: var(--warning-soft);
+  border: 1px solid var(--warning);
+  color: var(--warning);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.previewSamples {
+  margin: 0;
+  padding: 6px 8px;
+  list-style: none;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background-color: var(--surface-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.previewSampleItem {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+  word-break: break-all;
+  line-height: 1.35;
+}
+
+.previewMore {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
 .collapseToggle {
   width: 100%;
   border: none;

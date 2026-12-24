@@ -71,6 +71,16 @@ export interface TaskSseEvent {
     data: unknown;
 }
 
+export interface PrunePreview {
+    missing: number;
+    ignored: number;
+    corrupt: number;
+    total: number;
+    discovered: number;
+    skippedReason?: string;
+    samples: string[];
+}
+
 export const TASK_KINDS: readonly TaskKind[] = [
     'scan',
     'sync',

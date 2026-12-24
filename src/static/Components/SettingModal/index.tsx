@@ -8,8 +8,11 @@ import * as style from './SettingModal.module.less'
 import { ROUTES } from '../../consts'
 import {
   abortLibraryTask,
+  getPrunePreview,
   startLibraryTask,
   type LibraryTask,
+  type PrunePreview,
+  type TaskError,
   type TaskKind,
   type TaskLogEntry,
   type TaskState,
@@ -19,6 +22,7 @@ import {
   dynamicCoverAccentAtom,
   lastTaskAtom,
   losslessTranscodeAtom,
+  settingModalFocusErrorsAtom,
   settingModalFocusLogsAtom,
   settingModalOpenAtom,
   sseStateAtom,
@@ -28,7 +32,6 @@ import {
 } from '../../model/settings'
 import {
   formatTaskProgress,
-  formatTaskSummary,
   TASK_KIND_LABEL,
   TASK_PHASE_LABEL,
   TASK_TRIGGER_LABEL,
@@ -45,6 +48,7 @@ import { toast } from '../ModalBox/Toast'
 const { useEffect, useRef, useState } = React
 
 const USER_ID_KEY = 'music_server_user_id'
+const CONFIRM_SAMPLE_LIMIT = 5
 
 const SSE_STATE_LABEL: Record<SseState, string> = {
   connecting: '连接中',
@@ -55,7 +59,7 @@ const SSE_STATE_LABEL: Record<SseState, string> = {
 const TASK_STATE_LABEL: Record<TaskState, string> = {
   queued: '排队中',
   running: '执行中',
-  done: '已完成',
+  done: '完成',
   failed: '失败',
   aborted: '已中止',
 }
@@ -66,10 +70,80 @@ const THEME_OPTIONS: Array<{ value: ThemeMode; label: string }> = [
   { value: 'dark', label: '深色' },
 ]
 
+const pad2 = (n: number) => String(n).padStart(2, '0')
+
 const formatLogTime = (ts: number) => {
   const d = new Date(ts)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`
+}
+
+const formatFinishedTime = (ts: number) => {
+  const now = Date.now()
+  const diffMs = Math.max(0, now - ts)
+  if (diffMs < 60_000) return '刚刚'
+  if (diffMs < 3_600_000) return `${Math.floor(diffMs / 60_000)} 分钟前`
+  const d = new Date(ts)
+  const today = new Date(now)
+  const sameDay =
+    d.getFullYear() === today.getFullYear() &&
+    d.getMonth() === today.getMonth() &&
+    d.getDate() === today.getDate()
+  if (sameDay) {
+    return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+  }
+  return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+}
+
+const formatDuration = (durationMs: number) => {
+  const ms = Math.max(0, Math.round(durationMs))
+  if (ms < 1000) return `${ms}ms`
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`
+  const totalSec = Math.floor(ms / 1000)
+  const mins = Math.floor(totalSec / 60)
+  const secs = totalSec % 60
+  return `${mins}m ${secs}s`
+}
+
+const formatTrimmedPath = (rawPath: string) => {
+  if (!rawPath) return ''
+  const isAbs = rawPath.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(rawPath)
+  if (!isAbs) return rawPath
+  const parts = rawPath.split(/[\\/]+/).filter(Boolean)
+  if (parts.length <= 3) return rawPath
+  return `…/${parts.slice(-3).join('/')}`
+}
+
+interface TaskMetric {
+  label: string;
+  value: number;
+  tone?: 'danger';
+}
+
+const getTaskMetrics = (task: LibraryTask): TaskMetric[] => {
+  const summary = task.summary || {}
+  if (task.kind === 'rebuild_albums') {
+    const failed = Number(summary.failed ?? task.errors?.length ?? 0)
+    return [
+      { label: '曲目数', value: Number(summary.count ?? summary.total ?? task.progress?.done ?? 0) },
+      { label: '清理空专辑', value: Number(summary.deletedAlbums ?? 0) },
+      { label: '失败', value: failed, ...(failed > 0 ? { tone: 'danger' as const } : {}) },
+    ]
+  }
+  if (task.kind === 'rebuild_artists') {
+    return [
+      { label: '歌手数', value: Number(summary.total ?? task.progress?.done ?? 0) },
+      { label: '清理', value: Number(summary.pruned ?? 0) },
+      { label: '头像入队', value: Number(summary.queuedCovers ?? 0) },
+    ]
+  }
+  const failed = Number(summary.failed ?? 0)
+  return [
+    { label: '新增', value: Number(summary.added ?? 0) },
+    { label: '更新', value: Number(summary.updated ?? 0) },
+    { label: '跳过', value: Number(summary.skipped ?? 0) },
+    { label: '清理', value: Number(summary.pruned ?? 0) },
+    { label: '失败', value: failed, ...(failed > 0 ? { tone: 'danger' as const } : {}) },
+  ]
 }
 
 const readStorage = (key: string): string => {
@@ -97,6 +171,7 @@ export const SettingModal: React.FC = () => {
   const store = useStore()
   const [open, setOpen] = useAtom(settingModalOpenAtom)
   const [focusLogs, setFocusLogs] = useAtom(settingModalFocusLogsAtom)
+  const [focusErrors, setFocusErrors] = useAtom(settingModalFocusErrorsAtom)
   const [themeMode, setThemeMode] = useAtom(themeModeAtom)
   const [dynamicCoverAccent, setDynamicCoverAccent] = useAtom(dynamicCoverAccentAtom)
   const [losslessTranscode, setLosslessTranscode] = useAtom(losslessTranscodeAtom)
@@ -107,14 +182,33 @@ export const SettingModal: React.FC = () => {
 
   const [logsOpen, setLogsOpen] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [activeErrorsOpen, setActiveErrorsOpen] = useState(false)
+  const [lastErrorsOpen, setLastErrorsOpen] = useState(false)
+  const [previewingKind, setPreviewingKind] = useState<'sync' | 'prune' | null>(null)
   const [submittingKind, setSubmittingKind] = useState<TaskKind | null>(null)
   const [abortingTaskId, setAbortingTaskId] = useState<string | null>(null)
   const [userId, setUserId] = useState(() => readStorage(USER_ID_KEY))
 
   const logBoxRef = useRef<HTMLDivElement | null>(null)
+  const activeErrorBoxRef = useRef<HTMLDivElement | null>(null)
+  const lastErrorBoxRef = useRef<HTMLDivElement | null>(null)
   const submittingKindRef = useRef<TaskKind | null>(null)
+  const previewingKindRef = useRef<'sync' | 'prune' | null>(null)
+  const openRef = useRef(open)
 
-  const isMaintenanceBusy = Boolean(currentTask) || submittingKind !== null
+  const isMaintenanceBusy = Boolean(currentTask) || submittingKind !== null || previewingKind !== null
+
+  useEffect(() => {
+    openRef.current = open
+  }, [open])
+
+  useEffect(() => {
+    setLastErrorsOpen(false)
+  }, [lastTask?.taskId])
+
+  useEffect(() => {
+    setActiveErrorsOpen(false)
+  }, [currentTask?.taskId])
 
   useEffect(() => {
     if (!open) return
@@ -123,7 +217,21 @@ export const SettingModal: React.FC = () => {
       setLogsOpen(true)
       setFocusLogs(false)
     }
-  }, [open, focusLogs, setFocusLogs])
+    if (focusErrors) {
+      if (currentTask?.errors?.length) {
+        setActiveErrorsOpen(true)
+        window.setTimeout(() => {
+          activeErrorBoxRef.current?.scrollIntoView({ block: 'nearest' })
+        }, 0)
+      } else if (lastTask?.errors?.length) {
+        setLastErrorsOpen(true)
+        window.setTimeout(() => {
+          lastErrorBoxRef.current?.scrollIntoView({ block: 'nearest' })
+        }, 0)
+      }
+      setFocusErrors(false)
+    }
+  }, [open, focusLogs, setFocusLogs, focusErrors, setFocusErrors, currentTask, lastTask])
 
   useEffect(() => {
     if (!open) return
@@ -203,15 +311,98 @@ export const SettingModal: React.FC = () => {
     void startTask('scan')
   }
 
-  const handleFullSync = () => {
-    if (isMaintenanceBusy) return
+  const renderPreviewContent = (preview: PrunePreview, kind: 'sync' | 'prune') => {
+    const samples = preview.samples.slice(0, CONFIRM_SAMPLE_LIMIT)
+    return (
+      <div className={style.previewConfirm}>
+        <div className={style.previewSummary}>
+          预计移除 {preview.total} 条记录（失效 {preview.missing} / 忽略 {preview.ignored} / 损坏 {preview.corrupt}）
+        </div>
+        {preview.skippedReason && (
+          <div className={style.previewWarning}>
+            {preview.skippedReason}，本次不会移除失效曲目记录。
+          </div>
+        )}
+        {samples.length > 0 && (
+          <ul className={style.previewSamples}>
+            {samples.map((samplePath, idx) => (
+              <li
+                key={`${samplePath}-${idx}`}
+                className={style.previewSampleItem}
+                title={samplePath}
+              >
+                {samplePath}
+              </li>
+            ))}
+            {preview.total > samples.length && (
+              <li className={style.previewMore}>…等共 {preview.total} 条</li>
+            )}
+          </ul>
+        )}
+        <div className={style.previewNote}>
+          {kind === 'sync'
+            ? '同时会扫描全部曲库的新增与变更文件。'
+            : '不会扫描新增文件。'}
+        </div>
+      </div>
+    )
+  }
+
+  const openDestructiveConfirm = async (kind: 'sync' | 'prune') => {
+    if (isMaintenanceBusy || previewingKindRef.current) return
+    const isSync = kind === 'sync'
+    const confirmOptionText = isSync ? '开始完整同步' : '开始清理'
+    const plainTitle = isSync
+      ? '完整同步将扫描全部曲库，并删除磁盘上已不存在的曲目记录，确定继续吗？'
+      : '仅清理失效记录将移除磁盘上已不存在的歌曲记录（不会扫描新增文件），确定继续吗？'
+
+    previewingKindRef.current = kind
+    setPreviewingKind(kind)
+    let preview: PrunePreview | null = null
+    try {
+      const resp = await getPrunePreview()
+      preview = resp?.data || null
+    } catch {
+      preview = null
+    } finally {
+      previewingKindRef.current = null
+      setPreviewingKind(null)
+    }
+
+    if (!openRef.current) return
+
+    if (preview && !isSync && preview.total === 0 && !preview.skippedReason) {
+      toast({ text: '没有需要清理的记录', type: 'info' })
+      return
+    }
+
+    if (preview) {
+      confirm({
+        title: isSync ? '确认执行完整同步？' : '确认清理失效记录？',
+        content: renderPreviewContent(preview, kind),
+        options: [
+          {
+            text: confirmOptionText,
+            action: () => {
+              void startTask(kind)
+            },
+          },
+          {
+            text: '取消',
+            action: () => {},
+          },
+        ],
+      })
+      return
+    }
+
     confirm({
-      title: '完整同步将扫描全部曲库，并删除磁盘上已不存在的曲目记录，确定继续吗？',
+      title: plainTitle,
       options: [
         {
-          text: '开始完整同步',
+          text: confirmOptionText,
           action: () => {
-            void startTask('sync')
+            void startTask(kind)
           },
         },
         {
@@ -222,23 +413,12 @@ export const SettingModal: React.FC = () => {
     })
   }
 
+  const handleFullSync = () => {
+    void openDestructiveConfirm('sync')
+  }
+
   const handlePruneLibrary = () => {
-    if (isMaintenanceBusy) return
-    confirm({
-      title: '仅清理失效记录将移除磁盘上已不存在的歌曲记录（不会扫描新增文件），确定继续吗？',
-      options: [
-        {
-          text: '开始清理',
-          action: () => {
-            void startTask('prune')
-          },
-        },
-        {
-          text: '取消',
-          action: () => {},
-        },
-      ],
-    })
+    void openDestructiveConfirm('prune')
   }
 
   const handleRebuildAlbums = () => {
@@ -303,7 +483,50 @@ export const SettingModal: React.FC = () => {
   const activeDone = currentTask?.progress?.done ?? 0
   const activePercent = activeTotal > 0 ? Math.min(100, Math.max(0, Math.round((activeDone / activeTotal) * 100))) : 0
 
-  const lastSummaryText = lastTask ? formatTaskSummary(lastTask) : ''
+  const lastFinishedAt = lastTask?.finishedAt ?? null
+  const lastDurationMs = lastTask
+    ? Number(
+        lastTask.summary?.durationMs ??
+          (lastTask.finishedAt ? lastTask.finishedAt - lastTask.startedAt : 0)
+      )
+    : 0
+  const lastMetrics = lastTask ? getTaskMetrics(lastTask) : []
+  const lastStateClass =
+    lastTask?.state === 'failed'
+      ? style.stateFailed
+      : lastTask?.state === 'aborted'
+        ? style.stateAborted
+        : style.stateDone
+
+  const renderErrorList = (
+    errors: TaskError[],
+    expanded: boolean,
+    onToggle: () => void,
+    listRef: React.RefObject<HTMLDivElement | null>
+  ) => (
+    <>
+      <button
+        type="button"
+        className={style.errorToggleBtn}
+        aria-expanded={expanded}
+        onClick={onToggle}
+      >
+        {expanded ? `收起失败（${errors.length}）` : `查看失败（${errors.length}）`}
+      </button>
+      {expanded && (
+        <div className={style.errorList} ref={listRef}>
+          {errors.map((item, idx) => (
+            <div key={`${item.path}-${idx}`} className={style.errorItem}>
+              <span className={style.errorPath} title={item.path}>
+                {formatTrimmedPath(item.path)}
+              </span>
+              <span className={style.errorMsg}>{item.error}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  )
 
   return createPortal(
     <div
@@ -405,14 +628,63 @@ export const SettingModal: React.FC = () => {
               <div className={style.rowColumn}>
                 <div className={style.rowInfo}>
                   <span className={style.rowLabel}>扫描曲库</span>
-                  {!currentTask && (
-                    <span className={style.rowDesc}>
-                      {lastTask
-                        ? `上次：${TASK_KIND_LABEL[lastTask.kind]}（${TASK_STATE_LABEL[lastTask.state]}）${lastSummaryText ? ` · ${lastSummaryText}` : ''}`
-                        : '增量扫描音乐目录并更新元信息'}
-                    </span>
+                  {!currentTask && !lastTask && (
+                    <span className={style.rowDesc}>增量扫描音乐目录并更新元信息</span>
                   )}
                 </div>
+
+                {!currentTask && lastTask && (
+                  <div className={style.lastTaskCard}>
+                    <div className={style.lastTaskHeader}>
+                      <div className={style.lastTaskTitleGroup}>
+                        <span className={style.lastTaskKind}>
+                          {TASK_KIND_LABEL[lastTask.kind] || lastTask.kind}
+                        </span>
+                        <span className={style.triggerBadge}>
+                          {TASK_TRIGGER_LABEL[lastTask.trigger] || lastTask.trigger}
+                        </span>
+                      </div>
+                      <span className={cls(style.stateBadge, lastStateClass)}>
+                        {TASK_STATE_LABEL[lastTask.state] || lastTask.state}
+                      </span>
+                    </div>
+                    <div className={style.lastTaskMeta}>
+                      {lastFinishedAt !== null && (
+                        <span title={new Date(lastFinishedAt).toLocaleString()}>
+                          结束于 {formatFinishedTime(lastFinishedAt)}
+                        </span>
+                      )}
+                      <span>耗时 {formatDuration(lastDurationMs)}</span>
+                    </div>
+                    <div className={style.metricsRow}>
+                      {lastMetrics.map((m) => (
+                        <span key={m.label} className={style.metricChip}>
+                          <span>{m.label}</span>
+                          <span
+                            className={cls(
+                              style.metricValue,
+                              m.tone === 'danger' && style.metricValueDanger
+                            )}
+                          >
+                            {m.value}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                    {lastTask.skippedPruneReason && (
+                      <div className={style.warningBanner}>
+                        ⚠ {lastTask.skippedPruneReason}
+                      </div>
+                    )}
+                    {lastTask.errors && lastTask.errors.length > 0 &&
+                      renderErrorList(
+                        lastTask.errors,
+                        lastErrorsOpen,
+                        () => setLastErrorsOpen((v) => !v),
+                        lastErrorBoxRef
+                      )}
+                  </div>
+                )}
 
                 {currentTask && (
                   <div className={style.activeTaskBanner}>
@@ -432,6 +704,18 @@ export const SettingModal: React.FC = () => {
                         <div className={style.activeTaskFill} style={{ width: `${activePercent}%` }} />
                       </div>
                     )}
+                    {currentTask.skippedPruneReason && (
+                      <div className={style.warningBanner}>
+                        ⚠ {currentTask.skippedPruneReason}
+                      </div>
+                    )}
+                    {currentTask.errors && currentTask.errors.length > 0 &&
+                      renderErrorList(
+                        currentTask.errors,
+                        activeErrorsOpen,
+                        () => setActiveErrorsOpen((v) => !v),
+                        activeErrorBoxRef
+                      )}
                     <div className={style.btnRow}>
                       <button
                         type="button"
@@ -467,7 +751,11 @@ export const SettingModal: React.FC = () => {
                     disabled={isMaintenanceBusy}
                     onClick={handleFullSync}
                   >
-                    {currentTask?.kind === 'sync' || submittingKind === 'sync' ? '同步中...' : '完整同步'}
+                    {previewingKind === 'sync'
+                      ? '预检中...'
+                      : currentTask?.kind === 'sync' || submittingKind === 'sync'
+                        ? '同步中...'
+                        : '完整同步'}
                   </button>
                   <button
                     type="button"
@@ -541,7 +829,11 @@ export const SettingModal: React.FC = () => {
                       disabled={isMaintenanceBusy}
                       onClick={handlePruneLibrary}
                     >
-                      {currentTask?.kind === 'prune' || submittingKind === 'prune' ? '清理中...' : '仅清理失效记录'}
+                      {previewingKind === 'prune'
+                        ? '预检中...'
+                        : currentTask?.kind === 'prune' || submittingKind === 'prune'
+                          ? '清理中...'
+                          : '仅清理失效记录'}
                     </button>
                   </div>
 

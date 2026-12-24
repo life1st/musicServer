@@ -14,6 +14,7 @@ export const dynamicCoverAccentAtom = atom(getStoredDynamicCoverAccent())
 export const losslessTranscodeAtom = atom(getStoredLosslessTranscode())
 export const settingModalOpenAtom = atom(false)
 export const settingModalFocusLogsAtom = atom(false)
+export const settingModalFocusErrorsAtom = atom(false)
 
 export const libraryRefreshKeyAtom = atom(0)
 export const albumRefreshKeyAtom = atom(0)

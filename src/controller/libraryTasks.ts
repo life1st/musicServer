@@ -371,6 +371,11 @@ export class LibraryTaskExecutor {
                             const scanStatus = ev.data as ScanStatus
                             task.summary = mapScanSummary(scanStatus, Date.now() - task.startedAt)
                             task.errors = scanStatus.errors.slice(-MAX_TASK_ERRORS)
+                            if (scanStatus.skippedPruneReason) {
+                                task.skippedPruneReason = scanStatus.skippedPruneReason
+                            } else {
+                                delete task.skippedPruneReason
+                            }
                             if (scanStatus.isScanning) {
                                 const phaseChanged = task.phase !== scanStatus.phase
                                 task.phase = scanStatus.phase
@@ -386,6 +391,11 @@ export class LibraryTaskExecutor {
                     const finalStatus = await this.deps.library.runScan(effectiveConfig)
                     task.summary = mapScanSummary(finalStatus, Date.now() - task.startedAt)
                     task.errors = finalStatus.errors.slice(-MAX_TASK_ERRORS)
+                    if (finalStatus.skippedPruneReason) {
+                        task.skippedPruneReason = finalStatus.skippedPruneReason
+                    } else {
+                        delete task.skippedPruneReason
+                    }
                     task.progress = mapScanProgress(task.kind, finalStatus, true)
                     finalState = (this.abortRequested || signal.aborted) ? 'aborted' : 'done'
                 } finally {

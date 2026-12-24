@@ -24,6 +24,7 @@ import { artistUtil } from '../utils/artists'
 import { artistCoverFetcher } from '../utils/artistCoverProvider'
 import { deleteCachedLyric } from '../utils/lyrics'
 import type { GetMusicMetaResult, GetMusicMetaTask } from '../tasks/getMusicMeta'
+import type { PrunePreview } from '../types/libraryTask'
 
 const BATCH_SIZE = 50
 const WORKER_TASK_TIMEOUT_MS = 30_000
@@ -31,6 +32,7 @@ const MAX_WORKER_RESTARTS = 20
 const WORKER_MAX_OLD_GEN_MB = 256
 const MAX_STATUS_ERRORS = 50
 const MAX_LOG_BUFFER = 500
+const MAX_PRUNE_PREVIEW_SAMPLES = 20
 const STATUS_BROADCAST_INTERVAL_MS = 250
 const DETAILED_LOG_THRESHOLD = 200
 const DEFAULT_DIR_CONCURRENCY = 8
@@ -100,6 +102,86 @@ export interface ScanStatus {
     lastDurationMs: number | null;
     waiting: string[];
     errors: Array<{ path: string; error: string }>;
+    skippedPruneReason?: string;
+}
+
+export type PruneReason = 'ignored' | 'missing' | 'corrupt'
+
+export interface PruneCandidate {
+    id: string;
+    albumId?: string;
+    reason: PruneReason;
+}
+
+export interface PruneMetaEntry {
+    id: string;
+    albumId?: string;
+}
+
+export interface ComputePruneCandidatesOptions {
+    musicDir: string;
+    extraIgnore?: Set<string>;
+    rootReadable: boolean;
+    dirErrorsCount: number;
+    pruneMissing: boolean;
+}
+
+export interface ComputePruneCandidatesResult {
+    toRemove: Map<string, PruneCandidate>;
+    counts: {
+        ignored: number;
+        corrupt: number;
+        missing: number;
+    };
+    skippedReason?: string;
+}
+
+export const computePruneCandidates = (
+    existingMap: ReadonlyMap<string, PruneMetaEntry>,
+    discoveredSet: ReadonlySet<string>,
+    opts: ComputePruneCandidatesOptions,
+): ComputePruneCandidatesResult => {
+    const {
+        musicDir,
+        extraIgnore,
+        rootReadable,
+        dirErrorsCount,
+        pruneMissing,
+    } = opts
+    const toRemove = new Map<string, PruneCandidate>()
+    const counts = { ignored: 0, corrupt: 0, missing: 0 }
+
+    for (const [existingPath, meta] of existingMap.entries()) {
+        if (shouldIgnorePath(existingPath, musicDir, extraIgnore)) {
+            toRemove.set(existingPath, { id: meta.id, albumId: meta.albumId, reason: 'ignored' })
+            counts.ignored++
+        } else if ((!meta.id || !meta.id.trim()) && rootReadable && !discoveredSet.has(existingPath)) {
+            toRemove.set(existingPath, { id: meta.id, albumId: meta.albumId, reason: 'corrupt' })
+            counts.corrupt++
+        }
+    }
+
+    let skippedReason: string | undefined
+    if (pruneMissing) {
+        if (!rootReadable) {
+            skippedReason = '音乐目录不可读，已跳过清理'
+        } else if (dirErrorsCount > 0) {
+            skippedReason = `有 ${dirErrorsCount} 个目录读取失败，为避免误删已跳过清理失效曲目`
+        } else {
+            for (const [existingPath, meta] of existingMap.entries()) {
+                if (!discoveredSet.has(existingPath) && !toRemove.has(existingPath)) {
+                    toRemove.set(existingPath, { id: meta.id, albumId: meta.albumId, reason: 'missing' })
+                    counts.missing++
+                }
+            }
+        }
+    }
+
+    return {
+        toRemove,
+        counts,
+        ...(skippedReason ? { skippedReason } : {}),
+    }
 }
 
 interface ScanQueueItem {
@@ -291,6 +373,38 @@ class Library {
         this.status.phase = 'idle'
     }
 
+    async previewPrune(config?: { musicDir?: string; dirConcurrency?: number }): Promise<PrunePreview> {
+        const musicDir = config?.musicDir || MUSIC_DIR
+        const dirConcurrency = clampInt(config?.dirConcurrency, DEFAULT_DIR_CONCURRENCY, 1, 32)
+        const extraIgnore = getExtraIgnoreNames()
+        const [existingMap, scanResult] = await Promise.all([
+            libraryModel.getAllPathMeta(),
+            scanDirectoryTree(musicDir, { dirConcurrency, extraIgnore }),
+        ])
+        const discoveredSet = new Set(scanResult.musicFiles)
+        const { toRemove, counts, skippedReason } = computePruneCandidates(existingMap, discoveredSet, {
+            musicDir,
+            extraIgnore,
+            rootReadable: scanResult.rootReadable,
+            dirErrorsCount: scanResult.errors.length,
+            pruneMissing: true,
+        })
+        const samples: string[] = []
+        for (const existingPath of toRemove.keys()) {
+            if (samples.length >= MAX_PRUNE_PREVIEW_SAMPLES) break
+            samples.push(formatDisplayPath(existingPath, musicDir))
+        }
+        return {
+            missing: counts.missing,
+            ignored: counts.ignored,
+            corrupt: counts.corrupt,
+            total: toRemove.size,
+            discovered: scanResult.musicFiles.length,
+            ...(skippedReason ? { skippedReason } : {}),
+            samples,
+        }
+    }
+
     async runScan(config: ScanConfig = {}): Promise<ScanStatus> {
         if (this.activeScanPromise) {
             return this.activeScanPromise
@@ -378,20 +492,17 @@ class Library {
             // Prune ignored (e.g. macOS ._*), corrupt empty-ID ghost records, and missing tracks BEFORE parsing
             // so cleanup completes immediately even on large libraries.
             if (!signal.aborted) {
-                const toRemove = new Map<string, { id: string; albumId?: string; reason: 'ignored' | 'missing' | 'corrupt' }>()
-                for (const [existingPath, meta] of existingMap.entries()) {
-                    if (shouldIgnorePath(existingPath, musicDir, extraIgnore)) {
-                        toRemove.set(existingPath, { id: meta.id, albumId: meta.albumId, reason: 'ignored' })
-                    } else if ((!meta.id || !meta.id.trim()) && rootReadable && !discoveredSet.has(existingPath)) {
-                        toRemove.set(existingPath, { id: meta.id, albumId: meta.albumId, reason: 'corrupt' })
-                    }
-                }
-                if (effectivePruneMissing && rootReadable && dirErrors.length === 0) {
-                    for (const [existingPath, meta] of existingMap.entries()) {
-                        if (!discoveredSet.has(existingPath) && !toRemove.has(existingPath)) {
-                            toRemove.set(existingPath, { id: meta.id, albumId: meta.albumId, reason: 'missing' })
-                        }
-                    }
+                const { toRemove, skippedReason } = computePruneCandidates(existingMap, discoveredSet, {
+                    musicDir,
+                    extraIgnore,
+                    rootReadable,
+                    dirErrorsCount: dirErrors.length,
+                    pruneMissing: effectivePruneMissing,
+                })
+                if (skippedReason) {
+                    this.status.skippedPruneReason = skippedReason
+                    this.emitLog('warn', skippedReason)
+                    this.emitStatus(true)
                 }
 
                 const corruptNoPathRemoved = await libraryModel.deleteCorruptEmptyIdWithoutPath()
