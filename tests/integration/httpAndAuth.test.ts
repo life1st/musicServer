@@ -12,6 +12,8 @@ import { isPathInsideDir } from '../../src/utils/security'
 import { uploader } from '../../src/utils/uploadUtil'
 import { errorHandler } from '../../src/middleware/errorHandler'
 import { authMiddleware } from '../../src/middleware/auth'
+import { route } from '../../src/routers'
+import { setServerShuttingDown } from '../../src/routers/health'
 
 const buildMultipartRequest = (
     filename: string,
@@ -185,6 +187,45 @@ describe('HTTP Range, uploadUtil, and Koa 3 middleware integration', () => {
             expect(boomRes.status).toBe(418)
             expect(await boomRes.json()).toEqual({ error: 'teapot error' })
         } finally {
+            if (prevToken === undefined) delete process.env.MUSIC_SERVER_AUTH_TOKEN
+            else process.env.MUSIC_SERVER_AUTH_TOKEN = prevToken
+            await new Promise<void>(resolve => server.close(() => resolve()))
+        }
+    })
+
+    it('health endpoints (/health and /api/health) bypass auth and return 503 when shutting down', async () => {
+        const prevToken = process.env.MUSIC_SERVER_AUTH_TOKEN
+        process.env.MUSIC_SERVER_AUTH_TOKEN = 'secret-test-token'
+
+        const app = new Koa()
+        app.use(errorHandler)
+        app.use(authMiddleware)
+        app.use(route.routes())
+
+        const server = await new Promise<http.Server>(resolve => {
+            const s = app.listen(0, '127.0.0.1', () => resolve(s))
+        })
+        try {
+            const addr = server.address() as { port: number }
+            const base = `http://127.0.0.1:${addr.port}`
+
+            for (const endpoint of ['/health', '/api/health']) {
+                const res = await fetch(`${base}${endpoint}`)
+                expect(res.status).toBe(200)
+                expect(res.headers.get('cache-control')).toBe('no-store')
+                const body = await res.json() as { status: string; uptime: number; timestamp: string }
+                expect(body.status).toBe('ok')
+                expect(typeof body.uptime).toBe('number')
+                expect(Number.isNaN(Date.parse(body.timestamp))).toBe(false)
+            }
+
+            setServerShuttingDown(true)
+            const shuttingRes = await fetch(`${base}/health`)
+            expect(shuttingRes.status).toBe(503)
+            const shuttingBody = await shuttingRes.json() as { status: string }
+            expect(shuttingBody.status).toBe('shutting_down')
+        } finally {
+            setServerShuttingDown(false)
             if (prevToken === undefined) delete process.env.MUSIC_SERVER_AUTH_TOKEN
             else process.env.MUSIC_SERVER_AUTH_TOKEN = prevToken
             await new Promise<void>(resolve => server.close(() => resolve()))

@@ -1,5 +1,12 @@
 node_modules/
 npm-debug.log
 .parcel-cache/
-.vscode
+.vscode/
+.git/
+.github/
+.agents/
 dist/
+docs/
+tests/
+scripts/
+*.md

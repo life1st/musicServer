@@ -4,6 +4,7 @@ import staticHost from 'koa-static'
 import bodyParser from 'koa-bodyparser'
 import compress from 'koa-compress'
 import { route } from './src/routers'
+import { setServerShuttingDown } from './src/routers/health'
 import { STATIC_DIR } from './src/utils/path'
 import { staticHandler } from './src/routers/static'
 import { errorHandler } from './src/middleware/errorHandler'
@@ -70,6 +71,7 @@ const shutdown = (signal: string) => {
         return
     }
     shuttingDown = true
+    setServerShuttingDown(true)
     console.log(`[server] received ${signal}, closing gracefully...`)
     if (scanTimer) {
         clearInterval(scanTimer)

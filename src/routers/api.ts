@@ -11,10 +11,12 @@ import { recommendationsApiRoute } from './apis/recommendationsApi'
 import { statsApiRoute } from './apis/statsApi'
 import { reportsApiRoute } from './apis/reportsApi'
 import { semanticsApiRoute } from './apis/semanticsApi'
+import { healthHandler } from './health'
 
 const apiRoute = new Router()
 
 apiRoute
+.get('/health', healthHandler)
 .use(albumApiRoute.routes(), albumApiRoute.allowedMethods())
 .use(libraryApiRoute.routes(), libraryApiRoute.allowedMethods())
 .use(libraryTasksApiRoute.routes(), libraryTasksApiRoute.allowedMethods())
