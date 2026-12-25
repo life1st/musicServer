@@ -1,76 +1,79 @@
-# AGENTS.md — `musicServer` Engineering Guidelines
+# AGENTS.md — `musicServer` 工程规范与最佳实践
 
-This document captures the architecture conventions, hard guardrails, and best practices for iterating on `musicServer` without reintroducing bloat or code smells.
-
----
-
-## 1. File Size & Modularity Guardrails
-
-- **Hard limit: ≤ 500 lines** per `.ts` / `.tsx` file across `src/`, `scripts/`, `tests/`, `build/`, and `app.ts` (soft warning at > 400 lines). Enforced by `pnpm run check:size` ([checkFileSize.mjs](scripts/checkFileSize.mjs)).
-- **Pure logic vs. side effects**: Put pure calculations (parsing, normalization, formatting, scoring, mapping, pruning candidate selection) into side-effect-free modules (`helpers.ts`, `formatters.ts`, `mappers.ts`, `prune.ts`, etc.) so they can be unit-tested in milliseconds without FS/DB/HTTP setup.
-- **Barrel directory splitting**: When a module grows past ~350–400 lines, split it into a folder with cohesive single-responsibility files and an `index.ts` barrel re-exporting the public API. Always delete the original `foo.ts` file so TypeScript/Node/Parcel don't shadow `foo/index.ts`.
-- **Single source of truth for utilities**:
-  - Numeric clamping: `clampInt`, `clampFloat` in `src/utils/number.ts` (signature: `(value, min, max, fallback)`). Do not redefine local `clampInt` helpers.
-  - Security & pagination: `escapeRegExp`, `sanitizeSearchQuery`, `isPathInsideDir`, `parsePagination` in `src/utils/security.ts`. Never pass raw user input into `new RegExp(...)` or unvalidated paths into `fs.*`.
-  - Frontend storage: `readStorage`, `writeStorage` in `src/static/utils/storage.ts`.
+本文档沉淀 `musicServer` 的架构约定、硬性红线与日常迭代最佳实践，供后续开发与 Agent 协作时遵循，避免代码库再次腐化或引入坏味道。
 
 ---
 
-## 2. Backend Best Practices
+## 1. 文件体量与模块化红线
 
-### Persistence (`@seald-io/nedb`)
-- Persistence uses community-maintained **`@seald-io/nedb`** (JSONL files in `CONFIG_DIR/db`). Do not switch database engines without explicit user approval.
-- All NeDB models MUST use the generic **`NeDbRepo<T>`** wrapper ([baseRepo.ts](src/model/baseRepo.ts)) instead of duplicating `Datastore` initialization, `ensureIndexAsync`, `autoloadPromise`, autocompaction, or cursor casting boilerplate.
-- Never run autocompaction timers when `NODE_ENV === 'test'`.
-
-### Audio Metadata & Lyrics
-- **Read path**: Standardize all audio metadata, cover extraction, and embedded lyric reading on **`music-metadata`** via `parseAudioMetadata()` ([audioMetadata.ts](src/utils/audioMetadata.ts), using `{ skipCovers, duration: false, skipPostHeaders: true }`). Do not add separate MP3-vs-non-MP3 read branches or manual ID3v2 byte parsers.
-- **Write path**: Keep `node-id3` strictly limited to MP3 tag writing (`updateMusicID3` in `src/utils/file.ts`); non-MP3 writes use `ffmpeg` (`buildFfmpegMetadataArgs`).
-- **Embedded lyrics**: Keep `extractEmbeddedLyric` ([localSource.ts](src/utils/lyrics/localSource.ts)) in the lyric resolution chain (`cache → sidecar .lrc → embedded → online`) so tracks without pre-cached DB lyrics or externally updated tags still resolve.
-
-### Media Scanner, Background Tasks & SSE
-- **Single SSE stream**: All long-running library operations (`scan`, `sync`, `prune`, `rebuild_albums`, `rebuild_artists`, etc.) are orchestrated by `libraryTasks` ([src/controller/libraryTasks/index.ts](src/controller/libraryTasks/index.ts)) and streamed over **`GET /api/library/tasks/events`**. Do not add parallel SSE endpoints or duplicate `SseEventHub` instances.
-- **Shared SSE primitives**: Reuse `attachKoaSseStream` / `formatSseFrame` / `parseAfterId` ([sse.ts](src/utils/sse.ts)) and `SseEventHub` ([sseHub.ts](src/utils/sseHub.ts)).
-  - `koa-compress` in `app.ts` MUST exclude `text/event-stream` so frames flush immediately.
-  - `shutdown()` in `app.ts` MUST call `library.stopScan()` and `libraryTasks.closeSseClients()` before `server.close()` so `SIGTERM` exits with code `0` immediately even with open SSE connections.
-- **Low-spec safe concurrency**: Keep parsing inside the main process with bounded async concurrency (`runConcurrentParsing` in `src/controller/library/scanPipeline.ts`), `computeScanWorkerCount()` (capped by CPU/RAM to ≤ 4, dropping to 1 on low-spec devices), `setImmediate` event-loop yields, and batch flush backpressure (`MAX_IN_FLIGHT_FLUSHES = 2`). Do not reintroduce `child_process.fork` / `worker_threads` pools without benchmarks proving net benefit.
-- **Ignore rules**: Always use exact basename + dot-prefix matching (`shouldIgnoreEntry`, `shouldIgnorePath` in `src/utils/scanner.ts`). Never use substring `path.includes(...)` filters.
-
-### Server & Build
-- Single server bundle (`dist/app.js`) built via `esbuild` ([build/server.ts](build/server.ts)).
-- Run `ts-node` scripts with `--compiler-options '{"module":"commonjs"}'` so Node does not emit `MODULE_TYPELESS_PACKAGE_JSON` warnings.
+- **硬上限：单文件 ≤ 500 行**：覆盖 `src/`、`scripts/`、`tests/`、`build/`、`app.ts` 下所有 `.ts` / `.tsx` 文件（> 400 行触发软警告），由 `pnpm run check:size`（[checkFileSize.mjs](scripts/checkFileSize.mjs)）强制校验。
+- **纯函数与副作用分离**：将纯计算逻辑（解析、归一化、格式化、打分、映射、清理候选计算等）抽离到无 IO 依赖的独立文件（`helpers.ts`、`formatters.ts`、`mappers.ts`、`prune.ts` 等），确保可在毫秒级运行单元测试。
+- **目录 Barrel 拆分规范**：模块接近 350–400 行时，拆分为同名目录 + 职责单一的子文件 + `index.ts` 统一 re-export 对外 API。拆分后**必须删除原 `foo.ts`**，防止 TypeScript / Node / Parcel 解析优先级遮蔽 `foo/index.ts`。
+- **公共工具单一来源（禁止重复造轮子）**：
+  - 数值夹紧：`src/utils/number.ts` 的 `clampInt` / `clampFloat`（统一签名 `(value, min, max, fallback)`），禁止各文件再定义本地 `clampInt`。
+  - 安全与分页：`src/utils/security.ts` 的 `escapeRegExp`、`sanitizeSearchQuery`、`isPathInsideDir`、`parsePagination`。严禁将未转义的用户输入直接传入 `new RegExp(...)` 或未校验路径传入 `fs.*`。
+  - 前端存储：`src/static/utils/storage.ts` 的 `readStorage` / `writeStorage`。
 
 ---
 
-## 3. Frontend Best Practices
+## 2. 后端最佳实践
 
-### Styling (Tailwind CSS v4)
-- **No `.less` files**: All styling uses **Tailwind CSS v4** (`@tailwindcss/postcss` via `.postcssrc`) and the single stylesheet [src/static/styles.css](src/static/styles.css). Do not add new `.less` or `.module.less` files.
-- **Theme tokens**: Always use semantic `@theme inline` utilities (`bg-bg`, `bg-surface`, `bg-surface-elevated`, `border-border`, `text-text`, `text-text-secondary`, `text-text-muted`, `text-accent`, `bg-accent`, `bg-accent-soft`, `text-success`, `bg-success-soft`, `text-warning`, `bg-warning-soft`, `text-danger`, `bg-danger-soft`, `shadow-[var(--shadow-md)]`, `rounded-[var(--radius-md)]`) instead of hardcoded hex colors. This ensures light mode, dark mode, and dynamic cover accent colors stay consistent automatically.
+### 数据持久化（`@seald-io/nedb`）
+- 持久化引擎固定使用社区维护的 **`@seald-io/nedb`**（JSONL 文件存放在 `CONFIG_DIR/db`），未经用户明确同意不得切换数据库引擎。
+- 所有 NeDB Model **必须复用泛型基类 `NeDbRepo<T>`**（[baseRepo.ts](src/model/baseRepo.ts)），不要重复编写 `Datastore` 初始化、`ensureIndexAsync`、`autoloadPromise`、定时 compact 或游标类型强转样板代码。
+- 当 `NODE_ENV === 'test'` 时禁止启动自动压缩定时器（`setAutocompactionInterval`）。
 
-### React / State / Build
-- Stack: React 19 + Jotai v3 + React Router v7 + Parcel 2.
-- Keep page/modal components focused: extract custom hooks (`useAudioPlayback`, `useRadioInfinitePlay`, `useLibraryTaskStream`), pure formatters/helpers, and sub-sections when a component approaches 350 lines.
-- Always clean up timers, `EventSource`, `requestAnimationFrame`, and `window` listeners in `useEffect` return callbacks.
-- If Parcel 2 throws stale cache errors (`bundleInfoMap[bundleId] is not iterable`) after renaming/deleting files, run `rm -rf .parcel-cache && pnpm run build-fe`.
+### 音频元数据与歌词
+- **读路径**：所有音频元数据、封面提取与内嵌歌词读取统一使用 **`music-metadata`** 的 `parseAudioMetadata()`（[audioMetadata.ts](src/utils/audioMetadata.ts)，固定传 `{ skipCovers, duration: false, skipPostHeaders: true }`）。禁止再引入 MP3 与非 MP3 的双读分支或手写 ID3v2 字节解析。
+- **写路径**（[file.ts](src/utils/file.ts) 的 `updateMusicID3`）：
+  - `.mp3`：使用 `node-id3` 原地写入；
+  - `.flac` / `.m4a` / `.mp4` / `.aac` / `.ogg` / `.opus`：使用 `ffmpeg` 无损重封装（`-c copy`，`buildFfmpegMetadataArgs`）+ 临时文件原子替换；
+  - `.wav`：使用 `updateWavId3Chunk` 写入 Unicode RIFF `id3 ` 块 + 原子替换。
+- **内嵌歌词**：保留 `extractEmbeddedLyric`（[localSource.ts](src/utils/lyrics/localSource.ts)）在歌词解析链（`缓存 .lrc → 同目录旁车 .lrc → 音频内嵌歌词 → 在线歌词`）中的位置，确保历史未缓存或外部补写标签的曲目仍可正常读取。
+
+### 媒体扫描、后台任务与 SSE
+- **单一 SSE 通道**：所有耗时曲库任务（`scan`、`sync`、`prune`、`rebuild_albums`、`rebuild_artists` 等）统一由 `libraryTasks`（[src/controller/libraryTasks/index.ts](src/controller/libraryTasks/index.ts)）编排，并仅通过 **`GET /api/library/tasks/events`** 推送。禁止再新增平行 SSE 接口或重复维护 `SseEventHub`。
+- **复用公共 SSE 基础设施**：统一使用 `attachKoaSseStream` / `formatSseFrame` / `parseAfterId`（[sse.ts](src/utils/sse.ts)）与 `SseEventHub`（[sseHub.ts](src/utils/sseHub.ts)）。
+  - `app.ts` 中的 `koa-compress` 必须排除 `text/event-stream`，避免压缩缓冲阻塞实时帧推送。
+  - `app.ts` 的 `shutdown()` 必须在 `server.close()` 前调用 `library.stopScan()` 与 `libraryTasks.closeSseClients()`，确保存在长连接时收到 `SIGTERM` 仍能立即以退出码 `0` 优雅退出。
+- **低配设备友好并发**：扫描解析保留在主进程内使用有界异步并发（`runConcurrentParsing`，[scanPipeline.ts](src/controller/library/scanPipeline.ts)），并发度由 `computeScanWorkerCount()` 按 CPU/内存自动限制（上限 4，低配设备自动降为 1），并保持 `setImmediate` 让出事件循环与批量落盘背压（`MAX_IN_FLIGHT_FLUSHES = 2`）。无基准数据证明净收益前，不要重新引入 `child_process.fork` / `worker_threads` 池。
+- **忽略规则**：始终使用精确 basename 与 `.` 前缀匹配（`shouldIgnoreEntry`、`shouldIgnorePath`，[scanner.ts](src/utils/scanner.ts)），禁止使用 `path.includes(...)` 子串匹配。
+
+### 构建与脚本
+- 服务端通过 `esbuild`（[build/server.ts](build/server.ts)）打包为单一产物 `dist/app.js`。
+- 所有 `ts-node` 命令统一附带 `--compiler-options '{"module":"commonjs"}'`，消除 Node 的 `MODULE_TYPELESS_PACKAGE_JSON` 警告。
 
 ---
 
-## 4. Testing & Verification (Vitest)
+## 3. 前端最佳实践
 
-- **Runner**: Vitest (`vitest.config.mts`) with `pool: 'forks'` and automatic per-worker temp isolation via [tests/setup.ts](tests/setup.ts). Tests MUST never read/write the user's real `~/Documents/musicServer/config` or `/music`.
-- **Directory split**:
-  - `tests/unit/*.test.ts` — fast, zero-IO pure function tests (`pnpm run test:unit`).
-  - `tests/integration/*.test.ts` — FS, NeDB, HTTP, SSE, and end-to-end service tests (`pnpm run test:integration`).
-- **Rule of thumb**: Whenever you add a pure helper or fix a logic bug, add/update a targeted test in `tests/unit/`.
+### 样式体系（Tailwind CSS v4）
+- **禁止新增 `.less` 文件**：全站样式统一使用 **Tailwind CSS v4**（`.postcssrc` + `@tailwindcss/postcss`）与唯一样式入口 [src/static/styles.css](src/static/styles.css)。
+- **语义化主题变量**：优先使用 `@theme inline` 映射的语义类（`bg-bg`、`bg-surface`、`bg-surface-elevated`、`border-border`、`text-text`、`text-text-secondary`、`text-text-muted`、`text-accent`、`bg-accent`、`bg-accent-soft`、`text-success`、`bg-success-soft`、`text-warning`、`bg-warning-soft`、`text-danger`、`bg-danger-soft`、`shadow-[var(--shadow-md)]`、`rounded-[var(--radius-md)]`），禁止硬编码色值，以保证浅色模式、深色模式与封面动态取色自动一致。
 
-### Pre-Commit Verification Gate
-Run the full gate before every commit:
+### React / 状态管理 / 构建
+- 技术栈：React 19 + Jotai v3 + React Router v7 + Parcel 2。
+- 组件接近 350 行时及时拆出自定义 Hook（如 `useAudioPlayback`、`useRadioInfinitePlay`、`useLibraryTaskStream`）、纯格式化/辅助函数与子区块组件。
+- 所有 `useEffect` 必须正确清理定时器、`EventSource`、`requestAnimationFrame` 与 `window` 事件监听。
+- 移动或删除文件后若 Parcel 2 报缓存异常（`bundleInfoMap[bundleId] is not iterable`），执行 `rm -rf .parcel-cache && pnpm run build-fe`。
+
+---
+
+## 4. 测试与提交门禁（Vitest）
+
+- **测试框架**：Vitest（[vitest.config.mts](vitest.config.mts)），启用 `pool: 'forks'` 并通过 [tests/setup.ts](tests/setup.ts) 自动为每个测试进程隔离临时 `MUSIC_SERVER_CONFIG_DIR` 与 `MUSIC_SERVER_MUSIC_DIR`。测试严禁读写宿主真实的 `~/Documents/musicServer/config` 或 `/music`。
+- **目录分层**：
+  - `tests/unit/*.test.ts` — 零 IO、毫秒级纯函数单元测试（`pnpm run test:unit`）。
+  - `tests/integration/*.test.ts` — 文件系统、NeDB、HTTP、SSE 与服务级集成测试（`pnpm run test:integration`）。
+- **基本原则**：每新增一个纯函数或修复一处逻辑 Bug，都在 `tests/unit/` 补充或更新对应单测。
+
+### 提交前全量门禁
+每次 commit 前必须通过以下全部检查：
 ```bash
 pnpm run check:size && pnpm run typecheck && pnpm run test && pnpm run build && pnpm run build-fe
 ```
-- `check:size`: 0 files > 500 lines
-- `typecheck`: 0 TypeScript errors
-- `test`: all unit & integration suites green
-- `pnpm audit --prod`: keep at 0 production vulnerabilities
-- Never commit `dist/`, `.parcel-cache/`, or temporary test directories.
+- `check:size`：0 个文件 > 500 行
+- `typecheck`：0 个 TypeScript 错误
+- `test`：全部单元测试与集成测试通过
+- `pnpm audit --prod`：保持生产依赖 0 漏洞
+- 严禁提交 `dist/`、`.parcel-cache/` 或任何临时测试目录。
