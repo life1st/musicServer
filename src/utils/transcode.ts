@@ -14,6 +14,14 @@ export const LOSSLESS_EXTENSIONS = new Set([
     '.aiff',
 ])
 
+export const VIDEO_CONTAINER_EXTENSIONS = new Set([
+    '.mp4',
+    '.m4v',
+    '.mov',
+    '.mkv',
+    '.webm',
+])
+
 export const TRANSCODE_SIZE_THRESHOLD_BYTES = 20 * 1024 * 1024 // 20 MB
 export const TRANSCODE_BITRATE = '320k'
 export const TRANSCODE_SAMPLE_RATE = '44100'
@@ -36,8 +44,10 @@ export const shouldTranscodeToMp3 = (
 ): boolean => {
     if (!enabled) return false
     if (!filePath || typeof filePath !== 'string') return false
-    if (!Number.isFinite(fileSize) || fileSize <= thresholdBytes) return false
+    if (!Number.isFinite(fileSize) || fileSize <= 0) return false
     const ext = path.extname(filePath).toLowerCase()
+    if (VIDEO_CONTAINER_EXTENSIONS.has(ext)) return true
+    if (fileSize <= thresholdBytes) return false
     return LOSSLESS_EXTENSIONS.has(ext)
 }
 

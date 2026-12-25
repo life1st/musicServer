@@ -1100,6 +1100,11 @@ const main = async () => {
             assert.strictEqual(shouldTranscodeToMp3('/music/a.flac', TRANSCODE_SIZE_THRESHOLD_BYTES, true), false)
             assert.strictEqual(shouldTranscodeToMp3('/music/a.flac', TRANSCODE_SIZE_THRESHOLD_BYTES + 1, false), false)
             assert.strictEqual(shouldTranscodeToMp3('/music/a.mp3', TRANSCODE_SIZE_THRESHOLD_BYTES + 1, true), false)
+            // Video containers transcode to audio-only MP3 regardless of 20MB threshold when transcode=1
+            assert.strictEqual(shouldTranscodeToMp3('/music/mv.mp4', 5 * 1024 * 1024, true), true)
+            assert.strictEqual(shouldTranscodeToMp3('/music/mv.mkv', 1024, true), true)
+            assert.strictEqual(shouldTranscodeToMp3('/music/mv.mp4', 5 * 1024 * 1024, false), false)
+            assert.strictEqual(shouldTranscodeToMp3('/music/mv.mp4', 0, true), false)
 
             const insideCache = getTranscodeCachePath('/music/Artist/Album/Track.flac', {
                 musicDir: '/music',
