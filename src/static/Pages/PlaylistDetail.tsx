@@ -1,6 +1,5 @@
 import * as React from 'react'
-import * as style from './styles/PlaylistDetail.module.less'
-import * as analyticsStyle from './styles/Analytics.module.less'
+import cls from 'classnames'
 import dayJs from 'dayjs'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useSetAtom } from 'jotai'
@@ -161,41 +160,46 @@ const Playlist = () => {
     }
 
     const loaded = isRecommended ? Boolean(recPlaylist) : Boolean(playlist)
+    const ghostBtnCls =
+        'border border-border bg-surface-elevated text-text rounded-[var(--radius-sm)] px-[10px] py-[5px] text-[12px] font-medium cursor-pointer shrink-0 transition-[border-color,color] duration-150 hover:border-accent hover:text-accent'
 
     return (
-        <div className={style.pageContainer}>
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden bg-bg">
             <Navibar title={isRecommended ? recPlaylist?.name || '推荐歌单' : playlist?.title || '歌单详情'} />
             {loaded ? (
                 <Songlist
                     startNode={(
-                        <div style={{ paddingBottom: 10 }}>
-                            <div className={style.infoContainer}>
-                                <Cover src={coverId ? `/file/album_cover/${coverId}` : ''} className={style.cover} />
-                                <div className={style.content} style={{ height: 'auto' }}>
-                                    <div className={style.title} style={{ fontSize: 22, marginBottom: 6 }}>
+                        <div className="pb-[10px]">
+                            <div className="flex justify-start items-center gap-4 px-5 py-[18px] bg-surface border-b border-border">
+                                <Cover
+                                    src={coverId ? `/file/album_cover/${coverId}` : ''}
+                                    className="w-24 h-24 rounded-[var(--radius-md)] object-cover bg-surface-elevated border border-border shadow-[var(--shadow-sm)] shrink-0"
+                                />
+                                <div className="min-h-24 self-start flex flex-col flex-1 min-w-0 h-auto">
+                                    <div className="text-[22px] font-bold text-text leading-[1.3] mb-1.5 truncate">
                                         {isRecommended ? recPlaylist?.name : playlist?.title}
                                         {isRecommended ? (
-                                            <span className={analyticsStyle.badge} style={{ marginLeft: 8, verticalAlign: 'middle' }}>
+                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-accent-soft text-accent shrink-0 ml-2 align-middle">
                                                 推荐歌单
                                             </span>
                                         ) : null}
                                     </div>
                                     {isRecommended && recPlaylist?.description ? (
-                                        <div className={style.time} style={{ marginBottom: 4 }}>
+                                        <div className="text-[12px] text-text-secondary mb-1">
                                             {recPlaylist.description}
                                         </div>
                                     ) : null}
-                                    <div className={style.time}>
+                                    <div className="text-[12px] text-text-secondary">
                                         {songs.length} 首歌曲
                                         {!isRecommended && playlist?.updateTime
                                             ? ` · ${dayJs(playlist.updateTime).fromNow()}`
                                             : ''}
                                     </div>
                                     {!isRecommended ? (
-                                        <div className={style.oprations} style={{ marginTop: 8 }}>
+                                        <div className="mt-2 pt-2">
                                             <Svg
                                                 src={require('../imgs/ic-delete.svg')}
-                                                className={style.delete}
+                                                className="w-[30px] h-[30px] p-1.5 box-border rounded-full text-text-secondary cursor-pointer transition-colors duration-150 hover:bg-danger-soft hover:text-danger"
                                                 onClick={handleDel}
                                             />
                                         </div>
@@ -204,9 +208,9 @@ const Playlist = () => {
                             </div>
 
                             {isRecommended ? (
-                                <div style={{ padding: '10px 20px 0' }}>
+                                <div className="px-5 pt-[10px]">
                                     {recScene === 'top_played' ? (
-                                        <div className={analyticsStyle.pillRow} style={{ marginBottom: 8 }}>
+                                        <div className="flex gap-2 overflow-x-auto pb-0.5 mb-2">
                                             {(
                                                 [
                                                     { key: '7d', label: '近 7 天' },
@@ -217,9 +221,12 @@ const Playlist = () => {
                                                 <button
                                                     key={opt.key}
                                                     type="button"
-                                                    className={`${analyticsStyle.pill} ${
-                                                        topRange === opt.key ? analyticsStyle.pillActive : ''
-                                                    }`}
+                                                    className={cls(
+                                                        'border rounded-[var(--radius-sm)] px-3 py-1.5 text-[13px] cursor-pointer whitespace-nowrap transition-[border-color,color,background-color] duration-150',
+                                                        topRange === opt.key
+                                                            ? 'border-accent bg-accent-soft text-accent font-semibold'
+                                                            : 'border-border bg-surface text-text-secondary font-medium hover:text-text'
+                                                    )}
                                                     onClick={() => setTopRange(opt.key)}
                                                 >
                                                     {opt.label}
@@ -227,10 +234,10 @@ const Playlist = () => {
                                             ))}
                                         </div>
                                     ) : null}
-                                    <div className={analyticsStyle.recDetailActions}>
+                                    <div className="flex flex-wrap gap-2 mt-2">
                                         <button
                                             type="button"
-                                            className={analyticsStyle.primaryBtn}
+                                            className="border-0 bg-accent text-white rounded-[var(--radius-sm)] px-[14px] py-2 text-[13px] font-semibold cursor-pointer transition-opacity duration-150 hover:opacity-90"
                                             onClick={() => {
                                                 if (songs.length > 0) setPlaying({ list: songs, curIndex: 0 })
                                             }}
@@ -239,7 +246,7 @@ const Playlist = () => {
                                         </button>
                                         <button
                                             type="button"
-                                            className={analyticsStyle.ghostBtn}
+                                            className={ghostBtnCls}
                                             disabled={pinning}
                                             onClick={() => void handleTogglePin()}
                                         >
@@ -248,7 +255,7 @@ const Playlist = () => {
                                         {recPlaylist?.refreshable ? (
                                             <button
                                                 type="button"
-                                                className={analyticsStyle.ghostBtn}
+                                                className={ghostBtnCls}
                                                 disabled={refreshing}
                                                 onClick={() => void handleRefreshRec()}
                                             >
@@ -258,7 +265,7 @@ const Playlist = () => {
                                         {songs.length > 0 ? (
                                             <button
                                                 type="button"
-                                                className={analyticsStyle.ghostBtn}
+                                                className={ghostBtnCls}
                                                 disabled={saving}
                                                 onClick={() => void handleSaveAsUserPlaylist()}
                                             >

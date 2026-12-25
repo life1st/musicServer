@@ -11,7 +11,6 @@ import {
 } from '../API/analyticsApi'
 import { toast } from './ModalBox/Toast'
 import type { UnifiedPlaylist } from '../../types/analytics'
-import * as style from '../Pages/styles/Analytics.module.less'
 
 const { useEffect, useState, useCallback } = React
 
@@ -76,46 +75,50 @@ export const RecommendationsHomeSection: React.FC = () => {
     }
 
     return (
-        <div className={style.homeRoot}>
+        <div className="w-full max-w-full min-w-0 box-border">
             {recommendations.length > 0 ? (
-                <div className={style.homeSection}>
-                    <div className={style.sectionHeader}>
-                        <span className={style.sectionTitle}>为你推荐</span>
+                <div className="w-full max-w-full min-w-0 box-border px-4 pt-3 pb-1.5">
+                    <div className="flex items-center justify-between mb-[10px]">
+                        <span className="text-[16px] font-bold text-text">为你推荐</span>
                         <button
                             type="button"
-                            className={style.moreBtn}
+                            className="border-0 bg-transparent text-accent text-[13px] font-semibold cursor-pointer px-1 py-0.5 hover:opacity-85"
                             onClick={() => navi(ROUTES.RECOMMENDATIONS)}
                         >
                             更多 →
                         </button>
                     </div>
-                    <div className={style.cardStrip}>
+                    <div className="flex flex-nowrap gap-3 w-full max-w-full min-w-0 overflow-x-auto overflow-y-hidden [-webkit-overflow-scrolling:touch] pb-2 box-border">
                         {recommendations.map((playlist) => {
                             const coverAlbumId = playlist.songs?.find((s) => s.albumId)?.albumId
                             const count = playlist.songs?.length ?? playlist.musicIds.length
                             return (
                                 <div
                                     key={playlist.id}
-                                    className={style.recCard}
+                                    className="flex-[0_0_138px] w-[138px] min-w-[138px] max-w-[138px] box-border overflow-hidden flex flex-col gap-1.5 cursor-pointer"
                                     onClick={() => navi(getRecommendationPath(playlist))}
                                 >
-                                    <div className={style.recCardCoverWrap}>
+                                    <div className="relative w-[138px] h-[138px] rounded-[var(--radius-md)] overflow-hidden bg-surface-elevated border border-border">
                                         {coverAlbumId ? (
                                             <img
                                                 src={`/file/album_cover/${encodeURIComponent(coverAlbumId)}`}
                                                 alt={playlist.name}
-                                                className={style.recCardCover}
+                                                className="w-full h-full object-cover block"
                                             />
                                         ) : (
-                                            <div className={style.recCardFallback}>♪</div>
+                                            <div className="w-full h-full flex items-center justify-center text-[28px] text-accent bg-accent-soft">
+                                                ♪
+                                            </div>
                                         )}
                                         {playlist.pinned ? (
-                                            <span className={style.recPinBadge}>已收藏</span>
+                                            <span className="absolute top-[7px] left-[7px] text-[10px] font-semibold px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-badge-overlay text-text">
+                                                已收藏
+                                            </span>
                                         ) : null}
                                         {count > 0 ? (
                                             <button
                                                 type="button"
-                                                className={style.recPlayBtn}
+                                                className="absolute right-2 bottom-2 w-[30px] h-[30px] rounded-full border-0 bg-accent text-white text-[12px] cursor-pointer flex items-center justify-center shadow-[var(--shadow-sm)] transition-[transform,opacity] duration-150 hover:scale-[1.06]"
                                                 title="播放全部"
                                                 onClick={(e) => handleQuickPlay(e, playlist)}
                                             >
@@ -123,31 +126,33 @@ export const RecommendationsHomeSection: React.FC = () => {
                                             </button>
                                         ) : null}
                                     </div>
-                                    <div className={style.recCardTitle}>{playlist.name}</div>
-                                    <div className={style.recCardSub}>
+                                    <div className="w-full text-[14px] font-semibold text-text truncate">
+                                        {playlist.name}
+                                    </div>
+                                    <div className="w-full text-[12px] leading-[1.4] min-h-[2.8em] text-text-secondary whitespace-normal break-words overflow-hidden text-ellipsis line-clamp-2">
                                         {playlist.description || `${count} 首歌曲`}
                                     </div>
                                 </div>
                             )
                         })}
                         <div
-                            className={style.moreCard}
+                            className="flex-[0_0_138px] w-[138px] min-w-[138px] max-w-[138px] h-[202px] rounded-[var(--radius-md)] border border-dashed border-accent bg-accent-soft flex flex-col items-center justify-center gap-2 p-3 box-border cursor-pointer text-center transition-opacity duration-150 hover:opacity-90"
                             onClick={() => navi(ROUTES.RECOMMENDATIONS)}
                         >
-                            <div style={{ fontSize: 22, color: '#4b6bfb' }}>✦</div>
-                            <div className={style.moreCardTitle}>更多推荐</div>
-                            <div className={style.moreCardSub}>全部推荐歌单与听歌统计</div>
+                            <div className="text-[22px] text-accent">✦</div>
+                            <div className="text-[14px] font-bold text-text">更多推荐</div>
+                            <div className="text-[11px] text-text-secondary leading-[1.4]">
+                                全部推荐歌单与听歌统计
+                            </div>
                         </div>
                     </div>
                 </div>
             ) : null}
 
             {pinned.length > 0 ? (
-                <div className={style.pinnedSection}>
-                    <div className={style.sectionHeader} style={{ marginBottom: 4 }}>
-                        <span className={style.sectionTitle} style={{ fontSize: 14 }}>
-                            收藏的推荐
-                        </span>
+                <div className="px-4 pt-1 pb-1.5">
+                    <div className="flex items-center justify-between mb-1">
+                        <span className="text-[14px] font-bold text-text">收藏的推荐</span>
                     </div>
                     {pinned.map((playlist) => {
                         const coverAlbumId = playlist.songs?.find((s) => s.albumId)?.albumId
@@ -155,26 +160,30 @@ export const RecommendationsHomeSection: React.FC = () => {
                         return (
                             <div
                                 key={playlist.id}
-                                className={style.pinnedRow}
+                                className="h-[50px] flex items-center gap-[10px] border-b border-border cursor-pointer transition-colors duration-150 hover:bg-surface-elevated"
                                 onClick={() => navi(getRecommendationPath(playlist))}
                             >
-                                <div className={style.pinnedCover}>
+                                <div className="w-[34px] h-[34px] rounded-[var(--radius-xs)] overflow-hidden shrink-0 bg-accent-soft flex items-center justify-center text-accent text-[14px]">
                                     {coverAlbumId ? (
                                         <img
                                             src={`/file/album_cover/${encodeURIComponent(coverAlbumId)}`}
                                             alt={playlist.name}
-                                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                            className="w-full h-full object-cover"
                                         />
                                     ) : (
                                         '♪'
                                     )}
                                 </div>
-                                <div className={style.pinnedInfo}>
-                                    <div className={style.pinnedTitleLine}>
-                                        <span className={style.pinnedTitle}>{playlist.name}</span>
-                                        <span className={style.badge}>推荐</span>
+                                <div className="flex-1 min-w-0">
+                                    <div className="flex items-center gap-1.5">
+                                        <span className="text-[15px] font-semibold text-text truncate">
+                                            {playlist.name}
+                                        </span>
+                                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-accent-soft text-accent shrink-0">
+                                            推荐
+                                        </span>
                                     </div>
-                                    <div className={style.pinnedSub}>
+                                    <div className="text-[12px] text-text-secondary truncate">
                                         {playlist.description
                                             ? `${count} 首 · ${playlist.description}`
                                             : `${count} 首歌曲`}
@@ -182,7 +191,7 @@ export const RecommendationsHomeSection: React.FC = () => {
                                 </div>
                                 <button
                                     type="button"
-                                    className={style.ghostBtn}
+                                    className="border border-border bg-surface-elevated text-text rounded-[var(--radius-sm)] px-[10px] py-[5px] text-[12px] font-medium cursor-pointer shrink-0 transition-[border-color,color] duration-150 hover:border-accent hover:text-accent"
                                     onClick={(e) => void handleUnpin(e, playlist)}
                                 >
                                     取消固定

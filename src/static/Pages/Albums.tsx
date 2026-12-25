@@ -1,5 +1,4 @@
 import * as React from 'react'
-import * as style from './styles/Albums.module.less'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { albumState, albumScrollState, albumPageState } from '../model/album'
@@ -42,15 +41,21 @@ const Album = (props: IAlbum & {
   }, [width])
  
   return (
-    <div className={style.albumContainer} title={name} style={styles.container}>
+    <div
+      className="w-28 m-2 p-2 rounded-[var(--radius-md)] shrink-0 bg-surface border border-border flex flex-col items-center overflow-hidden cursor-pointer transition-[transform,border-color,box-shadow] duration-160 ease-[ease] hover:-translate-y-0.5 hover:border-accent hover:shadow-[var(--shadow-sm)]"
+      title={name}
+      style={styles.container}
+    >
       <Cover
         style={styles.cover}
         src={`${origin}/file/album_cover/${albumId}`} 
-        className={style.albumCoverImg}
+        className="w-full aspect-square rounded-[var(--radius-sm)] object-cover bg-surface-elevated mb-2"
         onClick={handleLClick}
         disablePreview={true}
       />
-      <p className={style.albumTitle}>{name}</p>
+      <p className="text-[13px] font-medium leading-[1.35] text-text text-center whitespace-nowrap overflow-hidden text-ellipsis w-full">
+        {name}
+      </p>
     </div>
   )
 }
@@ -131,13 +136,13 @@ const Albums = () => {
         onScroll={setAlbumScroll}
         onReachEnd={handleReachEnd}
         initScrollTop={memScrollTop}
-        className={style.albumsContainer}
+        className="flex flex-wrap justify-start items-stretch w-full p-2 box-border overflow-y-auto"
         hasMore={hasMore}
         showLoading={hasMore}
         ref={containerRef}
       >
         { isDomReady ? uniqueAlbums.map(album => (
-          <li key={album.albumId} className={style.albumItem} style={{width: columnWidth}}>
+          <li key={album.albumId} className="flex-none self-stretch overflow-hidden" style={{width: columnWidth}}>
             <Album {...album} width={columnWidth} />
           </li>
         )) : null }

@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import { useAtom, useAtomValue, useStore } from 'jotai'
-import * as style from './SettingModal.module.less'
 import { ROUTES } from '../../consts'
 import {
   abortLibraryTask,
@@ -256,7 +255,7 @@ export const SettingModal: React.FC = () => {
 
   return createPortal(
     <div
-      className={style.overlay}
+      className="fixed inset-0 z-[1000] bg-overlay flex items-center justify-center p-4 box-border backdrop-blur-[4px]"
       role="dialog"
       aria-modal="true"
       aria-label="设置"
@@ -266,12 +265,12 @@ export const SettingModal: React.FC = () => {
         }
       }}
     >
-      <div className={style.modal}>
-        <div className={style.header}>
-          <h2 className={style.title}>设置</h2>
+      <div className="w-full max-w-[520px] max-h-[min(86vh,720px)] bg-bg text-text border border-border rounded-[var(--radius-lg)] shadow-[var(--shadow-lg)] flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between px-[18px] py-[14px] bg-surface border-b border-border shrink-0">
+          <h2 className="text-[17px] font-semibold text-text m-0">设置</h2>
           <button
             type="button"
-            className={style.closeBtn}
+            className="w-8 h-8 rounded-[var(--radius-pill)] border-0 bg-transparent text-text-secondary inline-flex items-center justify-center cursor-pointer text-[18px] leading-none transition-colors duration-150 hover:bg-surface-elevated hover:text-text"
             aria-label="关闭设置"
             onClick={() => setOpen(false)}
           >
@@ -279,7 +278,7 @@ export const SettingModal: React.FC = () => {
           </button>
         </div>
 
-        <div className={style.body}>
+        <div className="flex-1 overflow-y-auto px-[18px] pt-4 pb-5 flex flex-col gap-4">
           <GeneralSection
             themeMode={themeMode}
             dynamicCoverAccent={dynamicCoverAccent}

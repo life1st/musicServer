@@ -1,6 +1,5 @@
 import * as React from 'react'
 import { useAtomValue, useSetAtom } from 'jotai'
-import * as style from './styles/GlobalTaskIndicator.module.less'
 import {
   currentTaskAtom,
   settingModalFocusLogsAtom,
@@ -38,23 +37,26 @@ export const GlobalTaskIndicator: React.FC = () => {
   return (
     <button
       type="button"
-      className={style.bar}
+      className="relative flex items-center justify-between gap-[10px] w-full box-border py-[7px] px-[14px] border-0 border-t border-border bg-accent-soft text-text text-xs leading-[1.3] cursor-pointer shrink-0 text-left transition-opacity duration-150 ease-in-out hover:opacity-[0.92]"
       onClick={handleClick}
       aria-label={`正在执行 ${kindLabel}，点击查看进度`}
     >
-      <span className={style.left}>
-        <span className={style.dot} />
-        <span className={style.label}>
+      <span className="flex items-center gap-2 min-w-0 flex-1">
+        <span className="w-[7px] h-[7px] rounded-full bg-accent shrink-0 animate-[pulse_1.4s_ease-in-out_infinite]" />
+        <span className="text-accent font-semibold truncate">
           {kindLabel}（{triggerLabel}）
         </span>
       </span>
-      <span className={style.right}>
+      <span className="flex items-center gap-2 shrink-0 text-text-secondary font-mono text-[11px]">
         <span>{progressText ? `${phaseLabel} ${progressText}` : phaseLabel}</span>
-        <span className={style.arrow}>查看 ›</span>
+        <span className="text-text-muted font-sans text-[13px]">查看 ›</span>
       </span>
       {total > 0 && (
-        <span className={style.progressTrack}>
-          <span className={style.progressFill} style={{ width: `${percent}%` }} />
+        <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-transparent pointer-events-none">
+          <span
+            className="block h-full bg-accent transition-[width] duration-200 ease-in-out"
+            style={{ width: `${percent}%` }}
+          />
         </span>
       )}
     </button>

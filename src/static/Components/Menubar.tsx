@@ -1,5 +1,4 @@
 import * as React from 'react'
-import * as style from './styles/Menubar.module.less'
 import cls from 'classnames'
 import { useAtomValue } from 'jotai'
 import { Svg } from './Svg'
@@ -57,20 +56,28 @@ const MenuBar = () => {
   const TRANS_TIME = 180
   return (
     <div
-      className={cls(style.container, matchPlaying ? style.hide : '')}
+      className={cls(
+        'flex items-center justify-center w-full min-h-[58px] px-2 pt-1 pb-[max(6px,env(safe-area-inset-bottom))] box-border bg-surface border-t border-border shrink-0',
+        matchPlaying && 'absolute translate-y-full opacity-0 pointer-events-none',
+      )}
       ref={menubarRef}
       style={{ transition: `all ${TRANS_TIME}ms` }}
     >
-      <div className={style.inner}>
+      <div className="w-full max-w-[560px] flex items-center justify-around gap-1">
         {menus.map(menu => (
           <button
             type="button"
             key={menu.key}
-            className={cls(style.menuItem, menu.active && style.menuItemActive)}
+            className={cls(
+              'flex-1 flex flex-col items-center justify-center gap-[3px] border-0 bg-transparent rounded-[var(--radius-sm)] py-[5px] px-2 transition-colors duration-150 ease-in-out cursor-pointer',
+              menu.active
+                ? 'text-accent hover:bg-accent-soft hover:text-accent'
+                : 'text-text-muted hover:bg-surface-elevated hover:text-text-secondary',
+            )}
             onClick={menu.onClick}
           >
-            <Svg src={menu.icon} className={style.menuIcon} />
-            <span className={style.menuText}>{menu.title}</span>
+            <Svg src={menu.icon} className="w-[21px] h-[21px]" />
+            <span className="text-[11px] font-medium leading-[1.2]">{menu.title}</span>
           </button>
         ))}
       </div>

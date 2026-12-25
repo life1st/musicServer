@@ -1,5 +1,4 @@
 import * as React from 'react'
-import * as style from './styles/Scroller.module.less'
 import { useThrottleFn } from 'ahooks'
 import { Svg } from './Svg'
 
@@ -7,13 +6,13 @@ const { useRef, useEffect, useImperativeHandle, forwardRef } = React
 
 const EndFix = ({showLoading, hasMore}) => {
   if (showLoading && hasMore) {
-    return <div><Svg src={require('../imgs/ic-loading.svg')} className={style.icLoading} /></div>
+    return <div><Svg src={require('../imgs/ic-loading.svg')} className="w-10 h-10 pb-3 pl-3" /></div>
   }
   if (!hasMore) {
     return (
-      <div className={style.emptyTips}>
-        <Svg src={require('../imgs/ic-empty.svg')} className={style.icEmpty} />
-        <span className={style.tipsText}>没有了</span>
+      <div className="text-[10px] flex items-center justify-center self-center py-3 before:content-[''] before:mr-2 before:w-10 before:border-b before:border-[#ccc] before:self-center after:content-[''] after:ml-2 after:w-10 after:border-b after:border-[#ccc] after:self-center">
+        <Svg src={require('../imgs/ic-empty.svg')} className="w-5 h-5 mr-1.5" />
+        <span className="leading-4">没有了</span>
       </div>
     )
   }
@@ -66,7 +65,7 @@ const Scroller = forwardRef((props: React.PropsWithChildren<Props>, ref) => {
   return (
     <ul ref={listRef} onScroll={handleScroll} className={className}>
       {props.children}
-      <li className={style.endFix}>
+      <li className="basis-full">
         <EndFix showLoading={showLoading} hasMore={hasMore} />
       </li>
     </ul>

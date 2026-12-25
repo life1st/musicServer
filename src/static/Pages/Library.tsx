@@ -1,5 +1,4 @@
 import * as React from 'react'
-import * as style from './styles/Library.module.less'
 import { useNavigate } from 'react-router-dom'
 import { useSetAtom, useAtomValue } from 'jotai'
 import { libraryState, libraryScrollState } from '../model/library'
@@ -68,34 +67,37 @@ const Library = () => {
 
   return (
     <Fragment>
-      <div className={style.topBar}>
-        <h1 className={style.pageTitle}>曲库</h1>
-        <div className={style.topActions}>
+      <div className="flex items-center justify-between h-[52px] px-4 bg-surface border-b border-border shrink-0">
+        <h1 className="text-[20px] font-bold text-text m-0">曲库</h1>
+        <div className="flex items-center gap-2">
           <button
             type="button"
-            className={style.settingBtn}
+            className="w-9 h-9 rounded-[var(--radius-pill)] border-none bg-transparent text-text-secondary inline-flex items-center justify-center cursor-pointer transition-colors duration-150 ease-[ease] hover:bg-surface-elevated hover:text-text"
             aria-label="打开设置"
             title="设置"
             onClick={handleOpenSettings}
           >
-            <Svg src={require('../imgs/ic-menu.svg')} className={style.settingIcon} />
+            <Svg src={require('../imgs/ic-menu.svg')} className="w-5 h-5" />
           </button>
         </div>
       </div>
       <Songlist
         startNode={(
           <Fragment>
-            <li className={style.homeBlock}>
+            <li className="block w-full max-w-full min-w-0 shrink-0 h-auto p-0">
               <RecommendationsHomeSection />
             </li>
-            <li className={style.entryBlock}>
+            <li className="block w-full shrink-0">
               <PlaylistEntry />
             </li>
-            <li className={style.artistsEntry} onClick={handleGoArtistsPage}>
-              <span className={style.artistsEntryText}>歌手</span>
-              <span className={style.artistsEntryArrow}>›</span>
+            <li
+              className="flex items-center justify-between py-3 px-4 cursor-pointer text-text transition-colors duration-150 ease-[ease] hover:bg-surface-elevated"
+              onClick={handleGoArtistsPage}
+            >
+              <span className="text-[15px] font-medium">歌手</span>
+              <span className="text-[18px] text-text-muted leading-none">›</span>
             </li>
-            <li className={style.startNodeEndfix} />
+            <li className="h-px shrink-0 w-[calc(100%-32px)] mt-1 mx-4 mb-2 bg-border self-center" />
           </Fragment>
         )}
         deleteSuccess={handleDeleted}

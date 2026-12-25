@@ -29,7 +29,6 @@ import {
 import { StatusHeader } from './StatusHeader'
 import { TrackListPane } from './TrackListPane'
 import { TrackTagEditor } from './TrackTagEditor'
-import * as style from '../SemanticsMaintenance.module.less'
 
 const { useCallback, useEffect, useState } = React
 
@@ -280,9 +279,9 @@ const SemanticsMaintenance = () => {
   const isSavingCurrent = Boolean(editingItem && savingId === editingItem.music.id)
 
   return (
-    <div className={style.pageWrap}>
+    <div className="flex flex-col flex-1 min-h-0 overflow-y-auto pb-24 [-webkit-overflow-scrolling:touch]">
       <Navibar title="语义标签维护" />
-      <div className={style.pageInner}>
+      <div className="w-full box-border max-w-[960px] mx-auto p-4 flex flex-col gap-4">
         <StatusHeader
           statsData={statsData}
           autoTagStatus={autoTagStatus}

@@ -1,5 +1,4 @@
 import * as React from 'react'
-import * as style from './Player.module.less'
 import cls from 'classnames'
 import { Svg } from '../Svg'
 import { useMemoizedFn } from 'ahooks'
@@ -17,6 +16,11 @@ interface Props {
   className?: string
 }
 const modeList = [PLAY_MODE.inOrder, PLAY_MODE.random, PLAY_MODE.singleLoop]
+const icSizeMap: Record<PLAY_MODE, string> = {
+  [PLAY_MODE.inOrder]: 'w-[18px] h-[18px]',
+  [PLAY_MODE.singleLoop]: 'w-5 h-5',
+  [PLAY_MODE.random]: 'w-[17px] h-[17px]',
+}
 const Playmode = (props: Props) => {
   const { mode = PLAY_MODE.inOrder, onChange = () => {}, className = '' } = props
   const icMap = {
@@ -30,8 +34,8 @@ const Playmode = (props: Props) => {
   })
 
   return (
-    <div className={cls(style.playmode, className)}>
-      <Svg src={icMap[mode]} onClick={handleChange} className={cls(style.icPlaymode, style['ic' + mode])} />
+    <div className={cls('flex items-center justify-center w-[34px] h-[34px] overflow-hidden shrink-0', className)}>
+      <Svg src={icMap[mode]} onClick={handleChange} className={icSizeMap[mode]} />
     </div>
   )
 }

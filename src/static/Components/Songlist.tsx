@@ -1,5 +1,4 @@
 import * as React from 'react'
-import * as style from './styles/Songlist.module.less'
 import { useNavigate } from 'react-router-dom'
 import { ROUTES } from '../consts'
 import { musicState, playingState } from '../model/playing'
@@ -45,25 +44,61 @@ const SongItem = memo((props: ItemProps) => {
   }, [music, showAlbum])
 
   const trackIndex = parseTrackNumber(music.trackNumber)
+  const icOpClass = 'w-8 h-8 flex-[0_0_32px] p-1.5 box-border rounded-full text-text-secondary transition-colors duration-150 ease-in-out'
 
   return (
     <li
       onClick={() => onItemClick(music, indexInList)}
-      className={cls(style.songItem, isPlaying && style.songItemActive)}
+      className={cls(
+        'group flex justify-start items-center relative py-[11px] pl-4 pr-3 cursor-pointer border-b border-border transition-colors duration-150 ease-in-out',
+        isPlaying ? 'bg-accent-soft hover:bg-accent-soft' : 'hover:bg-surface-elevated',
+      )}
       title={`${music.title} - ${desc}`}
     >
-      {showTrackNumber ? <p className={cls(style.index, isPlaying && style.activeText)}>{trackIndex}</p> : null}
-      <div className={style.content}>
-        <p className={cls(style.name, isPlaying && style.activeText)} title={music.title}>{music.title}</p>
-        <p className={style.desc}>{desc}</p>
+      {showTrackNumber ? (
+        <p
+          className={cls(
+            'w-7 mr-2 text-center text-[13px] tabular-nums shrink-0',
+            isPlaying ? 'text-accent font-semibold' : 'text-text-muted',
+          )}
+        >
+          {trackIndex}
+        </p>
+      ) : null}
+      <div className="flex-1 min-w-0 overflow-hidden flex flex-col gap-[3px]">
+        <p
+          className={cls(
+            'text-[15px] leading-[1.35] mr-[10px] truncate',
+            isPlaying ? 'text-accent font-semibold' : 'text-text font-medium',
+          )}
+          title={music.title}
+        >
+          {music.title}
+        </p>
+        <p className="text-xs leading-[1.3] text-text-secondary truncate">{desc}</p>
       </div>
-      <div className={style.opreation}>
-        <Svg src={icDelete} className={style.icDelete} onClick={(e) => onDelete(e, music, indexInList)} />
-        <Svg src={icEdit} className={style.icEdit} onClick={(e) => onEdit(e, music, indexInList)} />
-        <Svg src={icListAdd} className={style.icAddList} onClick={(e) => onAddList(e, music)} />
+      <div className="ml-auto mr-1 hidden group-hover:inline-flex items-center gap-1">
+        <Svg
+          src={icDelete}
+          className={cls(icOpClass, 'hover:bg-danger-soft hover:text-danger')}
+          onClick={(e) => onDelete(e, music, indexInList)}
+        />
+        <Svg
+          src={icEdit}
+          className={cls(icOpClass, 'hover:bg-accent-soft hover:text-accent')}
+          onClick={(e) => onEdit(e, music, indexInList)}
+        />
+        <Svg
+          src={icListAdd}
+          className={cls(icOpClass, 'hover:bg-accent-soft hover:text-accent')}
+          onClick={(e) => onAddList(e, music)}
+        />
       </div>
       {isPlaying ? (
-        <Svg src={icCd} className={style.icPlaying} />
+        <Svg
+          src={icCd}
+          className="w-[18px] h-[18px] flex-[0_0_18px] mr-1.5 text-accent animate-[spin_3s_linear_infinite] group-hover:hidden"
+        />
       ) : null}
     </li>
   )
@@ -133,7 +168,10 @@ const Songlist = (props: ISonglist) => {
       hasMore={hasMore}
       showLoading={showLoading}
       initScrollTop={initScrollTop}
-      className={cls(style.container, className)}
+      className={cls(
+        'flex flex-col justify-start flex-auto min-h-0 overflow-y-auto [-webkit-overflow-scrolling:touch]',
+        className,
+      )}
     >
       {props.startNode}
       {list.map((item, i) => (
@@ -150,7 +188,7 @@ const Songlist = (props: ISonglist) => {
           showTrackNumber={showTrackNumber}
         />
       ))}
-      {list.length ? <p className={style.endCount}>Songs: {list.length}</p> : null}
+      {list.length ? <p className="pt-[10px] px-4 pb-4 text-xs text-text-muted text-center">Songs: {list.length}</p> : null}
     </Scroller>
   )
 }

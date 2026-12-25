@@ -1,5 +1,4 @@
 import * as React from 'react'
-import * as style from './styles/EditorCommon.module.less'
 import { useParams, useNavigate } from 'react-router-dom'
 import { getMusicMeta, updateMeta } from '../API'
 import { Music } from '../../types/Music'
@@ -9,6 +8,11 @@ import { loading } from '../Components/ModalBox/Loading'
 import { toast } from '../Components/ModalBox/Toast'
 
 const { useEffect, useState } = React
+const itemValueCls =
+  'flex-1 min-w-0 h-9 px-2.5 box-border rounded-[var(--radius-sm)] border border-border bg-surface-elevated text-text text-sm outline-none transition-[border-color,box-shadow] duration-150 ease-[ease] focus:border-accent focus:shadow-[0_0_0_2px_var(--accent-soft)]'
+const itemAreaValueCls =
+  'flex-1 min-w-0 min-h-[4.5em] py-2 px-2.5 box-border rounded-[var(--radius-sm)] border border-border bg-surface-elevated text-text text-sm leading-[1.5] outline-none resize-y transition-[border-color,box-shadow] duration-150 ease-[ease] focus:border-accent focus:shadow-[0_0_0_2px_var(--accent-soft)]'
+
 const EditorForMusic = (props) => {
   const { id } = useParams()
   const [ meta, setMeta ] = useState<Music>({} as Music)
@@ -65,31 +69,36 @@ const EditorForMusic = (props) => {
       value = (value / 1024 / 1024).toFixed(2) + ' M'
     }
     if (key === 'path' && typeof value === 'string') {
-      return <p className={style.itemValue}>{value.split('/').map((p, idx) => (
-        <span className={style.pathFragment} key={`${p}-${idx}`} onClick={() => {handleCopy(p)}}>{p} /</span>
+      return <p className={itemValueCls}>{value.split('/').map((p, idx) => (
+        <span className="text-text py-0.5 px-1 rounded-[var(--radius-xs)] transition-colors duration-150 ease-[ease] hover:bg-accent-soft hover:text-accent hover:cursor-pointer" key={`${p}-${idx}`} onClick={() => {handleCopy(p)}}>{p} /</span>
       ))}</p>
     }
     if (readOnlyKeys.includes(key)) {
-      return <p className={style.itemValue}>{value}</p>
+      return <p className={itemValueCls}>{value}</p>
     }
     if (!['string', 'number'].includes(typeof value)) {
       value = JSON.stringify(value)
-      return <textarea value={value} className={style.itemAreaValue} onChange={handleChange(key)} />
+      return <textarea value={value} className={itemAreaValueCls} onChange={handleChange(key)} />
     }
-    return <input type="text" value={value} className={style.itemValue} onChange={handleChange(key)} />
+    return <input type="text" value={value} className={itemValueCls} onChange={handleChange(key)} />
   }
 
   return (
-    <div className={style.container}>
+    <div className="flex flex-1 min-h-0 flex-col overflow-hidden bg-bg">
         <Navibar onBack={handleBack} />
-        <div className={style.contentContainer}>
+        <div className="flex-1 overflow-x-hidden overflow-y-auto pt-[14px] px-4 pb-6 flex flex-col gap-2.5">
           { Object.keys(meta).map(key => (
-            <div key={key} className={style.editItem}>
-              <p className={style.itemType}>{key}</p>
+            <div key={key} className="flex justify-start items-center gap-3 py-2.5 px-[14px] bg-surface border border-border rounded-[var(--radius-md)]">
+              <p className="flex-[0_0_84px] text-[13px] font-medium text-text-secondary">{key}</p>
               {renderMetaVal(key)}
             </div>
           )) }
-          <button className={style.btnUpdate} onClick={handleUpdate}>Update</button>
+          <button
+            className="flex-none mt-3 mx-4 mb-5 h-[42px] border-none rounded-[var(--radius-md)] bg-accent text-white text-sm font-semibold cursor-pointer transition-[opacity,transform] duration-[150ms,100ms] ease-[ease] hover:opacity-[0.92] active:scale-[0.99]"
+            onClick={handleUpdate}
+          >
+            Update
+          </button>
         </div>
     </div>
   )

@@ -1,6 +1,5 @@
 import React, { MouseEventHandler, memo, useEffect, useState } from 'react'
 import cls from 'classnames'
-import * as style from './styles/Svg.module.less'
 
 interface Props {
   src: string;
@@ -89,7 +88,11 @@ export const Svg = memo((props: Props) => {
   return (
     <div
       onClick={onClick}
-      className={cls(className, style.svgContainer, defaultColor && style.defaultColor)}
+      className={cls(
+        className,
+        'inline-flex items-center justify-center [&_svg]:w-full [&_svg]:h-full [&_svg]:block',
+        defaultColor && '[&_svg]:fill-current',
+      )}
       dangerouslySetInnerHTML={markup ? { __html: markup } : undefined}
     />
   )

@@ -8,10 +8,13 @@ import { globalData } from '../model/global'
 import { ROUTES } from '../consts'
 import { clearPlayEvents, deletePlayEvent, getPlayEvents } from '../API/analyticsApi'
 import type { HydratedPlayEvent } from '../../types/analytics'
-import * as style from './styles/Analytics.module.less'
 
 const { useEffect, useState, useCallback } = React
 const PAGE_LIMIT = 30
+const GHOST_BTN =
+    'border border-border bg-surface-elevated text-text rounded-[var(--radius-sm)] px-[10px] py-[5px] text-[12px] font-medium cursor-pointer shrink-0 transition-[border-color,color] duration-150 hover:border-accent hover:text-accent'
+const RANK_COVER =
+    'w-10 h-10 rounded-[var(--radius-sm)] object-cover shrink-0 bg-surface-elevated border border-border'
 
 function formatClock(ts: number): string {
     const d = new Date(ts)
@@ -89,15 +92,15 @@ const StatsHistory: React.FC = () => {
     const hasMore = events.length < total
 
     return (
-        <div className={style.pageWrap}>
+        <div className="flex flex-col flex-1 min-h-0 overflow-y-auto [-webkit-overflow-scrolling:touch] pb-8 bg-bg">
             <Navibar title="播放历史" />
-            <div className={style.pageInner}>
+            <div className="px-4 pt-[14px] pb-7 flex flex-col gap-[14px]">
                 {total > 0 ? (
-                    <div className={style.sectionHeader} style={{ marginBottom: 0 }}>
-                        <span className={style.sectionHint}>共 {total} 条播放记录</span>
+                    <div className="flex items-center justify-between">
+                        <span className="text-[12px] text-text-muted">共 {total} 条播放记录</span>
                         <button
                             type="button"
-                            className={style.dangerBtn}
+                            className="border border-danger bg-danger-soft text-danger rounded-[var(--radius-sm)] px-[10px] py-[5px] text-[12px] font-medium cursor-pointer"
                             disabled={clearing}
                             onClick={() => void handleClearAll()}
                         >
@@ -107,9 +110,9 @@ const StatsHistory: React.FC = () => {
                 ) : null}
 
                 {loading ? (
-                    <div className={style.emptyText}>加载中...</div>
+                    <div className="text-center text-text-muted text-[14px] py-10 px-3">加载中...</div>
                 ) : events.length === 0 ? (
-                    <div className={style.emptyText}>暂无播放记录</div>
+                    <div className="text-center text-text-muted text-[14px] py-10 px-3">暂无播放记录</div>
                 ) : (
                     <div>
                         {events.map((item, idx) => {
@@ -118,29 +121,33 @@ const StatsHistory: React.FC = () => {
                             const music = item.music
                             return (
                                 <React.Fragment key={item.id}>
-                                    {showDate ? <div className={style.dateHeader}>{item.localDate}</div> : null}
-                                    <div className={style.rankRow}>
+                                    {showDate ? (
+                                        <div className="text-[12px] font-bold text-text-secondary pt-3 pb-1.5">
+                                            {item.localDate}
+                                        </div>
+                                    ) : null}
+                                    <div className="flex items-center gap-[10px] py-[10px] border-t border-border cursor-pointer">
                                         {music?.albumId || item.albumId ? (
                                             <img
                                                 src={`/file/album_cover/${encodeURIComponent(music?.albumId || item.albumId || '')}`}
                                                 alt={music?.title || ''}
-                                                className={style.rankCover}
+                                                className={RANK_COVER}
                                             />
                                         ) : (
-                                            <div className={style.rankCover} />
+                                            <div className={RANK_COVER} />
                                         )}
                                         <div
-                                            className={style.rankInfo}
+                                            className="flex-1 min-w-0"
                                             onClick={() => {
                                                 if (!music) return
                                                 setPlaying({ list: [music], curIndex: 0 })
                                                 if (!isWideScreen) navi(ROUTES.PLAYING)
                                             }}
                                         >
-                                            <div className={style.rankTitle}>
+                                            <div className="text-[14px] font-semibold text-text truncate">
                                                 {music?.title || '已删除或未知歌曲'}
                                             </div>
-                                            <div className={style.rankSub}>
+                                            <div className="text-[12px] text-text-secondary truncate">
                                                 {music?.artist || '未知歌手'} · {formatClock(item.startedAt)} · 听{' '}
                                                 {formatPlayedSec(item.playedMs)}
                                                 {item.isOfflinePlay ? ' · 离线' : ''}
@@ -148,7 +155,7 @@ const StatsHistory: React.FC = () => {
                                         </div>
                                         <button
                                             type="button"
-                                            className={style.ghostBtn}
+                                            className={GHOST_BTN}
                                             onClick={() => void handleDelete(item)}
                                         >
                                             删除
@@ -158,10 +165,10 @@ const StatsHistory: React.FC = () => {
                             )
                         })}
                         {hasMore ? (
-                            <div style={{ textAlign: 'center', marginTop: 14 }}>
+                            <div className="text-center mt-[14px]">
                                 <button
                                     type="button"
-                                    className={style.ghostBtn}
+                                    className={GHOST_BTN}
                                     disabled={loadingMore}
                                     onClick={() => void fetchPage(page + 1, true)}
                                 >

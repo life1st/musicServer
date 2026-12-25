@@ -1,5 +1,4 @@
 import * as React from 'react'
-import * as style from './SettingModal.module.less'
 import type { PrunePreview } from '../../API'
 import { confirm } from '../ModalBox/Confirm'
 
@@ -13,32 +12,32 @@ interface PruneConfirmContentProps {
 export const PruneConfirmContent: React.FC<PruneConfirmContentProps> = ({ preview, kind }) => {
   const samples = preview.samples.slice(0, CONFIRM_SAMPLE_LIMIT)
   return (
-    <div className={style.previewConfirm}>
-      <div className={style.previewSummary}>
+    <div className="flex flex-col gap-2 text-left">
+      <div className="text-[13px] font-semibold text-text">
         预计移除 {preview.total} 条记录（失效 {preview.missing} / 忽略 {preview.ignored} / 损坏 {preview.corrupt}）
       </div>
       {preview.skippedReason && (
-        <div className={style.previewWarning}>
+        <div className="px-[9px] py-1.5 rounded-[var(--radius-xs)] bg-warning-soft border border-warning text-warning text-[12px] leading-[1.45]">
           {preview.skippedReason}，本次不会移除失效曲目记录。
         </div>
       )}
       {samples.length > 0 && (
-        <ul className={style.previewSamples}>
+        <ul className="m-0 px-2 py-1.5 list-none rounded-[var(--radius-xs)] border border-border bg-surface-elevated flex flex-col gap-[3px]">
           {samples.map((samplePath, idx) => (
             <li
               key={`${samplePath}-${idx}`}
-              className={style.previewSampleItem}
+              className="text-[11px] font-mono text-text-secondary break-all leading-[1.35]"
               title={samplePath}
             >
               {samplePath}
             </li>
           ))}
           {preview.total > samples.length && (
-            <li className={style.previewMore}>…等共 {preview.total} 条</li>
+            <li className="text-[11px] text-text-muted">…等共 {preview.total} 条</li>
           )}
         </ul>
       )}
-      <div className={style.previewNote}>
+      <div className="text-[12px] text-text-secondary">
         {kind === 'sync'
           ? '同时会扫描全部曲库的新增与变更文件。'
           : '不会扫描新增文件。'}

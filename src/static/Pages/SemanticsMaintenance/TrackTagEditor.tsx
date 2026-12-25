@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { createPortal } from 'react-dom'
+import cls from 'classnames'
 import type { SemanticTaxonomy, SemanticTrackItem } from '../../API/semanticsApi'
 import {
   MAX_MOODS,
@@ -14,7 +15,6 @@ import {
   type VocalType,
 } from '../../../types/semantics'
 import { toggleMultiValue, type DraftForm } from './helpers'
-import * as style from '../SemanticsMaintenance.module.less'
 
 interface TrackTagEditorProps {
   editingItem: SemanticTrackItem
@@ -33,6 +33,13 @@ const SCALE_FIELDS = [
   ['tempo', '节奏速度 (1舒缓 - 5疾速)'],
 ] as const
 
+const FIELD_BLOCK = 'flex flex-col gap-1.5'
+const FIELD_LABEL = 'text-[12px] text-text-secondary font-medium'
+const SELECT_INPUT =
+  'border border-border bg-surface-elevated text-text rounded-[8px] px-[10px] py-1.5 text-[13px]'
+const CHIP_BASE =
+  'border rounded-full px-[10px] py-1 text-[12px] cursor-pointer transition-all duration-150'
+
 export const TrackTagEditor: React.FC<TrackTagEditorProps> = ({
   editingItem,
   draft,
@@ -47,7 +54,7 @@ export const TrackTagEditor: React.FC<TrackTagEditorProps> = ({
 
   return createPortal(
     <div
-      className={style.modalOverlay}
+      className="fixed inset-0 z-[1000] bg-overlay flex items-center justify-center p-4 box-border backdrop-blur-[4px]"
       role="dialog"
       aria-modal="true"
       aria-label="编辑语义标签"
@@ -57,18 +64,20 @@ export const TrackTagEditor: React.FC<TrackTagEditorProps> = ({
         }
       }}
     >
-      <div className={style.modal}>
-        <div className={style.modalHeader}>
-          <div className={style.modalTitleWrap}>
-            <h3 className={style.modalTitle}>{editingItem.music.title || '未命名歌曲'}</h3>
-            <div className={style.modalSub}>
+      <div className="w-full max-w-[640px] max-h-[min(88vh,780px)] bg-bg text-text border border-border rounded-[var(--radius-lg,16px)] shadow-[var(--shadow-lg)] flex flex-col overflow-hidden">
+        <div className="flex items-start justify-between gap-3 px-[18px] py-[14px] bg-surface border-b border-border shrink-0">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-[16px] font-semibold text-text m-0 truncate">
+              {editingItem.music.title || '未命名歌曲'}
+            </h3>
+            <div className="text-[12px] text-text-secondary mt-[3px] truncate">
               {editingItem.music.artist || '未知歌手'}
               {editingItem.music.album ? ` · ${editingItem.music.album}` : ''}
             </div>
           </div>
           <button
             type="button"
-            className={style.modalCloseBtn}
+            className="w-8 h-8 rounded-[var(--radius-pill,999px)] border-0 bg-transparent text-text-secondary inline-flex items-center justify-center cursor-pointer text-[18px] leading-none shrink-0 transition-colors duration-150 hover:enabled:bg-surface-elevated hover:enabled:text-text disabled:opacity-50 disabled:cursor-not-allowed"
             aria-label="关闭弹窗"
             disabled={isSaving}
             onClick={onClose}
@@ -77,12 +86,12 @@ export const TrackTagEditor: React.FC<TrackTagEditorProps> = ({
           </button>
         </div>
 
-        <div className={style.modalBody}>
-          <div className={style.fieldGrid}>
-            <div className={style.fieldBlock}>
-              <span className={style.fieldLabel}>主风格</span>
+        <div className="flex-1 overflow-y-auto px-[18px] py-4 flex flex-col gap-[14px]">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-[10px]">
+            <div className={FIELD_BLOCK}>
+              <span className={FIELD_LABEL}>主风格</span>
               <select
-                className={style.selectInput}
+                className={SELECT_INPUT}
                 value={draft.primaryGenre}
                 onChange={(e) =>
                   onDraftChange({ ...draft, primaryGenre: e.target.value as PrimaryGenre })
@@ -96,10 +105,10 @@ export const TrackTagEditor: React.FC<TrackTagEditorProps> = ({
               </select>
             </div>
 
-            <div className={style.fieldBlock}>
-              <span className={style.fieldLabel}>语种</span>
+            <div className={FIELD_BLOCK}>
+              <span className={FIELD_LABEL}>语种</span>
               <select
-                className={style.selectInput}
+                className={SELECT_INPUT}
                 value={draft.language}
                 onChange={(e) =>
                   onDraftChange({ ...draft, language: e.target.value as SemanticLanguage })
@@ -113,10 +122,10 @@ export const TrackTagEditor: React.FC<TrackTagEditorProps> = ({
               </select>
             </div>
 
-            <div className={style.fieldBlock}>
-              <span className={style.fieldLabel}>人声类型</span>
+            <div className={FIELD_BLOCK}>
+              <span className={FIELD_LABEL}>人声类型</span>
               <select
-                className={style.selectInput}
+                className={SELECT_INPUT}
                 value={draft.vocalType}
                 onChange={(e) =>
                   onDraftChange({ ...draft, vocalType: e.target.value as VocalType })
@@ -130,10 +139,10 @@ export const TrackTagEditor: React.FC<TrackTagEditorProps> = ({
               </select>
             </div>
 
-            <div className={style.fieldBlock}>
-              <span className={style.fieldLabel}>年代</span>
+            <div className={FIELD_BLOCK}>
+              <span className={FIELD_LABEL}>年代</span>
               <select
-                className={style.selectInput}
+                className={SELECT_INPUT}
                 value={draft.era}
                 onChange={(e) =>
                   onDraftChange({ ...draft, era: e.target.value as SemanticEra })
@@ -148,18 +157,21 @@ export const TrackTagEditor: React.FC<TrackTagEditorProps> = ({
             </div>
           </div>
 
-          <div className={style.fieldGrid}>
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-[10px]">
             {SCALE_FIELDS.map(([field, label]) => (
-              <div key={field} className={style.fieldBlock}>
-                <span className={style.fieldLabel}>{label}</span>
-                <div className={style.scaleRow}>
+              <div key={field} className={FIELD_BLOCK}>
+                <span className={FIELD_LABEL}>{label}</span>
+                <div className="flex gap-1">
                   {[1, 2, 3, 4, 5].map((n) => (
                     <button
                       key={n}
                       type="button"
-                      className={`${style.scaleBtn} ${
-                        draft[field] === n ? style.scaleBtnActive : ''
-                      }`}
+                      className={cls(
+                        'w-[30px] h-[28px] rounded-[6px] border text-[12px] cursor-pointer',
+                        draft[field] === n
+                          ? 'bg-accent border-accent text-white font-semibold'
+                          : 'bg-surface border-border text-text'
+                      )}
                       onClick={() => onDraftChange({ ...draft, [field]: n })}
                     >
                       {n}
@@ -170,18 +182,23 @@ export const TrackTagEditor: React.FC<TrackTagEditorProps> = ({
             ))}
           </div>
 
-          <div className={style.fieldBlock}>
-            <span className={style.fieldLabel}>
+          <div className={FIELD_BLOCK}>
+            <span className={FIELD_LABEL}>
               情绪（最多选 {MAX_MOODS} 个，已选 {draft.moods.length}）
             </span>
-            <div className={style.chipWrap}>
+            <div className="flex flex-wrap gap-1.5">
               {taxonomy.moods.map((opt) => {
                 const active = draft.moods.includes(opt.value as SemanticMood)
                 return (
                   <button
                     key={opt.value}
                     type="button"
-                    className={`${style.chip} ${active ? style.chipActive : ''}`}
+                    className={cls(
+                      CHIP_BASE,
+                      active
+                        ? 'bg-accent border-accent text-white'
+                        : 'bg-surface border-border text-text'
+                    )}
                     onClick={() =>
                       onDraftChange({
                         ...draft,
@@ -200,18 +217,23 @@ export const TrackTagEditor: React.FC<TrackTagEditorProps> = ({
             </div>
           </div>
 
-          <div className={style.fieldBlock}>
-            <span className={style.fieldLabel}>
+          <div className={FIELD_BLOCK}>
+            <span className={FIELD_LABEL}>
               场景（最多选 {MAX_SCENES} 个，已选 {draft.scenes.length}）
             </span>
-            <div className={style.chipWrap}>
+            <div className="flex flex-wrap gap-1.5">
               {taxonomy.scenes.map((opt) => {
                 const active = draft.scenes.includes(opt.value as SemanticScene)
                 return (
                   <button
                     key={opt.value}
                     type="button"
-                    className={`${style.chip} ${active ? style.chipActive : ''}`}
+                    className={cls(
+                      CHIP_BASE,
+                      active
+                        ? 'bg-accent border-accent text-white'
+                        : 'bg-surface border-border text-text'
+                    )}
                     onClick={() =>
                       onDraftChange({
                         ...draft,
@@ -230,18 +252,23 @@ export const TrackTagEditor: React.FC<TrackTagEditorProps> = ({
             </div>
           </div>
 
-          <div className={style.fieldBlock}>
-            <span className={style.fieldLabel}>
+          <div className={FIELD_BLOCK}>
+            <span className={FIELD_LABEL}>
               细分风格（可选，最多 {MAX_SUB_GENRES} 个，已选 {draft.subGenres.length}）
             </span>
-            <div className={style.chipWrap}>
+            <div className="flex flex-wrap gap-1.5">
               {taxonomy.subGenres.map((opt) => {
                 const active = draft.subGenres.includes(opt.value as SubGenre)
                 return (
                   <button
                     key={opt.value}
                     type="button"
-                    className={`${style.chip} ${active ? style.chipActive : ''}`}
+                    className={cls(
+                      CHIP_BASE,
+                      active
+                        ? 'bg-accent border-accent text-white'
+                        : 'bg-surface border-border text-text'
+                    )}
                     onClick={() =>
                       onDraftChange({
                         ...draft,
@@ -261,11 +288,11 @@ export const TrackTagEditor: React.FC<TrackTagEditorProps> = ({
           </div>
         </div>
 
-        <div className={style.modalFooter}>
+        <div className="flex items-center justify-end gap-2 px-[18px] py-3 bg-surface border-t border-border shrink-0">
           {editingItem.semantics && (
             <button
               type="button"
-              className={style.dangerBtn}
+              className="border border-[rgba(239,68,68,0.4)] bg-transparent text-danger rounded-[8px] px-3 py-1.5 text-[12px] cursor-pointer mr-auto disabled:opacity-55 disabled:cursor-not-allowed"
               disabled={isSaving}
               onClick={() => onClear(editingItem.music.id)}
             >
@@ -274,7 +301,7 @@ export const TrackTagEditor: React.FC<TrackTagEditorProps> = ({
           )}
           <button
             type="button"
-            className={style.secondaryBtn}
+            className="border border-border bg-surface-elevated text-text rounded-[8px] px-3 py-1.5 text-[12px] cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
             disabled={isSaving}
             onClick={onClose}
           >
@@ -282,7 +309,7 @@ export const TrackTagEditor: React.FC<TrackTagEditorProps> = ({
           </button>
           <button
             type="button"
-            className={style.primaryBtn}
+            className="border-0 bg-accent text-white rounded-[8px] px-[14px] py-[7px] text-[13px] font-semibold cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
             disabled={isSaving}
             onClick={() => onSave(editingItem.music.id)}
           >

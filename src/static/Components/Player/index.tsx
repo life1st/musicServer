@@ -1,5 +1,4 @@
 import * as React from 'react'
-import * as style from './Player.module.less'
 import { useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import cls from 'classnames'
 import { useMemoizedFn } from 'ahooks'
@@ -49,6 +48,13 @@ interface IPlayer {
   onPrevSong?: () => void
   onNextSong?: () => void
 }
+
+const rbsideCls =
+  'rounded-[var(--radius-sm)] text-text-secondary cursor-pointer transition-colors duration-150 ease-[ease] hover:bg-surface-elevated hover:text-text'
+const btnCommonCls =
+  'w-11 h-11 p-2.5 box-border rounded-full text-text cursor-pointer transition-[background-color,transform,color] duration-150 ease-[ease] hover:bg-surface-elevated active:scale-[0.94]'
+const btnMainCls =
+  'w-14 h-14 p-[14px] box-border rounded-full bg-accent text-white cursor-pointer shadow-[var(--shadow-md)] transition-[opacity,transform] duration-150 ease-[ease] hover:opacity-[0.92] active:scale-[0.95]'
 
 const Player = (_props: IPlayer) => {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -215,43 +221,55 @@ const Player = (_props: IPlayer) => {
 
   return (
     <Fragment>
-      <audio controls src={info.src || undefined} ref={audioRef} className={style.audioRef} />
+      <audio
+        controls
+        src={info.src || undefined}
+        ref={audioRef}
+        className="w-0 h-0 absolute -top-[999px] -left-[999px]"
+      />
       <div
         className={cls(
-          style.fullContainer,
-          showLyric ? style.lyricMode : '',
-          !matchPlaying ? style.hideFull : ''
+          'flex-1 flex flex-col items-center px-5 pb-5 h-full box-border overflow-hidden bg-surface text-text transition-[transform,opacity] duration-[280ms,240ms] [transition-timing-function:cubic-bezier(0.16,1,0.3,1),ease]',
+          showLyric ? 'pt-6' : 'pt-14',
+          !matchPlaying
+            ? 'translate-y-[110%] opacity-0 pointer-events-none absolute top-0 left-0 w-full h-full'
+            : 'relative'
         )}
         ref={fullPlayerRef}
       >
         <MemoAudioWave
           ref={waveRef}
           audioRef={audioRef}
-          className={style.AudioWave}
+          className="absolute inset-0 z-0 pointer-events-none"
           fillColor={waveFillColor}
         />
         {isWideScreen && !matchPlayingRoute ? null : (
           <Svg
             src={require('../../imgs/arrow-down.svg')}
-            className={style.icCloseFullPlayer}
+            className="w-9 h-9 p-2 box-border absolute top-[14px] left-[14px] rounded-full text-text-secondary cursor-pointer z-5 transition-colors duration-150 ease-[ease] hover:bg-surface-elevated hover:text-text"
             onClick={naviBack}
           />
         )}
         {showLyric ? (
           <Fragment>
-            <div className={style.lyricHeader}>
+            <div className="w-full px-[52px] box-border flex flex-col items-center shrink-0 mb-2 gap-0.5 z-2">
               {music ? (
                 <Fragment>
-                  <p className={style.lyricTitle} title={music.title}>
+                  <p
+                    className="w-full text-[18px] font-bold text-text leading-[1.35] text-center whitespace-nowrap overflow-hidden text-ellipsis"
+                    title={music.title}
+                  >
                     {music.title}
                   </p>
-                  <PlayerInfo {...(music as Music)} />
+                  <PlayerInfo {...(music as Music)} compact />
                 </Fragment>
               ) : (
-                <p className={style.lyricTitle}>{info.title}</p>
+                <p className="w-full text-[18px] font-bold text-text leading-[1.35] text-center whitespace-nowrap overflow-hidden text-ellipsis">
+                  {info.title}
+                </p>
               )}
             </div>
-            <div className={style.lyricStage}>
+            <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden mb-2 z-2">
               <MemoLyricView
                 lyric={lyric}
                 loading={lyricLoading}
@@ -265,24 +283,35 @@ const Player = (_props: IPlayer) => {
           </Fragment>
         ) : (
           <Fragment>
-            <div className={style.coverContainer}>
+            <div className="relative w-[min(240px,56vw)] h-[min(240px,56vw)] mt-auto mb-8 overflow-visible shrink-0">
               <MemoCover
                 onUpdate={handleCoverUpdate}
                 src={info.cover}
-                className={cls(style.fullCover, music ? style.playing : '')}
+                className={cls(
+                  'relative w-full h-full z-2 rounded-2xl object-cover bg-surface-elevated border border-border transition-[transform,box-shadow] duration-300 ease-[ease]',
+                  music ? 'shadow-[var(--shadow-lg)]' : ''
+                )}
               />
-              {music ? <MemoCover src={info.cover} className={style.fullCoverBlur} /> : null}
+              {music ? (
+                <MemoCover
+                  src={info.cover}
+                  className="absolute -inset-[12%] w-[124%] h-[124%] blur-[48px] saturate-[1.25] opacity-[0.42] z-0 pointer-events-none rounded-[24px]"
+                />
+              ) : null}
             </div>
-            <div className={style.fullContent}>
+            <div className="flex flex-col items-center justify-center mb-auto overflow-hidden w-full leading-[1.45] shrink-0 gap-1 z-2">
               {music ? (
                 <Fragment>
-                  <p className={style.fullTitle} title={music.title}>
+                  <p
+                    className="text-[21px] leading-[1.35] w-[88%] font-bold text-text text-center whitespace-nowrap overflow-hidden text-ellipsis"
+                    title={music.title}
+                  >
                     {music.title}
                   </p>
                   <PlayerInfo {...(music as Music)} />
                   {activeLyricLine?.text ? (
                     <p
-                      className={style.inlineLyricPreview}
+                      className="mt-2 w-[86%] min-h-[22px] text-[13px] text-accent text-center whitespace-nowrap overflow-hidden text-ellipsis cursor-pointer opacity-90 transition-opacity duration-150 ease-[ease] hover:opacity-100"
                       title={activeLyricLine.text}
                       onClick={handleOpenLyric}
                     >
@@ -302,59 +331,82 @@ const Player = (_props: IPlayer) => {
           current={displayTimes.time}
           duration={displayTimes.duration}
         />
-        <div className={style.controlBtns}>
-          <Svg src={icNext} className={style.btnPrev} onClick={handlePlayPrev} />
+        <div className="flex items-center justify-center gap-5 h-[60px] mt-2 mb-4 z-2">
+          <Svg src={icNext} className={cls(btnCommonCls, 'rotate-180')} onClick={handlePlayPrev} />
           {isPlaying ? (
-            <Svg src={icPause} className={style.btnPause} onClick={handlePause} />
+            <Svg src={icPause} className={btnMainCls} onClick={handlePause} />
           ) : (
-            <Svg src={icPlay} className={style.btnPlay} onClick={handlePlay} />
+            <Svg src={icPlay} className={btnMainCls} onClick={handlePlay} />
           )}
-          <Svg src={icNext} className={style.btnNext} onClick={handlePlayNext} />
+          <Svg src={icNext} className={btnCommonCls} onClick={handlePlayNext} />
         </div>
-        <div className={style.endingContainer}>
-          <Svg src={icAudioHigh} className={style.icVolume} />
-          <div className={style.volumeContainer} ref={volumeRef}>
-            <div className={style.volumeProgress} style={{ width: `${volume * 100}%` }} />
-            <div className={style.volumeDot} style={{ left: `${volume * 100}%` }} />
+        <div className="w-[86%] flex mb-2 shrink-0 justify-between items-center gap-3 z-2">
+          <Svg src={icAudioHigh} className="w-[18px] h-[18px] text-text-secondary shrink-0" />
+          <div
+            className="group h-1 bg-border my-3 mx-1 rounded-[var(--radius-pill)] relative flex-1 cursor-pointer touch-none before:content-[''] before:absolute before:h-[18px] before:left-0 before:w-full before:-top-[9px]"
+            ref={volumeRef}
+          >
+            <div
+              className="absolute left-0 top-0 h-1 bg-accent rounded-[var(--radius-pill)]"
+              style={{ width: `${volume * 100}%` }}
+            />
+            <div
+              className="absolute -top-[3px] w-2.5 h-2.5 rounded-full bg-accent -translate-x-1/2 transition-transform duration-150 ease-[ease] group-hover:scale-120"
+              style={{ left: `${volume * 100}%` }}
+            />
           </div>
           <Svg
             src={icCheckList}
-            className={cls(style.icPlayinglist, style.rbside)}
+            className={cls('w-[34px] h-[34px] p-1.5 box-border shrink-0', rbsideCls)}
             onClick={naviToList}
           />
-          <MemoPlaymode mode={playMode} onChange={setPlayMode} className={style.rbside} />
+          <MemoPlaymode mode={playMode} onChange={setPlayMode} className={rbsideCls} />
           <Svg
             src={icLyric}
-            className={cls(style.icLyric, style.rbside, showLyric && style.icLyricActive)}
+            className={cls(
+              'w-[34px] h-[34px] p-[7px] box-border shrink-0',
+              showLyric
+                ? 'rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-150 ease-[ease] bg-accent-soft text-accent [&_svg]:fill-accent [&_svg_path[style*=stroke]]:stroke-accent!'
+                : rbsideCls
+            )}
             onClick={handleOpenLyric}
           />
         </div>
       </div>
       {matchPlaying ? null : (
-        <div className={style.miniContainer}>
+        <div className="h-[60px] flex justify-between items-center gap-3 relative px-[14px] box-border bg-surface-elevated border-t border-border text-text">
           <MiniProgressBar progressPercent={progressPercent} />
           <MemoCover
             src={info.cover}
-            className={style.cover}
+            className="w-[42px] h-[42px] rounded-[var(--radius-xs)] object-cover shrink-0 cursor-pointer bg-surface border border-border"
             onClick={naviToFullplayer}
             onUpdate={handleCoverUpdate}
           />
-          <div className={style.infoText} title={info.title} onClick={naviToFullplayer}>
-            <p className={style.miniTitle}>{music ? music.title : '未在播放'}</p>
-            <p className={style.miniArtist}>
+          <div
+            className="flex-1 min-w-0 flex flex-col justify-center gap-0.5 cursor-pointer"
+            title={info.title}
+            onClick={naviToFullplayer}
+          >
+            <p className="text-sm font-semibold text-text whitespace-nowrap overflow-hidden text-ellipsis leading-[1.3]">
+              {music ? music.title : '未在播放'}
+            </p>
+            <p className="text-xs text-text-secondary whitespace-nowrap overflow-hidden text-ellipsis leading-[1.25]">
               {music ? music.artist || '未知歌手' : '选择一首歌曲开始聆听'}
             </p>
           </div>
-          <div className={style.oprations}>
+          <div className="flex justify-end items-center gap-1.5 shrink-0">
             <Svg
               onClick={isPlaying ? handlePause : handlePlay}
               src={isPlaying ? icPause : icPlay}
-              className={cls(style.icOperation, isPlaying ? style.icPause : '')}
+              className={cls(
+                'w-9 h-9 box-border rounded-full text-text cursor-pointer transition-colors duration-150 ease-[ease] hover:bg-accent-soft hover:text-accent',
+                isPlaying ? 'p-[9px]' : 'p-2'
+              )}
             />
             <Svg
               onClick={handlePlayNext}
               src={icNext}
-              className={cls(style.icOperation, style.icNext)}
+              className="w-9 h-9 p-[9px] box-border rounded-full text-text cursor-pointer transition-colors duration-150 ease-[ease] hover:bg-accent-soft hover:text-accent"
             />
           </div>
         </div>

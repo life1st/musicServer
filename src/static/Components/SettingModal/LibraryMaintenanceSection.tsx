@@ -1,9 +1,18 @@
 import * as React from 'react'
 import cls from 'classnames'
-import * as style from './SettingModal.module.less'
 import type { LibraryTask, TaskKind, TaskLogEntry } from '../../API'
 import type { SseState } from '../../model/settings'
 import { TaskLogPanel, TaskStatusCards } from './TaskMonitorPanel'
+
+const BTN_PRIMARY =
+  'border-0 rounded-[var(--radius-sm)] bg-accent text-white text-[13px] font-medium px-[14px] py-[7px] cursor-pointer transition-[opacity,transform] duration-150 hover:enabled:opacity-90 active:enabled:scale-[0.98] disabled:opacity-55 disabled:cursor-not-allowed'
+const BTN_SECONDARY =
+  'border border-border rounded-[var(--radius-sm)] bg-surface-elevated text-text text-[13px] font-medium px-3 py-1.5 cursor-pointer transition-[border-color,background-color,color] duration-150 hover:enabled:border-accent hover:enabled:text-accent disabled:opacity-55 disabled:cursor-not-allowed'
+const ROW_CLS =
+  'flex items-center justify-between gap-3 px-[14px] py-3 border-b border-border last:border-b-0'
+const ROW_INFO_CLS = 'flex-1 min-w-0 flex flex-col gap-0.5'
+const ROW_LABEL_CLS = 'text-[14px] font-medium text-text'
+const ROW_DESC_CLS = 'text-[12px] text-text-secondary leading-[1.4]'
 
 interface LibraryMaintenanceSectionProps {
   currentTask: LibraryTask | null
@@ -64,14 +73,14 @@ export const LibraryMaintenanceSection: React.FC<LibraryMaintenanceSectionProps>
   onRebuildArtists,
   onOpenSemantics,
 }) => (
-  <section className={style.section}>
-    <div className={style.sectionTitle}>曲库与索引维护</div>
-    <div className={style.card}>
-      <div className={style.rowColumn}>
-        <div className={style.rowInfo}>
-          <span className={style.rowLabel}>扫描曲库</span>
+  <section className="flex flex-col gap-2">
+    <div className="text-[12px] font-semibold text-text-muted px-1 tracking-[0.02em]">曲库与索引维护</div>
+    <div className="bg-surface border border-border rounded-[var(--radius-md)] overflow-hidden">
+      <div className="flex flex-col gap-[10px] px-[14px] py-3 border-b border-border last:border-b-0">
+        <div className={ROW_INFO_CLS}>
+          <span className={ROW_LABEL_CLS}>扫描曲库</span>
           {!currentTask && !lastTask && (
-            <span className={style.rowDesc}>增量扫描音乐目录并更新元信息</span>
+            <span className={ROW_DESC_CLS}>增量扫描音乐目录并更新元信息</span>
           )}
         </div>
 
@@ -89,10 +98,10 @@ export const LibraryMaintenanceSection: React.FC<LibraryMaintenanceSectionProps>
           onAbortTask={onAbortTask}
         />
 
-        <div className={style.btnRow}>
+        <div className="flex items-center flex-wrap gap-2">
           <button
             type="button"
-            className={style.btnPrimary}
+            className={BTN_PRIMARY}
             disabled={isMaintenanceBusy}
             onClick={onScanLibrary}
           >
@@ -100,7 +109,7 @@ export const LibraryMaintenanceSection: React.FC<LibraryMaintenanceSectionProps>
           </button>
           <button
             type="button"
-            className={style.btnSecondary}
+            className={BTN_SECONDARY}
             disabled={isMaintenanceBusy}
             onClick={onFullSync}
           >
@@ -110,7 +119,7 @@ export const LibraryMaintenanceSection: React.FC<LibraryMaintenanceSectionProps>
                 ? '同步中...'
                 : '完整同步'}
           </button>
-          <button type="button" className={style.btnSecondary} onClick={onToggleLogs}>
+          <button type="button" className={BTN_SECONDARY} onClick={onToggleLogs}>
             {logsOpen ? '收起日志' : `实时日志 (${logs.length})`}
           </button>
         </div>
@@ -120,28 +129,33 @@ export const LibraryMaintenanceSection: React.FC<LibraryMaintenanceSectionProps>
 
       <button
         type="button"
-        className={style.collapseToggle}
+        className="w-full border-0 bg-transparent px-[14px] py-[11px] flex items-center gap-1.5 cursor-pointer text-text-secondary text-[13px] font-medium text-left transition-colors duration-150 hover:bg-surface-elevated hover:text-text"
         aria-expanded={advancedOpen}
         onClick={onToggleAdvanced}
       >
-        <span className={cls(style.collapseArrow, advancedOpen && style.collapseArrowOpen)}>
+        <span
+          className={cls(
+            'inline-flex items-center justify-center text-[11px] leading-none transition-transform duration-150',
+            advancedOpen && 'rotate-90'
+          )}
+        >
           ▸
         </span>
-        <span className={style.collapseLabel}>高级维护</span>
+        <span className="flex-1">高级维护</span>
       </button>
 
       {advancedOpen && (
-        <div className={style.advancedGroup}>
-          <div className={style.row}>
-            <div className={style.rowInfo}>
-              <span className={style.rowLabel}>仅清理失效记录</span>
-              <span className={style.rowDesc}>
+        <div className="border-t border-border">
+          <div className={ROW_CLS}>
+            <div className={ROW_INFO_CLS}>
+              <span className={ROW_LABEL_CLS}>仅清理失效记录</span>
+              <span className={ROW_DESC_CLS}>
                 移除磁盘上已不存在的歌曲记录（不扫描新增文件）
               </span>
             </div>
             <button
               type="button"
-              className={style.btnSecondary}
+              className={BTN_SECONDARY}
               disabled={isMaintenanceBusy}
               onClick={onPruneLibrary}
             >
@@ -153,14 +167,14 @@ export const LibraryMaintenanceSection: React.FC<LibraryMaintenanceSectionProps>
             </button>
           </div>
 
-          <div className={style.row}>
-            <div className={style.rowInfo}>
-              <span className={style.rowLabel}>重建专辑索引</span>
-              <span className={style.rowDesc}>从现有曲库重新聚合专辑信息与封面</span>
+          <div className={ROW_CLS}>
+            <div className={ROW_INFO_CLS}>
+              <span className={ROW_LABEL_CLS}>重建专辑索引</span>
+              <span className={ROW_DESC_CLS}>从现有曲库重新聚合专辑信息与封面</span>
             </div>
             <button
               type="button"
-              className={style.btnSecondary}
+              className={BTN_SECONDARY}
               disabled={isMaintenanceBusy}
               onClick={onRebuildAlbums}
             >
@@ -170,14 +184,14 @@ export const LibraryMaintenanceSection: React.FC<LibraryMaintenanceSectionProps>
             </button>
           </div>
 
-          <div className={style.row}>
-            <div className={style.rowInfo}>
-              <span className={style.rowLabel}>重建歌手索引</span>
-              <span className={style.rowDesc}>重新提取歌手列表并在后台刮削缺失头像</span>
+          <div className={ROW_CLS}>
+            <div className={ROW_INFO_CLS}>
+              <span className={ROW_LABEL_CLS}>重建歌手索引</span>
+              <span className={ROW_DESC_CLS}>重新提取歌手列表并在后台刮削缺失头像</span>
             </div>
             <button
               type="button"
-              className={style.btnSecondary}
+              className={BTN_SECONDARY}
               disabled={isMaintenanceBusy}
               onClick={onRebuildArtists}
             >
@@ -187,14 +201,14 @@ export const LibraryMaintenanceSection: React.FC<LibraryMaintenanceSectionProps>
             </button>
           </div>
 
-          <div className={style.row}>
-            <div className={style.rowInfo}>
-              <span className={style.rowLabel}>语义标签维护</span>
-              <span className={style.rowDesc}>查看并人工校对曲库风格、情绪与场景语义标签</span>
+          <div className={ROW_CLS}>
+            <div className={ROW_INFO_CLS}>
+              <span className={ROW_LABEL_CLS}>语义标签维护</span>
+              <span className={ROW_DESC_CLS}>查看并人工校对曲库风格、情绪与场景语义标签</span>
             </div>
             <button
               type="button"
-              className={style.btnSecondary}
+              className={BTN_SECONDARY}
               onClick={onOpenSemantics}
             >
               前往维护

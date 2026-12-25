@@ -1,5 +1,4 @@
 import * as React from 'react'
-import * as style from './styles/PlaylistEntry.module.less'
 import dayJs from 'dayjs'
 import { useNavigate } from 'react-router-dom'
 import { ROUTES } from '../consts'
@@ -21,13 +20,19 @@ const PlaylistItem = (props: IPlaylist & {
     const { title, updateTime, coverId } = playlist
 
     return (
-        <div className={style.playlistItem} onClick={() => {onItemClick(playlist)}}>
-            <Cover src={coverId ? `/file/album_cover/${coverId}` : ''} className={style.cover} />
-            <div className={style.content}>
-                <p className={style.title}>{title}</p>
-                <p className={style.time}>{dayJs(updateTime).fromNow()}</p>
+        <div
+            className="min-h-[52px] flex items-center justify-start flex-1 gap-[10px] text-text"
+            onClick={() => {onItemClick(playlist)}}
+        >
+            <Cover
+                src={coverId ? `/file/album_cover/${coverId}` : ''}
+                className="w-[34px] h-[34px] rounded-[var(--radius-xs)] object-cover bg-surface-elevated border border-border shrink-0"
+            />
+            <div className="flex-1 min-w-0 leading-[1.4]">
+                <p className="text-[15px] font-medium text-text">{title}</p>
+                <p className="text-xs leading-[1.3] text-text-secondary">{dayJs(updateTime).fromNow()}</p>
             </div>
-            <Svg src={require('../imgs/arrow-down.svg')} className={style.icEntry} />
+            <Svg src={require('../imgs/arrow-down.svg')} className="w-[18px] h-[18px] text-text-muted -rotate-90 shrink-0" />
         </div>
     )
 }
@@ -66,12 +71,12 @@ const PlaylistEntry = (props) => {
         naviTo(ROUTES.PLAYLIST.replace(':id', pl.id))
     }
     return (
-        <div className={style.container}>
+        <div className="min-h-[52px] flex-[1_0_auto] px-4 flex items-center cursor-pointer transition-colors duration-150 ease-in-out hover:bg-surface-elevated">
             { playlists.length > 0 ? playlists.slice(0, 3).map(playlist => 
                 <PlaylistItem key={playlist.id} {...playlist} onItemClick={handleItemClick} />
             ) : (
-                <div className={style.createNew} onClick={handleCreate} >
-                    <p className={style.title}>create new playlist {'->'}</p>
+                <div className="h-[34px] leading-[34px] self-center text-sm font-medium text-accent" onClick={handleCreate} >
+                    <p>create new playlist {'->'}</p>
                 </div>
             ) }
         </div>

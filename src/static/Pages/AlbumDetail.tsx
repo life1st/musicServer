@@ -1,5 +1,4 @@
 import * as React from 'react'
-import * as style from './styles/AlbumDetail.module.less'
 import { useParams, useNavigate } from 'react-router-dom'
 import { ROUTES } from '../consts'
 import { useInViewport } from 'ahooks'
@@ -71,10 +70,10 @@ const AlbumDetail = (props) => {
   const hasCurData = albumDetail && albumDetail.albumId === albumId
   const hideTitleInNavi = titleInView === undefined || titleInView || !hasCurData
   return (
-    <div className={style.container}>
+    <div className="text-sm overflow-hidden flex flex-col flex-1 min-h-0 bg-bg">
       <Navibar 
         onBack={handleBack} 
-        className={hideTitleInNavi ? null : style.navShadow} 
+        className={hideTitleInNavi ? null : 'shadow-[var(--shadow-sm)]'} 
         title={hideTitleInNavi ? null : albumDetail?.name} 
       />
       {
@@ -82,16 +81,33 @@ const AlbumDetail = (props) => {
           <Fragment>
             <Songlist
               startNode={(
-                <div className={style.detailContent}>
-                  <Cover src={`/file/album_cover/${albumDetail.albumId}`} className={style.coverImg} />
-                  <div className={style.detailInfo}>
-                    <p className={style.title} ref={titleRef}>{albumDetail.name}</p>
-                    <p className={style.artist} onClick={jumpToArtist}>{albumDetail.artist}</p>
+                <div className="p-5 flex items-center gap-[18px] bg-surface border-b border-border">
+                  <Cover
+                    src={`/file/album_cover/${albumDetail.albumId}`}
+                    className="w-[124px] h-[124px] rounded-[var(--radius-md)] shadow-[var(--shadow-md)] border border-border object-cover bg-surface-elevated shrink-0"
+                  />
+                  <div className="min-h-[124px] flex-1 min-w-0 flex flex-col">
+                    <p
+                      className="text-[19px] font-bold text-text leading-[1.35] mb-1.5 overflow-hidden text-ellipsis line-clamp-2"
+                      ref={titleRef}
+                    >
+                      {albumDetail.name}
+                    </p>
+                    <p
+                      className="text-sm font-medium text-accent cursor-pointer hover:opacity-85"
+                      onClick={jumpToArtist}
+                    >
+                      {albumDetail.artist}
+                    </p>
                     { albumDetail.year ? 
-                        <p className={style.year}>{albumDetail.year}</p> 
+                        <p className="mt-2 text-xs text-text-muted">{albumDetail.year}</p> 
                     : null }
-                    <div className={style.oprations}>
-                      <Svg src={require('../imgs/ic-edit.svg')} className={style.icEdit} onClick={handleEdit} />
+                    <div className="mt-auto pt-2 flex items-center gap-2">
+                      <Svg
+                        src={require('../imgs/ic-edit.svg')}
+                        className="w-8 h-8 p-[7px] box-border rounded-full text-text-secondary cursor-pointer transition-colors duration-150 ease-[ease] hover:bg-surface-elevated hover:text-accent"
+                        onClick={handleEdit}
+                      />
                     </div>
                   </div>
                 </div>

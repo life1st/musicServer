@@ -1,6 +1,5 @@
 import * as React from 'react'
 import cls from 'classnames'
-import * as style from './SettingModal.module.less'
 import type { LibraryTask, TaskError, TaskLogEntry, TaskState } from '../../API'
 import type { SseState } from '../../model/settings'
 import {
@@ -32,10 +31,17 @@ const TASK_STATE_LABEL: Record<TaskState, string> = {
 }
 
 const logLevelClass = (level: TaskLogEntry['level']) => {
-  if (level === 'error') return style.logError
-  if (level === 'warn') return style.logWarn
-  return style.logInfo
+  if (level === 'error') return 'text-[#ef5350]'
+  if (level === 'warn') return 'text-[#f5a623]'
+  return 'text-[#e6edf3]'
 }
+
+const BTN_SECONDARY =
+  'border border-border rounded-[var(--radius-sm)] bg-surface-elevated text-text text-[13px] font-medium px-3 py-1.5 cursor-pointer transition-[border-color,background-color,color] duration-150 hover:enabled:border-accent hover:enabled:text-accent disabled:opacity-55 disabled:cursor-not-allowed'
+const BTN_DANGER =
+  'border border-danger rounded-[var(--radius-sm)] bg-danger-soft text-danger text-[13px] font-medium px-3 py-1.5 cursor-pointer transition-opacity duration-150 hover:enabled:opacity-[0.88] disabled:opacity-55 disabled:cursor-not-allowed'
+const WARNING_BANNER =
+  'px-[10px] py-[7px] rounded-[var(--radius-xs)] bg-warning-soft border border-warning text-warning text-[12px] leading-[1.45] break-words'
 
 interface ErrorListProps {
   errors: TaskError[]
@@ -48,20 +54,26 @@ const ErrorList: React.FC<ErrorListProps> = ({ errors, expanded, onToggle, listR
   <>
     <button
       type="button"
-      className={style.errorToggleBtn}
+      className="self-start border border-danger rounded-[var(--radius-xs)] bg-danger-soft text-danger text-[12px] font-medium px-[9px] py-[3px] cursor-pointer transition-opacity duration-150 hover:opacity-[0.88]"
       aria-expanded={expanded}
       onClick={onToggle}
     >
       {expanded ? `收起失败（${errors.length}）` : `查看失败（${errors.length}）`}
     </button>
     {expanded && (
-      <div className={style.errorList} ref={listRef}>
+      <div
+        className="max-h-[160px] overflow-y-auto border border-border rounded-[var(--radius-xs)] bg-surface"
+        ref={listRef}
+      >
         {errors.map((item, idx) => (
-          <div key={`${item.path}-${idx}`} className={style.errorItem}>
-            <span className={style.errorPath} title={item.path}>
+          <div
+            key={`${item.path}-${idx}`}
+            className="px-[9px] py-1.5 border-b border-border flex flex-col gap-0.5 last:border-b-0"
+          >
+            <span className="text-[11px] font-mono text-text break-all" title={item.path}>
               {formatTrimmedPath(item.path)}
             </span>
-            <span className={style.errorMsg}>{item.error}</span>
+            <span className="text-[11px] text-danger leading-[1.4] break-words">{item.error}</span>
           </div>
         ))}
       </div>
@@ -115,29 +127,34 @@ export const TaskStatusCards: React.FC<TaskStatusCardsProps> = ({
   const lastMetrics = lastTask ? getTaskMetrics(lastTask) : []
   const lastStateClass =
     lastTask?.state === 'failed'
-      ? style.stateFailed
+      ? 'text-danger bg-danger-soft'
       : lastTask?.state === 'aborted'
-        ? style.stateAborted
-        : style.stateDone
+        ? 'text-warning bg-warning-soft'
+        : 'text-success bg-success-soft'
 
   return (
     <>
       {!currentTask && lastTask && (
-        <div className={style.lastTaskCard}>
-          <div className={style.lastTaskHeader}>
-            <div className={style.lastTaskTitleGroup}>
-              <span className={style.lastTaskKind}>
+        <div className="flex flex-col gap-2 px-3 py-[10px] rounded-[var(--radius-sm)] border border-border bg-surface-elevated">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+              <span className="text-[13px] font-semibold text-text">
                 {TASK_KIND_LABEL[lastTask.kind] || lastTask.kind}
               </span>
-              <span className={style.triggerBadge}>
+              <span className="text-[11px] font-medium text-text-secondary bg-surface border border-border rounded-[var(--radius-pill)] px-[7px] py-px leading-[1.4]">
                 {TASK_TRIGGER_LABEL[lastTask.trigger] || lastTask.trigger}
               </span>
             </div>
-            <span className={cls(style.stateBadge, lastStateClass)}>
+            <span
+              className={cls(
+                'text-[11px] font-semibold rounded-[var(--radius-pill)] px-2 py-0.5 leading-[1.4] shrink-0',
+                lastStateClass
+              )}
+            >
               {TASK_STATE_LABEL[lastTask.state] || lastTask.state}
             </span>
           </div>
-          <div className={style.lastTaskMeta}>
+          <div className="flex items-center gap-[10px] flex-wrap text-[11px] text-text-muted font-mono">
             {lastFinishedAt !== null && (
               <span title={new Date(lastFinishedAt).toLocaleString()}>
                 结束于 {formatFinishedTime(lastFinishedAt)}
@@ -145,14 +162,17 @@ export const TaskStatusCards: React.FC<TaskStatusCardsProps> = ({
             )}
             <span>耗时 {formatDuration(lastDurationMs)}</span>
           </div>
-          <div className={style.metricsRow}>
+          <div className="flex items-center flex-wrap gap-1.5">
             {lastMetrics.map((m) => (
-              <span key={m.label} className={style.metricChip}>
+              <span
+                key={m.label}
+                className="inline-flex items-center gap-1 px-2 py-[3px] rounded-[var(--radius-xs)] bg-surface border border-border text-[11px] text-text-secondary"
+              >
                 <span>{m.label}</span>
                 <span
                   className={cls(
-                    style.metricValue,
-                    m.tone === 'danger' && style.metricValueDanger
+                    'font-mono font-semibold',
+                    m.tone === 'danger' ? 'text-danger' : 'text-text'
                   )}
                 >
                   {m.value}
@@ -161,7 +181,7 @@ export const TaskStatusCards: React.FC<TaskStatusCardsProps> = ({
             ))}
           </div>
           {lastTask.skippedPruneReason && (
-            <div className={style.warningBanner}>
+            <div className={WARNING_BANNER}>
               ⚠ {lastTask.skippedPruneReason}
             </div>
           )}
@@ -177,25 +197,28 @@ export const TaskStatusCards: React.FC<TaskStatusCardsProps> = ({
       )}
 
       {currentTask && (
-        <div className={style.activeTaskBanner}>
-          <div className={style.activeTaskHeader}>
-            <div className={style.activeTaskInfo}>
-              <span className={style.activeTaskDot} />
-              <span className={style.activeTaskTitle}>
+        <div className="flex flex-col gap-2 px-3 py-[10px] rounded-[var(--radius-sm)] border border-border bg-accent-soft">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-[7px] min-w-0">
+              <span className="w-[7px] h-[7px] rounded-full bg-accent shrink-0 animate-pulse" />
+              <span className="text-[13px] font-semibold text-accent">
                 正在执行：{TASK_KIND_LABEL[currentTask.kind]}（{TASK_TRIGGER_LABEL[currentTask.trigger]}）
               </span>
             </div>
-            <span className={style.activeTaskProgress}>
+            <span className="text-[12px] text-text-secondary font-mono">
               {activeProgressText ? `${activePhaseLabel} ${activeProgressText}` : activePhaseLabel}
             </span>
           </div>
           {activeTotal > 0 && (
-            <div className={style.activeTaskTrack}>
-              <div className={style.activeTaskFill} style={{ width: `${activePercent}%` }} />
+            <div className="w-full h-1 rounded-[var(--radius-pill)] bg-surface-elevated overflow-hidden">
+              <div
+                className="h-full rounded-[var(--radius-pill)] bg-accent transition-[width] duration-200"
+                style={{ width: `${activePercent}%` }}
+              />
             </div>
           )}
           {currentTask.skippedPruneReason && (
-            <div className={style.warningBanner}>
+            <div className={WARNING_BANNER}>
               ⚠ {currentTask.skippedPruneReason}
             </div>
           )}
@@ -207,17 +230,17 @@ export const TaskStatusCards: React.FC<TaskStatusCardsProps> = ({
               listRef={activeErrorBoxRef}
             />
           )}
-          <div className={style.btnRow}>
+          <div className="flex items-center flex-wrap gap-2">
             <button
               type="button"
-              className={style.btnSecondary}
+              className={BTN_SECONDARY}
               onClick={onViewProgress}
             >
               查看进度
             </button>
             <button
               type="button"
-              className={style.btnDanger}
+              className={BTN_DANGER}
               disabled={abortingTaskId === currentTask.taskId}
               onClick={onAbortTask}
             >
@@ -237,24 +260,31 @@ interface TaskLogPanelProps {
 }
 
 export const TaskLogPanel: React.FC<TaskLogPanelProps> = ({ logs, sseState, logBoxRef }) => (
-  <div className={style.logContainer}>
-    <div className={style.logHeader}>
-      <span className={sseState === 'connected' ? style.sseConnected : style.sseReconnecting}>
+  <div className="border border-border rounded-[var(--radius-sm)] bg-[#12151c] text-[#e6edf3] overflow-hidden">
+    <div className="flex items-center justify-between px-[10px] py-1.5 text-[11px] bg-[#0b0d12] border-b border-[#262c38]">
+      <span
+        className={
+          sseState === 'connected' ? 'text-[#34c77b] font-semibold' : 'text-[#f5a623] font-semibold'
+        }
+      >
         {SSE_STATE_LABEL[sseState]}
       </span>
-      <span className={style.logCount}>{logs.length} 条</span>
+      <span className="text-[#8b949e]">{logs.length} 条</span>
     </div>
-    <div className={style.logPanel} ref={logBoxRef}>
+    <div
+      className="max-h-[180px] overflow-y-auto px-[10px] py-2 font-mono text-[11px] leading-[1.5]"
+      ref={logBoxRef}
+    >
       {logs.length === 0 ? (
-        <div className={style.logEmpty}>暂无任务日志</div>
+        <div className="text-[#8b949e]">暂无任务日志</div>
       ) : (
         logs.map((entry) => (
-          <div key={entry.id} className={cls(style.logLine, logLevelClass(entry.level))}>
-            <span className={style.logMeta}>
+          <div key={entry.id} className={cls('whitespace-pre-wrap break-all', logLevelClass(entry.level))}>
+            <span className="text-[#8b949e]">
               [{formatLogTime(entry.ts)}] [{TASK_KIND_LABEL[entry.kind] || entry.kind}] [{TASK_PHASE_LABEL[entry.phase] || entry.phase}]
             </span>{' '}
             <span>{entry.message}</span>
-            {entry.path && <span className={style.logPath}> ({entry.path})</span>}
+            {entry.path && <span className="text-[#79c0ff]"> ({entry.path})</span>}
           </div>
         ))
       )}

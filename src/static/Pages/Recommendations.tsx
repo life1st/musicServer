@@ -14,7 +14,6 @@ import {
     unpinRecommendation,
 } from '../API/analyticsApi'
 import type { StatsOverview, UnifiedPlaylist } from '../../types/analytics'
-import * as style from './styles/Analytics.module.less'
 
 const { useEffect, useState, useCallback } = React
 
@@ -92,33 +91,36 @@ const Recommendations: React.FC = () => {
             : '查看听歌时长、24 小时时段偏好、常听榜单与年度回顾'
 
     return (
-        <div className={style.pageWrap}>
+        <div className="flex flex-col flex-1 min-h-0 overflow-y-auto [-webkit-overflow-scrolling:touch] pb-8 bg-bg">
             <Navibar title="推荐与统计" />
-            <div className={style.pageInner}>
-                <div className={style.statsEntryCard}>
-                    <div className={style.statsEntryMain} onClick={() => navi(ROUTES.STATS)}>
-                        <div className={style.statsEntryIcon}>📊</div>
-                        <div className={style.pinnedInfo}>
-                            <div className={style.sectionTitle} style={{ fontSize: 16 }}>
-                                听歌统计
-                            </div>
-                            <div className={style.pinnedSub} style={{ marginTop: 3 }}>
+            <div className="px-4 pt-[14px] pb-7 flex flex-col gap-[14px]">
+                <div className="bg-surface border border-border rounded-[var(--radius-lg)] overflow-hidden">
+                    <div
+                        className="flex items-center gap-3 p-[14px] cursor-pointer"
+                        onClick={() => navi(ROUTES.STATS)}
+                    >
+                        <div className="w-[44px] h-[44px] rounded-[var(--radius-md)] bg-accent-soft text-accent flex items-center justify-center text-[20px] shrink-0">
+                            📊
+                        </div>
+                        <div className="flex-1 min-w-0">
+                            <div className="text-[16px] font-bold text-text">听歌统计</div>
+                            <div className="text-[12px] text-text-secondary truncate mt-[3px]">
                                 {statsSummary}
                             </div>
                         </div>
-                        <span style={{ color: '#999', fontSize: 14 }}>→</span>
+                        <span className="text-text-muted text-[14px]">→</span>
                     </div>
-                    <div className={style.statsQuickRow}>
+                    <div className="flex gap-[10px] px-[14px] pb-3">
                         <button
                             type="button"
-                            className={style.statsQuickPill}
+                            className="flex-1 border-0 bg-accent-soft text-accent rounded-[var(--radius-sm)] px-[10px] py-2 text-[12px] font-semibold cursor-pointer transition-opacity duration-150 hover:opacity-[0.88]"
                             onClick={() => navi(ROUTES.STATS_HISTORY)}
                         >
                             播放历史
                         </button>
                         <button
                             type="button"
-                            className={style.statsQuickPill}
+                            className="flex-1 border-0 bg-accent-soft text-accent rounded-[var(--radius-sm)] px-[10px] py-2 text-[12px] font-semibold cursor-pointer transition-opacity duration-150 hover:opacity-[0.88]"
                             onClick={() => navi(ROUTES.STATS_REPORT)}
                         >
                             月度 / 年度报告
@@ -126,57 +128,64 @@ const Recommendations: React.FC = () => {
                     </div>
                 </div>
 
-                <div className={style.sectionHeader} style={{ marginBottom: 0 }}>
-                    <span className={style.sectionTitle}>全部推荐歌单</span>
-                    <span className={style.sectionHint}>收藏后将固定展示在首页</span>
+                <div className="flex items-center justify-between">
+                    <span className="text-[16px] font-bold text-text">全部推荐歌单</span>
+                    <span className="text-[12px] text-text-muted">收藏后将固定展示在首页</span>
                 </div>
 
                 {loading ? (
-                    <div className={style.emptyText}>加载中...</div>
+                    <div className="text-center text-text-muted text-[14px] py-10 px-3">加载中...</div>
                 ) : list.length === 0 ? (
-                    <div className={style.emptyText}>暂无推荐歌单</div>
+                    <div className="text-center text-text-muted text-[14px] py-10 px-3">暂无推荐歌单</div>
                 ) : (
-                    <div className={style.hubList}>
+                    <div className="flex flex-col gap-[10px]">
                         {list.map((playlist) => {
                             const coverAlbumId = playlist.songs?.find((s) => s.albumId)?.albumId
                             const count = playlist.songs?.length ?? playlist.musicIds.length
                             const busy = pendingScene === playlist.scene
                             return (
-                                <div key={playlist.id} className={style.hubCard}>
+                                <div
+                                    key={playlist.id}
+                                    className="flex items-center gap-3 bg-surface border border-border rounded-[var(--radius-md)] p-3"
+                                >
                                     <div
-                                        className={style.hubMain}
+                                        className="flex-1 min-w-0 flex items-center gap-3 cursor-pointer"
                                         onClick={() => navi(getRecommendationPath(playlist))}
                                     >
-                                        <div className={style.hubCover}>
+                                        <div className="w-[58px] h-[58px] rounded-[var(--radius-sm)] overflow-hidden shrink-0 bg-accent-soft flex items-center justify-center text-accent text-[22px]">
                                             {coverAlbumId ? (
                                                 <img
                                                     src={`/file/album_cover/${encodeURIComponent(coverAlbumId)}`}
                                                     alt={playlist.name}
-                                                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                                    className="w-full h-full object-cover"
                                                 />
                                             ) : (
                                                 '♪'
                                             )}
                                         </div>
-                                        <div className={style.pinnedInfo}>
-                                            <div className={style.pinnedTitleLine}>
-                                                <span className={style.pinnedTitle}>{playlist.name}</span>
+                                        <div className="flex-1 min-w-0">
+                                            <div className="flex items-center gap-1.5">
+                                                <span className="text-[15px] font-semibold text-text truncate">
+                                                    {playlist.name}
+                                                </span>
                                                 {playlist.pinned ? (
-                                                    <span className={style.badge}>已固定首页</span>
+                                                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-accent-soft text-accent shrink-0">
+                                                        已固定首页
+                                                    </span>
                                                 ) : null}
                                             </div>
-                                            <div className={style.pinnedSub} style={{ marginTop: 3 }}>
+                                            <div className="text-[12px] text-text-secondary truncate mt-[3px]">
                                                 {playlist.description || `${count} 首歌曲`}
                                             </div>
-                                            <div className={style.sectionHint} style={{ marginTop: 3 }}>
+                                            <div className="text-[12px] text-text-muted mt-[3px]">
                                                 {count} 首歌曲
                                             </div>
                                         </div>
                                     </div>
-                                    <div className={style.hubActions}>
+                                    <div className="flex items-center gap-2 shrink-0">
                                         <button
                                             type="button"
-                                            className={style.ghostBtn}
+                                            className="border border-border bg-surface-elevated text-text rounded-[var(--radius-sm)] px-[10px] py-[5px] text-[12px] font-medium cursor-pointer shrink-0 transition-[border-color,color] duration-150 hover:border-accent hover:text-accent"
                                             disabled={busy}
                                             onClick={() => void handleTogglePin(playlist)}
                                         >
@@ -184,7 +193,7 @@ const Recommendations: React.FC = () => {
                                         </button>
                                         <button
                                             type="button"
-                                            className={style.primaryBtn}
+                                            className="border-0 bg-accent text-white rounded-[var(--radius-sm)] px-[14px] py-2 text-[13px] font-semibold cursor-pointer transition-opacity duration-150 hover:opacity-90"
                                             onClick={() => handlePlay(playlist)}
                                         >
                                             播放

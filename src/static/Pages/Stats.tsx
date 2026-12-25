@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAtomValue, useSetAtom } from 'jotai'
+import cls from 'classnames'
 import Navibar from '../Components/Navibar'
 import { playingState } from '../model/playing'
 import { globalData } from '../model/global'
@@ -13,7 +14,6 @@ import type {
     TopStatsItem,
     TopStatsSongItem,
 } from '../../types/analytics'
-import * as style from './styles/Analytics.module.less'
 
 const { useEffect, useState, useMemo } = React
 
@@ -30,6 +30,21 @@ const DIMENSION_OPTIONS: { key: StatsDimension; label: string }[] = [
     { key: 'artists', label: '常听歌手' },
     { key: 'albums', label: '常听专辑' },
 ]
+
+const QUICK_PILL =
+    'flex-1 border-0 bg-accent-soft text-accent rounded-[var(--radius-sm)] px-[10px] py-2 text-[12px] font-semibold cursor-pointer transition-opacity duration-150 hover:opacity-[0.88]'
+const PILL_BASE =
+    'border rounded-[var(--radius-sm)] px-3 py-1.5 text-[13px] cursor-pointer whitespace-nowrap transition-[border-color,color,background-color] duration-150'
+const PILL_ACTIVE = 'border-accent bg-accent-soft text-accent font-semibold'
+const PILL_IDLE = 'border-border bg-surface text-text-secondary font-medium hover:text-text'
+const KPI_CARD = 'bg-surface border border-border rounded-[var(--radius-md)] p-3 flex flex-col gap-1'
+const RANK_ROW = 'flex items-center gap-[10px] py-[10px] border-t border-border cursor-pointer'
+const RANK_COVER = 'w-10 h-10 rounded-[var(--radius-sm)] object-cover shrink-0 bg-surface-elevated border border-border'
+const RANK_COVER_ROUND = 'w-10 h-10 rounded-full object-cover shrink-0 bg-surface-elevated border border-border'
+const RANK_TITLE = 'text-[14px] font-semibold text-text truncate'
+const RANK_SUB = 'text-[12px] text-text-secondary truncate'
+const RANK_COUNT = 'text-[12px] font-semibold text-text-secondary shrink-0'
+const EMPTY_TEXT = 'text-center text-text-muted text-[14px] py-10 px-3'
 
 const Stats: React.FC = () => {
     const navi = useNavigate()
@@ -97,32 +112,24 @@ const Stats: React.FC = () => {
     }, [overview?.hourDistribution])
 
     return (
-        <div className={style.pageWrap}>
+        <div className="flex flex-col flex-1 min-h-0 overflow-y-auto [-webkit-overflow-scrolling:touch] pb-8 bg-bg">
             <Navibar title="听歌统计" />
-            <div className={style.pageInner}>
-                <div className={style.statsQuickRow} style={{ padding: 0 }}>
-                    <button
-                        type="button"
-                        className={style.statsQuickPill}
-                        onClick={() => navi(ROUTES.STATS_HISTORY)}
-                    >
+            <div className="px-4 pt-[14px] pb-7 flex flex-col gap-[14px]">
+                <div className="flex gap-[10px]">
+                    <button type="button" className={QUICK_PILL} onClick={() => navi(ROUTES.STATS_HISTORY)}>
                         播放历史 →
                     </button>
-                    <button
-                        type="button"
-                        className={style.statsQuickPill}
-                        onClick={() => navi(ROUTES.STATS_REPORT)}
-                    >
+                    <button type="button" className={QUICK_PILL} onClick={() => navi(ROUTES.STATS_REPORT)}>
                         月度 / 年度报告 →
                     </button>
                 </div>
 
-                <div className={style.pillRow}>
+                <div className="flex gap-2 overflow-x-auto pb-0.5">
                     {RANGE_OPTIONS.map((opt) => (
                         <button
                             key={opt.key}
                             type="button"
-                            className={`${style.pill} ${range === opt.key ? style.pillActive : ''}`}
+                            className={cls(PILL_BASE, range === opt.key ? PILL_ACTIVE : PILL_IDLE)}
                             onClick={() => setRange(opt.key)}
                         >
                             {opt.label}
@@ -131,37 +138,39 @@ const Stats: React.FC = () => {
                 </div>
 
                 {loading ? (
-                    <div className={style.emptyText}>加载统计数据...</div>
+                    <div className={EMPTY_TEXT}>加载统计数据...</div>
                 ) : !overview ? (
-                    <div className={style.emptyText}>暂无统计数据</div>
+                    <div className={EMPTY_TEXT}>暂无统计数据</div>
                 ) : (
                     <>
-                        <div className={style.kpiGrid}>
-                            <div className={style.kpiCard}>
-                                <span className={style.kpiLabel}>累计听歌</span>
-                                <span className={style.kpiValue}>{formatDurationZh(overview.totalPlayedMs)}</span>
-                                <span className={style.kpiSub}>有效播放 {overview.effectivePlays} 次</span>
+                        <div className="grid grid-cols-2 gap-[10px]">
+                            <div className={KPI_CARD}>
+                                <span className="text-[12px] text-text-secondary">累计听歌</span>
+                                <span className="text-[19px] font-bold text-text tabular-nums">
+                                    {formatDurationZh(overview.totalPlayedMs)}
+                                </span>
+                                <span className="text-[11px] text-text-muted">有效播放 {overview.effectivePlays} 次</span>
                             </div>
-                            <div className={style.kpiCard}>
-                                <span className={style.kpiLabel}>听过曲目</span>
-                                <span className={style.kpiValue}>{overview.uniqueSongs} 首</span>
-                                <span className={style.kpiSub}>
+                            <div className={KPI_CARD}>
+                                <span className="text-[12px] text-text-secondary">听过曲目</span>
+                                <span className="text-[19px] font-bold text-text tabular-nums">{overview.uniqueSongs} 首</span>
+                                <span className="text-[11px] text-text-muted">
                                     {overview.uniqueArtists} 位歌手 · {overview.uniqueAlbums} 张专辑
                                 </span>
                             </div>
-                            <div className={style.kpiCard}>
-                                <span className={style.kpiLabel}>活跃天数</span>
-                                <span className={style.kpiValue}>{overview.activeDays} 天</span>
-                                <span className={style.kpiSub}>
+                            <div className={KPI_CARD}>
+                                <span className="text-[12px] text-text-secondary">活跃天数</span>
+                                <span className="text-[19px] font-bold text-text tabular-nums">{overview.activeDays} 天</span>
+                                <span className="text-[11px] text-text-muted">
                                     连续 {overview.currentStreakDays} 天（最长 {overview.longestStreakDays} 天）
                                 </span>
                             </div>
-                            <div className={style.kpiCard}>
-                                <span className={style.kpiLabel}>平均完播率</span>
-                                <span className={style.kpiValue}>
+                            <div className={KPI_CARD}>
+                                <span className="text-[12px] text-text-secondary">平均完播率</span>
+                                <span className="text-[19px] font-bold text-text tabular-nums">
                                     {Math.round(overview.avgCompletionRate * 100)}%
                                 </span>
-                                <span className={style.kpiSub}>
+                                <span className="text-[11px] text-text-muted">
                                     {overview.peakHour !== null
                                         ? `高峰 ${String(overview.peakHour).padStart(2, '0')}:00`
                                         : '暂无高峰时段'}
@@ -170,11 +179,9 @@ const Stats: React.FC = () => {
                         </div>
 
                         {overview.trendSeries.length > 0 ? (
-                            <div className={style.card}>
-                                <div className={style.sectionTitle} style={{ fontSize: 15 }}>
-                                    听歌时长趋势
-                                </div>
-                                <div className={style.trendScroll}>
+                            <div className="bg-surface border border-border rounded-[var(--radius-md)] p-[14px]">
+                                <div className="text-[15px] font-bold text-text">听歌时长趋势</div>
+                                <div className="flex items-end gap-2 overflow-x-auto pt-2">
                                     {overview.trendSeries.map((point) => {
                                         const h =
                                             point.playedMs > 0
@@ -183,19 +190,16 @@ const Stats: React.FC = () => {
                                         return (
                                             <div
                                                 key={point.key}
-                                                className={style.barCol}
+                                                className="flex flex-col items-center w-7 shrink-0 gap-1"
                                                 title={`${point.key}: ${formatDurationZh(point.playedMs)}`}
                                             >
-                                                <div className={style.barTrack}>
+                                                <div className="h-[92px] flex items-end">
                                                     <div
-                                                        className={style.barFill}
-                                                        style={{
-                                                            height: h,
-                                                            opacity: point.playedMs > 0 ? 1 : 0.25,
-                                                        }}
+                                                        className="w-[14px] rounded-[4px] bg-accent"
+                                                        style={{ height: h, opacity: point.playedMs > 0 ? 1 : 0.25 }}
                                                     />
                                                 </div>
-                                                <span className={style.barLabel}>{point.label}</span>
+                                                <span className="text-[10px] text-text-muted">{point.label}</span>
                                             </div>
                                         )
                                     })}
@@ -203,51 +207,50 @@ const Stats: React.FC = () => {
                             </div>
                         ) : null}
 
-                        <div className={style.card}>
-                            <div className={style.sectionHeader} style={{ marginBottom: 4 }}>
-                                <span className={style.sectionTitle} style={{ fontSize: 15 }}>
-                                    24 小时听歌分布
-                                </span>
+                        <div className="bg-surface border border-border rounded-[var(--radius-md)] p-[14px]">
+                            <div className="flex items-center justify-between mb-1">
+                                <span className="text-[15px] font-bold text-text">24 小时听歌分布</span>
                                 {overview.peakHour !== null ? (
-                                    <span className={style.badge}>
+                                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-accent-soft text-accent shrink-0">
                                         高峰 {String(overview.peakHour).padStart(2, '0')}:00
                                     </span>
                                 ) : null}
                             </div>
-                            <div className={style.hourGrid}>
+                            <div className="flex items-end gap-0.5 pt-2">
                                 {overview.hourDistribution.map((ms, hour) => {
                                     const h = ms > 0 ? Math.max(5, Math.round((ms / maxHourMs) * 62)) : 2
                                     const isPeak = overview.peakHour === hour && ms > 0
                                     return (
                                         <div
                                             key={hour}
-                                            className={style.hourCol}
+                                            className="flex-1 flex flex-col items-center gap-1"
                                             title={`${hour}:00 - ${formatDurationZh(ms)}`}
                                         >
-                                            <div className={style.hourTrack}>
+                                            <div className="h-[68px] w-full flex items-end justify-center">
                                                 <div
-                                                    className={style.hourBar}
+                                                    className="w-[72%] rounded-[3px]"
                                                     style={{
                                                         height: h,
-                                                        backgroundColor: isPeak ? '#4b6bfb' : '#8b95a5',
+                                                        backgroundColor: isPeak ? 'var(--accent)' : 'var(--text-muted)',
                                                         opacity: ms > 0 ? (isPeak ? 1 : 0.6) : 0.2,
                                                     }}
                                                 />
                                             </div>
-                                            <span className={style.hourLabel}>{hour % 6 === 0 ? hour : ''}</span>
+                                            <span className="text-[10px] text-text-muted h-[14px]">
+                                                {hour % 6 === 0 ? hour : ''}
+                                            </span>
                                         </div>
                                     )
                                 })}
                             </div>
                         </div>
 
-                        <div className={style.pillRow}>
+                        <div className="flex gap-2 overflow-x-auto pb-0.5">
                             {DIMENSION_OPTIONS.map((opt) => (
                                 <button
                                     key={opt.key}
                                     type="button"
-                                    style={{ flex: 1 }}
-                                    className={`${style.pill} ${dimension === opt.key ? style.pillActive : ''}`}
+                                    className={cls('flex-1', PILL_BASE, dimension === opt.key ? PILL_ACTIVE : PILL_IDLE)}
                                     onClick={() => setDimension(opt.key)}
                                 >
                                     {opt.label}
@@ -255,20 +258,24 @@ const Stats: React.FC = () => {
                             ))}
                         </div>
 
-                        <div className={style.card} style={{ paddingTop: 4, paddingBottom: 4 }}>
+                        <div className="bg-surface border border-border rounded-[var(--radius-md)] px-[14px] py-1">
                             {topLoading ? (
-                                <div className={style.emptyText}>加载榜单...</div>
+                                <div className={EMPTY_TEXT}>加载榜单...</div>
                             ) : topList.length === 0 ? (
-                                <div className={style.emptyText}>该时间段暂无排行数据</div>
+                                <div className={EMPTY_TEXT}>该时间段暂无排行数据</div>
                             ) : (
                                 topList.map((item, idx) => {
+                                    const rankCls = cls(
+                                        'w-[22px] text-center text-[13px] shrink-0',
+                                        idx < 3 ? 'text-accent font-bold' : 'font-semibold text-text-muted'
+                                    )
+                                    const rowCls = cls(RANK_ROW, idx === 0 && 'border-t-0')
                                     if (item.kind === 'songs') {
                                         const song = item.music
                                         return (
                                             <div
                                                 key={item.musicId}
-                                                className={style.rankRow}
-                                                style={idx === 0 ? { borderTop: 'none' } : undefined}
+                                                className={rowCls}
                                                 onClick={() => {
                                                     if (!song) return
                                                     const pos = playableTopSongs.findIndex((m) => m.id === song.id)
@@ -278,88 +285,76 @@ const Stats: React.FC = () => {
                                                     }
                                                 }}
                                             >
-                                                <span className={`${style.rankNum} ${idx < 3 ? style.rankTop : ''}`}>
-                                                    {idx + 1}
-                                                </span>
+                                                <span className={rankCls}>{idx + 1}</span>
                                                 {song?.albumId ? (
                                                     <img
                                                         src={`/file/album_cover/${encodeURIComponent(song.albumId)}`}
                                                         alt={song.title}
-                                                        className={style.rankCover}
+                                                        className={RANK_COVER}
                                                     />
                                                 ) : (
-                                                    <div className={style.rankCover} />
+                                                    <div className={RANK_COVER} />
                                                 )}
-                                                <div className={style.rankInfo}>
-                                                    <div className={style.rankTitle}>{song?.title || '未知歌曲'}</div>
-                                                    <div className={style.rankSub}>
+                                                <div className="flex-1 min-w-0">
+                                                    <div className={RANK_TITLE}>{song?.title || '未知歌曲'}</div>
+                                                    <div className={RANK_SUB}>
                                                         {song?.artist || '未知歌手'} · {formatDurationZh(item.playedMs)}
                                                     </div>
                                                 </div>
-                                                <span className={style.rankCount}>{item.playCount} 次</span>
+                                                <span className={RANK_COUNT}>{item.playCount} 次</span>
                                             </div>
                                         )
                                     }
                                     if (item.kind === 'artists') {
                                         return (
-                                            <div
-                                                key={item.artist}
-                                                className={style.rankRow}
-                                                style={idx === 0 ? { borderTop: 'none', cursor: 'default' } : { cursor: 'default' }}
-                                            >
-                                                <span className={`${style.rankNum} ${idx < 3 ? style.rankTop : ''}`}>
-                                                    {idx + 1}
-                                                </span>
+                                            <div key={item.artist} className={cls(rowCls, 'cursor-default')}>
+                                                <span className={rankCls}>{idx + 1}</span>
                                                 {item.coverAlbumId ? (
                                                     <img
                                                         src={`/file/album_cover/${encodeURIComponent(item.coverAlbumId)}`}
                                                         alt={item.artist}
-                                                        className={style.rankCover}
-                                                        style={{ borderRadius: '50%' }}
+                                                        className={RANK_COVER_ROUND}
                                                     />
                                                 ) : (
-                                                    <div className={style.rankCover} style={{ borderRadius: '50%' }} />
+                                                    <div className={RANK_COVER_ROUND} />
                                                 )}
-                                                <div className={style.rankInfo}>
-                                                    <div className={style.rankTitle}>{item.artist}</div>
-                                                    <div className={style.rankSub}>
+                                                <div className="flex-1 min-w-0">
+                                                    <div className={RANK_TITLE}>{item.artist}</div>
+                                                    <div className={RANK_SUB}>
                                                         {item.uniqueSongs} 首歌曲 · {formatDurationZh(item.playedMs)}
                                                     </div>
                                                 </div>
-                                                <span className={style.rankCount}>{item.playCount} 次</span>
+                                                <span className={RANK_COUNT}>{item.playCount} 次</span>
                                             </div>
                                         )
                                     }
                                     return (
                                         <div
                                             key={item.albumId || item.album}
-                                            className={style.rankRow}
-                                            style={idx === 0 ? { borderTop: 'none' } : undefined}
+                                            className={rowCls}
                                             onClick={() => {
                                                 if (item.albumId) {
                                                     navi(ROUTES.ALBUM_DETAIL.replace(':albumId', item.albumId))
                                                 }
                                             }}
                                         >
-                                            <span className={`${style.rankNum} ${idx < 3 ? style.rankTop : ''}`}>
-                                                {idx + 1}
-                                            </span>
+                                            <span className={rankCls}>{idx + 1}</span>
                                             {item.albumId ? (
                                                 <img
                                                     src={`/file/album_cover/${encodeURIComponent(item.albumId)}`}
                                                     alt={item.album}
-                                                    className={style.rankCover}
+                                                    className={RANK_COVER}
                                                 />
                                             ) : (
-                                                <div className={style.rankCover} />
+                                                <div className={RANK_COVER} />
                                             )}
-                                            <div className={style.rankInfo}>
-                                                <div className={style.rankTitle}>{item.album}</div>
-                                                <div className={style.rankSub}>
+                                            <div className="flex-1 min-w-0">
+                                                <div className={RANK_TITLE}>{item.album}</div>
+                                                <div className={RANK_SUB}>
                                                     {item.artist} · {formatDurationZh(item.playedMs)}
                                                 </div>
                                             </div>
-                                            <span className={style.rankCount}>{item.playCount} 次</span>
+                                            <span className={RANK_COUNT}>{item.playCount} 次</span>
                                         </div>
                                     )
                                 })

@@ -1,6 +1,5 @@
 import * as React from 'react'
 import cls from 'classnames'
-import * as styl from './styles/Cover.module.less'
 import { Svg } from './Svg'
 
 const { useEffect, useState, useRef, Fragment } = React
@@ -58,17 +57,24 @@ const Cover = (props: Props) => {
     }
   }, [src, defaultSrc])
 
+  const previewClass = 'm-2 w-full max-w-[600px] object-contain rounded-[6px] overflow-hidden border border-[#ccc] shadow-[1px_1px_4px_#666] bg-white opacity-100 transition-[opacity,transform] duration-200 ease-out starting:opacity-0 starting:scale-0'
+  const coverClass = cls(
+    className,
+    'transition-opacity duration-200 bg-surface-elevated object-cover',
+    showPreview ? 'opacity-0' : 'opacity-100',
+  )
+
   return (
     <Fragment>
       {!disablePreview && showPreview ? (
         <div
-          className={cls(styl.coverPreviewBox, styl.coverPreviewBoxShow)}
+          className="fixed inset-0 w-full h-full flex justify-center items-center z-20 opacity-100 bg-black/60 transition-[background-color,opacity] duration-300 starting:opacity-0 starting:bg-transparent"
           onClick={handleClickPreview}
         >
           {url ? (
             <img
               onError={handleLoadError}
-              className={cls(styl.coverPreview, styl.coverPreviewShow)}
+              className={previewClass}
               src={url}
               style={style}
               decoding="async"
@@ -76,7 +82,7 @@ const Cover = (props: Props) => {
           ) : (
             <Svg
               src={defaultSrc}
-              className={cls(styl.coverPreview, styl.coverPreviewShow)}
+              className={previewClass}
             />
           )}
         </div>
@@ -87,7 +93,7 @@ const Cover = (props: Props) => {
           onClick={handleClick}
           onError={handleLoadError}
           onLoad={handleImgLoaded}
-          className={cls(className, styl.normalCover, showPreview && styl.hideCover)}
+          className={coverClass}
           src={url}
           style={style}
           loading="lazy"
@@ -96,7 +102,7 @@ const Cover = (props: Props) => {
       ) : (
         <Svg
           src={defaultSrc}
-          className={cls(className, styl.normalCover, showPreview && styl.hideCover)}
+          className={coverClass}
         />
       )}
     </Fragment>

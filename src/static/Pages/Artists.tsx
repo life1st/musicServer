@@ -1,5 +1,4 @@
 import * as React from 'react'
-import * as style from './styles/Artists.module.less'
 import axios from 'axios'
 import { useNavigate } from 'react-router-dom'
 import { useAtomValue, useSetAtom } from 'jotai'
@@ -98,91 +97,98 @@ const Artists = () => {
     naviTo(ROUTES.ARTIST_EDITOR)
   }
 
+  const filterChipCls = (active: boolean) =>
+    `py-[5px] px-3 rounded-[var(--radius-pill)] border text-xs font-medium cursor-pointer select-none transition-[background-color,color,border-color] duration-150 ease-[ease] ${
+      active
+        ? 'bg-accent text-white border-accent hover:text-white hover:border-accent hover:opacity-[0.92]'
+        : 'border-border text-text-secondary bg-surface-elevated hover:text-text hover:border-text-muted'
+    }`
+
   return (
     <>
       <Navibar rightNode={(
-        <div className={style.navActions}>
+        <div className="flex items-center gap-2 h-full">
           <button
             type="button"
-            className={style.settingsBtn}
+            className="py-[5px] px-2.5 rounded-[var(--radius-pill)] bg-surface-elevated border border-border text-text-secondary inline-flex items-center cursor-pointer text-xs font-medium leading-[1.2] transition-colors duration-150 ease-[ease] hover:text-accent hover:border-accent"
             onClick={() => setSettingModalOpen(true)}
           >
             曲库维护
           </button>
         </div>
       )} />
-      <div className={style.toolbar}>
+      <div className="flex flex-wrap items-center gap-2 py-2.5 px-4 bg-surface border-b border-border">
         <input
-          className={style.searchInput}
+          className="flex-1 min-w-[140px] max-w-[260px] h-8 px-3 border border-border rounded-[var(--radius-pill)] text-[13px] text-text outline-none bg-surface-elevated transition-[border-color,box-shadow] duration-150 ease-[ease] placeholder:text-text-muted focus:border-accent focus:shadow-[0_0_0_2px_var(--accent-soft)]"
           placeholder="筛选歌手..."
           value={query}
           onChange={e => setQuery(e.target.value)}
         />
         <span
-          className={`${style.filterChip} ${sortBy === 'pinyin' ? style.filterChipActive : ''}`}
+          className={filterChipCls(sortBy === 'pinyin')}
           onClick={() => setSortBy('pinyin')}
         >
           拼音
         </span>
         <span
-          className={`${style.filterChip} ${sortBy === 'songCount' ? style.filterChipActive : ''}`}
+          className={filterChipCls(sortBy === 'songCount')}
           onClick={() => setSortBy('songCount')}
         >
           歌曲数
         </span>
         <span
-          className={`${style.filterChip} ${sortBy === 'albumCount' ? style.filterChipActive : ''}`}
+          className={filterChipCls(sortBy === 'albumCount')}
           onClick={() => setSortBy('albumCount')}
         >
           专辑数
         </span>
         <span
-          className={`${style.filterChip} ${albumArtistsOnly ? style.filterChipActive : ''}`}
+          className={filterChipCls(albumArtistsOnly)}
           onClick={() => setAlbumArtistsOnly(v => !v)}
         >
           仅专辑歌手
         </span>
         <span
-          className={`${style.filterChip} ${showIssues ? style.filterChipActive : ''}`}
+          className={filterChipCls(showIssues)}
           onClick={() => setShowIssues(v => !v)}
         >
           异常标签{issuesTotal > 0 ? ` (${issuesTotal})` : ''}
         </span>
       </div>
       {showIssues ? (
-        <div className={style.issuesPanel}>
+        <div className="pt-3 px-4 pb-8 overflow-auto flex-1">
           {issues.length === 0 ? (
-            <p className={style.artistSub}>未发现疑似乱码或缺失歌手标签的曲目</p>
+            <p className="whitespace-nowrap pt-0.5 px-2 pb-0 overflow-hidden text-ellipsis w-full box-border text-center text-[11px] text-text-muted">未发现疑似乱码或缺失歌手标签的曲目</p>
           ) : issues.map(track => (
             <div
               key={track.id}
-              className={style.issueRow}
+              className="flex items-center justify-between gap-3 py-[11px] px-3 border-b border-border cursor-pointer transition-colors duration-150 ease-[ease] hover:bg-surface-elevated"
               onClick={() => naviTo(ROUTES.MUSIC_EDITOR.replace(':id', track.id))}
             >
               <div>
-                <p className={style.issueTitle}>{track.title}</p>
-                <p className={style.issueMeta}>
+                <p className="text-sm font-medium text-text">{track.title}</p>
+                <p className="text-xs text-text-secondary mt-0.5">
                   歌手：{track.artist || '（空）'} · 专辑：{track.album || '（空）'}
                 </p>
               </div>
-              <span className={style.issueBadge}>
+              <span className="text-[11px] font-semibold py-[3px] px-[9px] rounded-[var(--radius-pill)] bg-warning-soft text-warning whitespace-nowrap">
                 {(track.metaIssues && track.metaIssues.length > 0 ? track.metaIssues.join(', ') : 'missing_artist')} · 去编辑
               </span>
             </div>
           ))}
         </div>
       ) : (
-        <Scroller className={style.artistsList} ref={containerRef}>
+        <Scroller className="flex justify-start flex-wrap pt-3 px-2 pb-6 flex-1 overflow-auto" ref={containerRef}>
         {isDomReady ? artists.map(artist => (
           <li
             style={{ width: columnWidth }}
-            className={style.artistItem}
+            className="group mb-4 flex flex-col items-center transition-transform duration-[180ms] ease-[ease] box-border cursor-pointer"
             onClick={() => handleOpenArtist(artist)}
             title={artist.name}
             key={artist.artistId || artist.name}
           >
             <div
-              className={style.coverContainer}
+              className="relative mb-2 p-2.5 box-border"
               style={{
                 width: columnWidth,
                 height: columnWidth,
@@ -192,24 +198,24 @@ const Artists = () => {
                 defaultSrc={require('../imgs/ic-artist-default.svg')}
                 src={artist.cover ? `/file/artist_cover/${encodeURIComponent(artist.cover)}` : ''}
                 disablePreview={true}
-                className={style.artistCover}
+                className="rounded-full w-full h-full box-border object-cover bg-surface-elevated border-2 border-border transition-[transform,border-color] duration-[180ms] ease-[ease] group-hover:scale-[1.03] group-hover:border-accent"
               />
               <img
                 src={require('../imgs/ic-delete.svg')}
                 title="删除"
-                className={style.artistDelete}
+                className="absolute bottom-1 right-9 w-7 h-7 p-1.5 box-border hidden group-hover:inline-flex items-center justify-center rounded-full bg-surface border border-border text-text-secondary shadow-[var(--shadow-sm)] hover:text-danger hover:border-danger"
                 onClick={e => handleDelete(e, artist.name)}
               />
               <img
                 src={require('../imgs/ic-edit.svg')}
                 title="编辑"
-                className={style.artistEdit}
+                className="absolute bottom-1 right-1 w-7 h-7 p-1.5 box-border hidden group-hover:inline-flex items-center justify-center rounded-full bg-surface border border-border text-text-secondary shadow-[var(--shadow-sm)] hover:text-accent hover:border-accent"
                 onClick={e => handleEdit(e, artist.name)}
               />
             </div>
-            <p className={style.artistName}>{artist.name}</p>
+            <p className="whitespace-nowrap px-2 overflow-hidden text-ellipsis w-full box-border text-center text-sm font-medium text-text leading-[1.35]">{artist.name}</p>
             {(typeof artist.songCount === 'number' || typeof artist.albumCount === 'number') ? (
-              <p className={style.artistSub}>
+              <p className="whitespace-nowrap pt-0.5 px-2 pb-0 overflow-hidden text-ellipsis w-full box-border text-center text-[11px] text-text-muted">
                 {artist.songCount ?? 0} 首{(artist.albumCount ?? 0) > 0 ? ` · ${artist.albumCount} 专` : ''}
               </p>
             ) : null}

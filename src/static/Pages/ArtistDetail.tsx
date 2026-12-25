@@ -1,5 +1,4 @@
 import * as React from 'react'
-import * as style from './styles/ArtistDetail.module.less'
 import axios from 'axios'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useSetAtom } from 'jotai'
@@ -114,7 +113,7 @@ const ArtistDetail = () => {
 
   if (loading) {
     return (
-      <div className={style.container}>
+      <div className="flex flex-col h-full overflow-hidden bg-bg">
         <Navibar onBack={() => naviTo(ROUTES.ARTISTS)} />
         <EndFix showLoading={true} hasMore={true} />
       </div>
@@ -123,53 +122,72 @@ const ArtistDetail = () => {
 
   if (!detail) {
     return (
-      <div className={style.container}>
+      <div className="flex flex-col h-full overflow-hidden bg-bg">
         <Navibar onBack={() => naviTo(ROUTES.ARTISTS)} />
-        <div className={style.empty}>未找到该歌手</div>
+        <div className="text-center py-12 px-4 text-text-muted text-sm">未找到该歌手</div>
       </div>
     )
   }
 
   const { artist, albums, songs, appearedSongs } = detail
+  const tabCls = (active: boolean) =>
+    `text-sm py-2.5 px-0.5 cursor-pointer border-b-2 transition-colors duration-150 ease-[ease] ${
+      active
+        ? 'text-accent font-semibold border-accent'
+        : 'font-medium text-text-secondary border-transparent hover:text-text'
+    }`
 
   return (
-    <div className={style.container}>
+    <div className="flex flex-col h-full overflow-hidden bg-bg">
       <Navibar onBack={() => naviTo(ROUTES.ARTISTS)} title={artist.name} />
-      <div className={style.hero}>
+      <div className="flex items-center gap-5 pt-5 px-6 pb-4 bg-surface">
         <Cover
           defaultSrc={require('../imgs/ic-artist-default.svg')}
           src={artist.cover ? `/file/artist_cover/${encodeURIComponent(artist.cover)}` : ''}
           disablePreview={true}
-          className={style.avatar}
+          className="w-[104px] h-[104px] rounded-full object-cover shrink-0 bg-surface-elevated border-2 border-border shadow-[var(--shadow-sm)]"
         />
-        <div className={style.info}>
-          <p className={style.name}>{artist.name}</p>
-          <p className={style.meta}>
+        <div className="flex-1 min-w-0">
+          <p className="text-[22px] font-bold text-text mb-1.5 overflow-hidden text-ellipsis whitespace-nowrap">{artist.name}</p>
+          <p className="text-[13px] text-text-secondary mb-3">
             {songs.length} 首歌曲 · {albums.length} 张专辑
             {appearedSongs.length > 0 ? ` · ${appearedSongs.length} 首合唱/合辑` : ''}
             {artist.aliases && artist.aliases.length > 0 ? ` · 别名：${artist.aliases.join(' / ')}` : ''}
           </p>
-          <div className={style.actions}>
-            <button className={style.btnPrimary} onClick={handlePlayAll}>播放全部</button>
-            <button className={style.btnSecondary} onClick={handleRefreshCover} disabled={refreshingCover}>
+          <div className="flex flex-wrap gap-2">
+            <button
+              className="py-[7px] px-4 rounded-[var(--radius-pill)] border-none bg-accent text-white text-[13px] font-medium cursor-pointer transition-opacity duration-150 ease-[ease] hover:opacity-90"
+              onClick={handlePlayAll}
+            >
+              播放全部
+            </button>
+            <button
+              className="py-1.5 px-[14px] rounded-[var(--radius-pill)] border border-border bg-surface-elevated text-text text-[13px] font-medium cursor-pointer transition-colors duration-150 ease-[ease] hover:border-accent hover:text-accent"
+              onClick={handleRefreshCover}
+              disabled={refreshingCover}
+            >
               {refreshingCover ? '刮削中...' : '刷新在线头像'}
             </button>
-            <button className={style.btnSecondary} onClick={handleMerge} disabled={merging}>
+            <button
+              className="py-1.5 px-[14px] rounded-[var(--radius-pill)] border border-border bg-surface-elevated text-text text-[13px] font-medium cursor-pointer transition-colors duration-150 ease-[ease] hover:border-accent hover:text-accent"
+              onClick={handleMerge}
+              disabled={merging}
+            >
               {merging ? '合并中...' : '合并歌手'}
             </button>
           </div>
         </div>
       </div>
 
-      <div className={style.tabs}>
-        <span className={`${style.tab} ${tab === 'songs' ? style.tabActive : ''}`} onClick={() => setTab('songs')}>
+      <div className="flex gap-5 px-6 bg-surface border-b border-border">
+        <span className={tabCls(tab === 'songs')} onClick={() => setTab('songs')}>
           全部歌曲 ({songs.length})
         </span>
-        <span className={`${style.tab} ${tab === 'albums' ? style.tabActive : ''}`} onClick={() => setTab('albums')}>
+        <span className={tabCls(tab === 'albums')} onClick={() => setTab('albums')}>
           专辑 ({albums.length})
         </span>
         {appearedSongs.length > 0 ? (
-          <span className={`${style.tab} ${tab === 'appeared' ? style.tabActive : ''}`} onClick={() => setTab('appeared')}>
+          <span className={tabCls(tab === 'appeared')} onClick={() => setTab('appeared')}>
             参与/合唱 ({appearedSongs.length})
           </span>
         ) : null}
@@ -177,25 +195,25 @@ const ArtistDetail = () => {
 
       {tab === 'albums' ? (
         albums.length > 0 ? (
-          <div className={style.albumsGrid}>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-[14px] pt-4 px-5 pb-10 overflow-auto flex-1">
             {albums.map(alb => (
               <div
                 key={alb.albumId}
-                className={style.albumCard}
+                className="cursor-pointer p-2 rounded-[var(--radius-md)] bg-surface border border-border transition-[transform,border-color] duration-160 ease-[ease] hover:-translate-y-0.5 hover:border-accent"
                 onClick={() => naviTo(ROUTES.ALBUM_DETAIL.replace(':albumId', alb.albumId))}
               >
                 <Cover
                   src={`/file/album_cover/${alb.albumId}`}
                   disablePreview={true}
-                  className={style.albumCover}
+                  className="w-full aspect-square rounded-[var(--radius-sm)] object-cover bg-surface-elevated mb-2"
                 />
-                <p className={style.albumName}>{alb.name}</p>
-                {alb.year ? <p className={style.albumYear}>{alb.year}</p> : null}
+                <p className="text-[13px] font-medium text-text overflow-hidden text-ellipsis whitespace-nowrap">{alb.name}</p>
+                {alb.year ? <p className="text-xs text-text-muted mt-0.5">{alb.year}</p> : null}
               </div>
             ))}
           </div>
         ) : (
-          <div className={style.empty}>暂无主唱专辑（可查看全部歌曲或参与合唱）</div>
+          <div className="text-center py-12 px-4 text-text-muted text-sm">暂无主唱专辑（可查看全部歌曲或参与合唱）</div>
         )
       ) : (
         <Songlist

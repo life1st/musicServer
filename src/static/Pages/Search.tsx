@@ -1,5 +1,4 @@
 import * as React from 'react'
-import * as style from './styles/Search.module.less'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { playingState } from '../model/playing'
 import { searchPageState, searchListState } from '../model/search'
@@ -69,7 +68,7 @@ const Search = () => {
   }
 
   return (
-    <div className={style.container}>
+    <div className="flex-1 min-h-0 overflow-hidden flex flex-col bg-bg">
       <SearchInput
         initText={searchText}
         placeholder="搜索歌曲、歌手..."
@@ -78,13 +77,13 @@ const Search = () => {
         rightNode={(
           <Svg
             src={require('../imgs/ic-menu.svg')}
-            className={style.icMenu}
+            className="w-9 h-9 p-2 box-border rounded-full text-text-secondary cursor-pointer shrink-0 transition-colors duration-150 ease-[ease] hover:bg-surface-elevated hover:text-text"
             onClick={handleOpenSettings}
           />
         )}
       />
       <Songlist
-        className={style.searchList}
+        className="mt-1"
         onItemClick={handleItemClick}
         deleteSuccess={handleDeleted}
         onReachEnd={handleLoadMore}

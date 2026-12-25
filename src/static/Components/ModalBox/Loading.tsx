@@ -1,5 +1,4 @@
 import * as React from 'react'
-import * as style from './Loading.module.less'
 import clx from 'classnames'
 import { Svg } from '../Svg'
 import { mountModal } from './portal'
@@ -18,10 +17,14 @@ const Loading = (props: {
   }, [dispose, emitFinish])
 
   return (
-    <div className={clx(isFullPage && style.fullContainer)}>
-      <div className={style.loadingWrapper}>
-        <Svg src={require('../../imgs/ic-loading.svg')} className={style.icLoading} defaultColor={false} />
-        <p className={style.loadingText}>{text}</p>
+    <div
+      className={clx(
+        isFullPage && 'fixed inset-0 bg-overlay backdrop-blur-[3px] flex justify-center items-center select-none z-[1150]',
+      )}
+    >
+      <div className="min-w-[120px] py-5 px-6 flex flex-col items-center justify-center gap-[10px] rounded-[var(--radius-lg)] bg-surface border border-border shadow-[var(--shadow-lg)]">
+        <Svg src={require('../../imgs/ic-loading.svg')} className="w-10 h-10 text-accent" defaultColor={false} />
+        <p className="text-center text-[13px] text-text-secondary">{text}</p>
       </div>
     </div>
   )

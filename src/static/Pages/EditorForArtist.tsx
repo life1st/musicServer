@@ -1,5 +1,4 @@
 import * as React from 'react'
-import * as style from './styles/EditorCommon.module.less'
 import axios from 'axios'
 import { useNavigate } from 'react-router-dom'
 import { useAtom } from 'jotai'
@@ -74,7 +73,7 @@ const EditorForArtist = (props) => {
           defaultSrc={require('../imgs/ic-artist-default.svg')}
           src={artist.cover}
           disablePreview={true}
-          className={style.artistCover}
+          className="w-28 h-28 rounded-[var(--radius-md)] object-cover bg-surface-elevated border border-border"
         />
         <input type="file" onChange={handleUpload} />
       </p>
