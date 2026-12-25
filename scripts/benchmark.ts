@@ -164,7 +164,12 @@ const getBundleSizes = async (distDir: string) => {
 
 const formatKb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`
 const countTscErrors = (output: string): number => (output.match(/error TS\d+:/g) || []).length
-const countPass = (txt: string) => (txt.match(/^PASS:/gm) || []).length
+const countPass = (txt: string): number => {
+    const clean = txt.replace(/\u001b\[[0-9;]*m/g, '')
+    const match = clean.match(/Tests\s+(?:\d+\s+failed\s*\|\s*)?(\d+)\s+passed/)
+    if (match) return Number.parseInt(match[1], 10)
+    return (clean.match(/^PASS:/gm) || []).length
+}
 
 const main = async () => {
     const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'musicserver-bench-'))

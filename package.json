@@ -16,7 +16,11 @@
     "build-fe": "rm -rf ./dist/static && parcel build ./src/static/index.html --dist-dir=dist/static --no-source-maps",
     "analyzer": "rm -rf ./dist/static && parcel build ./src/static/index.html --dist-dir=dist/static --reporter @parcel/reporter-bundle-analyzer && npx anywhere",
     "typecheck": "tsc --noEmit",
-    "test": "NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' tests/lyrics.test.ts && NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' tests/core.test.ts && NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' tests/artists.test.ts && NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' tests/analytics.test.ts && NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' tests/recommendations.test.ts && NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' tests/stats.test.ts && NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' tests/semantics.test.ts && NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' tests/libraryTasks.test.ts",
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:integration": "vitest run tests/integration",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
     "semantics": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/semanticPipeline.ts",
     "benchmark": "NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/benchmark.ts"
   },
@@ -50,12 +54,14 @@
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "esbuild": "^0.28.2",
     "nodemon": "^3.1.14",
     "parcel": "^2.9.3",
     "postcss": "^8.4.24",
     "postcss-modules": "^6.0.0",
     "ts-node": "^10.9.1",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
   }
 }
