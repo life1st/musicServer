@@ -10,8 +10,8 @@
   "scripts": {
     "start": "node ./dist/app.js",
     "prod": "NODE_ENV=production npm run start",
-    "watch": "ts-node ./build/server.ts --watch",
-    "build": "ts-node ./build/server.ts --build",
+    "watch": "ts-node --compiler-options '{\"module\":\"commonjs\"}' ./build/server.ts --watch",
+    "build": "ts-node --compiler-options '{\"module\":\"commonjs\"}' ./build/server.ts --build",
     "fe": "parcel ./src/static/index.html --dist-dir=dist/static",
     "build-fe": "rm -rf ./dist/static && parcel build ./src/static/index.html --dist-dir=dist/static --no-source-maps",
     "analyzer": "rm -rf ./dist/static && parcel build ./src/static/index.html --dist-dir=dist/static --reporter @parcel/reporter-bundle-analyzer && npx anywhere",
@@ -21,6 +21,7 @@
     "test:integration": "vitest run tests/integration",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "check:size": "node scripts/checkFileSize.mjs",
     "semantics": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/semanticPipeline.ts",
     "benchmark": "NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/benchmark.ts"
   },
