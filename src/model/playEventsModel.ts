@@ -1,7 +1,4 @@
-import path from 'path'
-import Datastore from '@seald-io/nedb'
 import { DB_DIR } from '../utils/path'
-import { getDir } from '../utils/file'
 import type {
     HydratedPlayEvent,
     PlayEvent,
@@ -15,8 +12,7 @@ import {
     sanitizeUserId,
 } from '../utils/analytics'
 import { libraryModel } from './libraryModel'
-
-const AUTOCOMPACT_INTERVAL_MS = 30 * 60 * 1000
+import { NeDbRepo } from './baseRepo'
 
 export type PlayEventDoc = PlayEvent & { _id?: string }
 export type UserTrackStatsDoc = UserTrackStats & { _id?: string; statsKey: string }
@@ -29,31 +25,20 @@ export interface BatchIngestResult {
 }
 
 export class PlayEventsModel {
-    private eventsDb: Datastore<PlayEventDoc>
-    private statsDb: Datastore<UserTrackStatsDoc>
+    private eventsDb: NeDbRepo<PlayEventDoc>
+    private statsDb: NeDbRepo<UserTrackStatsDoc>
 
     constructor(dbDir: string = DB_DIR) {
-        getDir(dbDir)
-        this.eventsDb = new Datastore<PlayEventDoc>({
-            filename: path.resolve(dbDir, 'playEventsModel'),
-            autoload: true,
-        })
-        this.statsDb = new Datastore<UserTrackStatsDoc>({
-            filename: path.resolve(dbDir, 'userTrackStatsModel'),
-            autoload: true,
-        })
-
-        void this.eventsDb.ensureIndexAsync({ fieldName: 'id', unique: true })
-        void this.eventsDb.ensureIndexAsync({ fieldName: 'userId' })
-        void this.eventsDb.ensureIndexAsync({ fieldName: 'musicId' })
-        void this.eventsDb.ensureIndexAsync({ fieldName: 'startedAt' })
-        void this.statsDb.ensureIndexAsync({ fieldName: 'statsKey', unique: true })
-        void this.statsDb.ensureIndexAsync({ fieldName: 'userId' })
-
-        if (process.env.NODE_ENV !== 'test') {
-            this.eventsDb.setAutocompactionInterval(AUTOCOMPACT_INTERVAL_MS)
-            this.statsDb.setAutocompactionInterval(AUTOCOMPACT_INTERVAL_MS)
-        }
+        this.eventsDb = new NeDbRepo<PlayEventDoc>(dbDir, 'playEventsModel', [
+            { fieldName: 'id', unique: true },
+            'userId',
+            'musicId',
+            'startedAt',
+        ])
+        this.statsDb = new NeDbRepo<UserTrackStatsDoc>(dbDir, 'userTrackStatsModel', [
+            { fieldName: 'statsKey', unique: true },
+            'userId',
+        ])
     }
 
     stopAutocompaction() {
@@ -61,28 +46,19 @@ export class PlayEventsModel {
         this.statsDb.stopAutocompaction()
     }
 
-    private async ensureLoaded(): Promise<void> {
-        const waits: Promise<void>[] = []
-        if (this.eventsDb.autoloadPromise) waits.push(this.eventsDb.autoloadPromise)
-        if (this.statsDb.autoloadPromise) waits.push(this.statsDb.autoloadPromise)
-        if (waits.length > 0) {
-            await Promise.all(waits)
-        }
-    }
-
     private makeStatsKey(userId: string, musicId: string): string {
         return `${userId}::${musicId}`
     }
 
     private async rebuildTrackStats(userId: string, musicId: string): Promise<void> {
-        const rows = (await this.eventsDb.findAsync<PlayEventDoc>({ userId, musicId })) as PlayEventDoc[]
+        const rows = await this.eventsDb.find({ userId, musicId })
         const statsKey = this.makeStatsKey(userId, musicId)
         const aggregated = aggregateTrackStatsFromEvents(userId, musicId, rows)
         if (!aggregated) {
-            await this.statsDb.removeAsync({ statsKey }, { multi: true })
+            await this.statsDb.remove({ statsKey }, { multi: true })
             return
         }
-        await this.statsDb.updateAsync(
+        await this.statsDb.update(
             { statsKey },
             { $set: { ...aggregated, statsKey } },
             { upsert: true }
@@ -90,7 +66,6 @@ export class PlayEventsModel {
     }
 
     async ingestBatch(rawUserId: string, rawInputs: unknown[]): Promise<BatchIngestResult> {
-        await this.ensureLoaded()
         const userId = sanitizeUserId(rawUserId)
         const acceptedIds: string[] = []
         const duplicateIds: string[] = []
@@ -120,7 +95,7 @@ export class PlayEventsModel {
             }
             seenInBatch.add(event.clientEventId)
 
-            const existing = await this.eventsDb.findOneAsync<PlayEventDoc>({
+            const existing = await this.eventsDb.findOne({
                 userId,
                 clientEventId: event.clientEventId,
             })
@@ -129,7 +104,7 @@ export class PlayEventsModel {
                 continue
             }
 
-            await this.eventsDb.insertAsync(event)
+            await this.eventsDb.insert(event)
             acceptedIds.push(event.clientEventId)
             touchedMusicIds.add(event.musicId)
         }
@@ -155,7 +130,6 @@ export class PlayEventsModel {
             hydrate?: boolean
         } = {}
     ): Promise<{ list: HydratedPlayEvent[]; total: number; page: number; limit: number }> {
-        await this.ensureLoaded()
         const userId = sanitizeUserId(rawUserId)
         const page = Math.max(0, Math.floor(options.page ?? 0))
         const limit = Math.max(1, Math.min(100, Math.floor(options.limit ?? 30)))
@@ -165,13 +139,12 @@ export class PlayEventsModel {
             query.musicId = options.musicId.trim()
         }
 
-        const total = await this.eventsDb.countAsync(query)
-        const rows = (await this.eventsDb
-            .findAsync<PlayEventDoc>(query)
-            .sort({ startedAt: -1 })
-            .skip(page * limit)
-            .limit(limit)
-            .execAsync()) as unknown as PlayEventDoc[]
+        const total = await this.eventsDb.count(query)
+        const rows = await this.eventsDb.find(query, {
+            sort: { startedAt: -1 },
+            skip: page * limit,
+            limit,
+        })
 
         const cleanRows: PlayEvent[] = rows.map(({ _id, ...rest }) => rest)
         if (options.hydrate === false || cleanRows.length === 0) {
@@ -191,12 +164,11 @@ export class PlayEventsModel {
     }
 
     async deleteEvent(rawUserId: string, eventId: string): Promise<boolean> {
-        await this.ensureLoaded()
         const userId = sanitizeUserId(rawUserId)
-        const existing = await this.eventsDb.findOneAsync<PlayEventDoc>({ id: eventId, userId })
+        const existing = await this.eventsDb.findOne({ id: eventId, userId })
         if (!existing) return false
 
-        const removed = await this.eventsDb.removeAsync({ id: eventId, userId }, { multi: false })
+        const removed = await this.eventsDb.remove({ id: eventId, userId }, { multi: false })
         if (removed > 0) {
             await this.rebuildTrackStats(userId, existing.musicId)
             return true
@@ -208,22 +180,21 @@ export class PlayEventsModel {
         rawUserId: string,
         options: { before?: number; all?: boolean } = {}
     ): Promise<number> {
-        await this.ensureLoaded()
         const userId = sanitizeUserId(rawUserId)
 
         if (options.all) {
-            const removed = await this.eventsDb.removeAsync({ userId }, { multi: true })
-            await this.statsDb.removeAsync({ userId }, { multi: true })
+            const removed = await this.eventsDb.remove({ userId }, { multi: true })
+            await this.statsDb.remove({ userId }, { multi: true })
             return removed
         }
 
         if (typeof options.before === 'number' && Number.isFinite(options.before)) {
             const query = { userId, startedAt: { $lt: options.before } }
-            const toDelete = (await this.eventsDb.findAsync<PlayEventDoc>(query)) as PlayEventDoc[]
+            const toDelete = await this.eventsDb.find(query)
             if (toDelete.length === 0) return 0
 
             const affectedMusicIds = Array.from(new Set(toDelete.map((e) => e.musicId)))
-            const removed = await this.eventsDb.removeAsync(query, { multi: true })
+            const removed = await this.eventsDb.remove(query, { multi: true })
             for (const musicId of affectedMusicIds) {
                 await this.rebuildTrackStats(userId, musicId)
             }
@@ -234,9 +205,8 @@ export class PlayEventsModel {
     }
 
     async getUserTrackStats(rawUserId: string): Promise<UserTrackStats[]> {
-        await this.ensureLoaded()
         const userId = sanitizeUserId(rawUserId)
-        const rows = (await this.statsDb.findAsync<UserTrackStatsDoc>({ userId })) as UserTrackStatsDoc[]
+        const rows = await this.statsDb.find({ userId })
         return rows.map(({ _id, statsKey, ...rest }) => rest)
     }
 
@@ -244,7 +214,6 @@ export class PlayEventsModel {
         rawUserId: string,
         options: { since?: number; until?: number } = {}
     ): Promise<PlayEvent[]> {
-        await this.ensureLoaded()
         const userId = sanitizeUserId(rawUserId)
         const query: Record<string, unknown> = { userId }
         const startedAtCond: Record<string, number> = {}
@@ -257,10 +226,7 @@ export class PlayEventsModel {
         if (Object.keys(startedAtCond).length > 0) {
             query.startedAt = startedAtCond
         }
-        const rows = (await this.eventsDb
-            .findAsync<PlayEventDoc>(query)
-            .sort({ startedAt: -1 })
-            .execAsync()) as unknown as PlayEventDoc[]
+        const rows = await this.eventsDb.find(query, { sort: { startedAt: -1 } })
         return rows.map(({ _id, ...rest }) => rest)
     }
 }

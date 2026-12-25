@@ -1,43 +1,29 @@
 import fs from 'fs/promises'
 import path from 'path'
-import { Tags } from 'node-id3'
-import { getMusicID3, getFileId } from './file'
-import { isMp3File, parseAudioMetadata } from './audioMetadata'
+import { getDir, getFileId } from './file'
+import { parseAudioMetadata } from './audioMetadata'
 import { Music } from '../types/Music'
 import { COVER_DIR } from './path'
-import { getDir } from './file'
 import { genAlbumInfo } from './album'
 
 export const genCoverInfo = async (params: {
     music: Music;
-    id3Tags?: Tags;
     coverBuf?: Buffer;
     albumId?: string;
 }): Promise<{
     coverUrl: string;
     coverId: string;
 }> => {
-    let { music, id3Tags, coverBuf, albumId } = params
+    let { music, coverBuf, albumId } = params
     let coverUrl = ''
     let coverId = ''
 
-    if (!coverBuf && !id3Tags && music?.path) {
-        if (isMp3File(music.path)) {
-            const musicBuf = await fs.readFile(music.path)
-            id3Tags = await getMusicID3(musicBuf)
-        } else {
-            try {
-                const parsed = await parseAudioMetadata(music.path, { skipCovers: false })
-                coverBuf = parsed.coverBuf
-            } catch {
-                // ignore unreadable non-mp3 cover
-            }
-        }
-    }
-    if (id3Tags && !coverBuf) {
-        const { image } = id3Tags
-        if (typeof image !== 'string' && image?.imageBuffer) {
-            coverBuf = image.imageBuffer
+    if (!coverBuf && music?.path) {
+        try {
+            const parsed = await parseAudioMetadata(music.path, { skipCovers: false })
+            coverBuf = parsed.coverBuf
+        } catch {
+            // ignore unreadable cover
         }
     }
     if (coverBuf) {

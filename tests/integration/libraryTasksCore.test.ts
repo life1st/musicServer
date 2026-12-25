@@ -91,7 +91,6 @@ describe('LibraryTaskExecutor & prune core integration', () => {
         expect(artDone.summary?.pruned).toBe(1)
         expect(artDone.summary?.queuedCovers).toBe(2)
         expect(getStats().enqueueCalls).toBe(1)
-        expect(getStats().scanSubscriberCount).toBe(0)
     })
 
     it('rejects concurrent user task and skips schedule task when busy', async () => {
@@ -351,7 +350,7 @@ describe('LibraryTaskExecutor & prune core integration', () => {
             },
             ...missingTracks,
         ])
-        await (libraryModel as unknown as { db: { insertAsync: (doc: Record<string, unknown>) => Promise<unknown> } }).db.insertAsync({
+        await (libraryModel as unknown as { db: { insert: (doc: Record<string, unknown>) => Promise<unknown> } }).db.insert({
             id: '',
             path: corruptPath,
             title: 'Corrupt',

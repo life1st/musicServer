@@ -1,9 +1,8 @@
 import fs from 'fs/promises'
 import path from 'path'
-import { parseLrc, serializeSyltToLrc } from '../../shareCommon/lrcParser'
+import { parseLrc } from '../../shareCommon/lrcParser'
 import { Music } from '../../types/Music'
-import { getMusicID3 } from '../file'
-import { isMp3File, parseAudioMetadata } from '../audioMetadata'
+import { parseAudioMetadata } from '../audioMetadata'
 
 export const decodeLyricBuffer = (buf: Buffer): string => {
     if (!buf || buf.length === 0) {
@@ -87,39 +86,6 @@ const extractUnsyncedText = (raw: unknown): string => {
     return ''
 }
 
-const readId3TagBuffer = async (filePath: string): Promise<Buffer | null> => {
-    const ext = path.extname(filePath).toLowerCase()
-    if (ext && ext !== '.mp3') {
-        return null
-    }
-
-    const handle = await fs.open(filePath, 'r')
-    try {
-        const header = Buffer.alloc(10)
-        const { bytesRead } = await handle.read(header, 0, 10, 0)
-        if (bytesRead === 10 && header[0] === 0x49 && header[1] === 0x44 && header[2] === 0x33) {
-            const flags = header[5]
-            const tagSize =
-                ((header[6] & 0x7f) << 21) |
-                ((header[7] & 0x7f) << 14) |
-                ((header[8] & 0x7f) << 7) |
-                (header[9] & 0x7f)
-            const footerSize = (flags & 0x10) ? 10 : 0
-            const totalSize = 10 + tagSize + footerSize
-            const tagBuf = Buffer.alloc(totalSize)
-            header.copy(tagBuf, 0, 0, 10)
-            if (totalSize > 10) {
-                const bodyRes = await handle.read(tagBuf, 10, totalSize - 10, 10)
-                return tagBuf.subarray(0, 10 + bodyRes.bytesRead)
-            }
-            return tagBuf
-        }
-        return null
-    } finally {
-        await handle.close()
-    }
-}
-
 export const extractEmbeddedLyric = async (music: Music): Promise<string | null> => {
     if (!music) {
         return null
@@ -138,32 +104,9 @@ export const extractEmbeddedLyric = async (music: Music): Promise<string | null>
     }
 
     try {
-        if (!isMp3File(music.path)) {
-            const parsed = await parseAudioMetadata(music.path, { skipCovers: true })
-            return parsed.unsynchronisedLyrics || dbPlainText
-        }
-        const tagBuf = await readId3TagBuffer(music.path)
-        const buf = tagBuf ?? await fs.readFile(music.path)
-        const tags = await getMusicID3(buf)
-
-        if (Array.isArray(tags?.synchronisedLyrics)) {
-            for (const sylt of tags.synchronisedLyrics) {
-                if (
-                    sylt?.timeStampFormat === 2 &&
-                    Array.isArray(sylt.synchronisedText) &&
-                    sylt.synchronisedText.length > 0
-                ) {
-                    const lrc = serializeSyltToLrc(sylt.synchronisedText)
-                    if (lrc.trim()) {
-                        return lrc
-                    }
-                }
-            }
-        }
-
-        const usltText = extractUnsyncedText(tags?.unsynchronisedLyrics)
-        if (usltText) {
-            return usltText
+        const parsed = await parseAudioMetadata(music.path, { skipCovers: true })
+        if (parsed.unsynchronisedLyrics) {
+            return parsed.unsynchronisedLyrics
         }
     } catch {
         // File missing or unreadable; fall back to cached DB text if any

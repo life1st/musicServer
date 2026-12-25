@@ -49,7 +49,7 @@ const makeFlac = (title: string, artist: string, album: string) => {
     return Buffer.concat([Buffer.from('fLaC', 'ascii'), streamInfoHeader, streamInfoBody, vorbisHeader, vorbisBody])
 }
 
-describe('scanDirectoryTree, library.runScan, and SSE /api/scan/events integration', () => {
+describe('scanDirectoryTree, library.runScan, and onEvent integration', () => {
     let tmpRoot: string
     let libraryModel: typeof import('../../src/model/libraryModel').libraryModel
     let albumModel: typeof import('../../src/model/albumModel').albumModel
@@ -73,7 +73,6 @@ describe('scanDirectoryTree, library.runScan, and SSE /api/scan/events integrati
     })
 
     afterAll(async () => {
-        library?.closeSseClients()
         libraryModel?.stopAutocompaction()
         albumModel?.stopAutocompaction()
         await fs.rm(tmpRoot, { recursive: true, force: true }).catch(() => {})
@@ -216,7 +215,35 @@ describe('scanDirectoryTree, library.runScan, and SSE /api/scan/events integrati
         expect((await albumModel.getAlbum('alb-bulk-rm'))?.musicIds).toEqual(['x2'])
     })
 
-    it('SSE /api/scan/events streams live events, supports snapshot & Last-Event-ID replay, and closes cleanly', async () => {
+    it('emits status/log/done via onEvent with bounded concurrency and removes /api/scan/events', async () => {
+        const events: Array<{ event: string; id?: number; data: Record<string, unknown> }> = []
+        const scanDir = path.join(tmpRoot, 'on_event_scan_music')
+        await fs.mkdir(scanDir, { recursive: true })
+        await fs.writeFile(
+            path.join(scanDir, 'ev-track-1.mp3'),
+            ID3.write({ title: 'Event Track 1', artist: 'Event Artist', album: 'Event Album' }, Buffer.alloc(512, 0x44)),
+        )
+        await fs.writeFile(
+            path.join(scanDir, 'ev-track-2.mp3'),
+            ID3.write({ title: 'Event Track 2', artist: 'Event Artist', album: 'Event Album' }, Buffer.alloc(512, 0x55)),
+        )
+
+        const finalStatus = await library.runScan({
+            musicDir: scanDir,
+            workerCount: 2,
+            onEvent: (ev) => {
+                events.push({ event: ev.event, id: ev.id, data: ev.data as Record<string, unknown> })
+            },
+        })
+        expect(finalStatus.workerCount).toBe(2)
+        expect(finalStatus.added).toBe(2)
+        expect(events.some(e => e.event === 'status')).toBe(true)
+        const logEvents = events.filter(e => e.event === 'log')
+        expect(logEvents.length).toBeGreaterThanOrEqual(2)
+        expect(logEvents.every(e => typeof e.id === 'number' && e.id > 0)).toBe(true)
+        expect(events[events.length - 1]?.event).toBe('done')
+        expect(events[events.length - 1]?.data?.added).toBe(2)
+
         const app = new Koa()
         const router = new Router()
         router.use('/api', libraryApiRoute.routes(), libraryApiRoute.allowedMethods())
@@ -225,118 +252,13 @@ describe('scanDirectoryTree, library.runScan, and SSE /api/scan/events integrati
         const server = await new Promise<http.Server>(resolve => {
             const s = app.listen(0, '127.0.0.1', () => resolve(s))
         })
-        const addr = server.address() as { port: number }
-        const baseUrl = `http://127.0.0.1:${addr.port}/api/scan/events`
-
-        const parseSseBlock = (block: string) => {
-            let id: number | undefined
-            let event = 'message'
-            let dataRaw = ''
-            for (const line of block.split('\n')) {
-                if (line.startsWith('id:')) id = Number.parseInt(line.slice(3).trim(), 10)
-                else if (line.startsWith('event:')) event = line.slice(6).trim()
-                else if (line.startsWith('data:')) dataRaw += line.slice(5).trim()
-            }
-            if (!dataRaw) return null
-            return { id, event, data: JSON.parse(dataRaw) as Record<string, unknown> }
-        }
-
-        const readSseFrames = async (
-            url: string,
-            headers: Record<string, string>,
-            stopWhen: (events: Array<{ id?: number; event: string; data: Record<string, unknown> }>) => boolean,
-            onAfterSnapshot?: () => Promise<void>,
-        ) => {
-            const ac = new AbortController()
-            const events: Array<{ id?: number; event: string; data: Record<string, unknown> }> = []
-            let afterSnapshotCalled = false
-            const resp = await fetch(url, { headers, signal: ac.signal })
-            expect(resp.status).toBe(200)
-            expect(resp.headers.get('content-type')?.includes('text/event-stream')).toBe(true)
-
-            const reader = resp.body!.getReader()
-            const decoder = new TextDecoder()
-            let buffer = ''
-            try {
-                while (true) {
-                    const { value, done } = await reader.read()
-                    if (done) break
-                    buffer += decoder.decode(value, { stream: true })
-                    let sepIdx: number
-                    while ((sepIdx = buffer.indexOf('\n\n')) >= 0) {
-                        const block = buffer.slice(0, sepIdx)
-                        buffer = buffer.slice(sepIdx + 2)
-                        const parsed = parseSseBlock(block)
-                        if (!parsed) continue
-                        events.push(parsed)
-                        if (parsed.event === 'snapshot' && onAfterSnapshot && !afterSnapshotCalled) {
-                            afterSnapshotCalled = true
-                            void onAfterSnapshot()
-                        }
-                        if (stopWhen(events)) return events
-                    }
-                }
-            } catch (err: unknown) {
-                if ((err as { name?: string })?.name !== 'AbortError') throw err
-            } finally {
-                ac.abort()
-                reader.releaseLock()
-            }
-            return events
-        }
-
         try {
-            const sseScanDir = path.join(tmpRoot, 'sse_scan_music')
-            await fs.mkdir(sseScanDir, { recursive: true })
-            await fs.writeFile(
-                path.join(sseScanDir, 'sse-track.mp3'),
-                ID3.write({ title: 'SSE Track', artist: 'SSE Artist', album: 'SSE Album' }, Buffer.alloc(512, 0x44)),
-            )
-
-            const liveEvents = await readSseFrames(
-                baseUrl,
-                {},
-                (evs) => evs.some(e => e.event === 'done'),
-                async () => {
-                    await library.runScan({ musicDir: sseScanDir, workerCount: 1 })
-                },
-            )
-            expect(liveEvents.some(e => e.event === 'snapshot')).toBe(true)
-            expect(liveEvents.some(e => e.event === 'status')).toBe(true)
-            const liveLogs = liveEvents.filter(e => e.event === 'log')
-            expect(liveLogs.length).toBeGreaterThanOrEqual(2)
-            expect(liveEvents.some(e => e.event === 'done' && e.data?.added === 1)).toBe(true)
-
-            const refreshEvents = await readSseFrames(baseUrl, {}, evs => evs.some(e => e.event === 'snapshot'))
-            const refreshSnap = refreshEvents[0]
-            expect(refreshSnap.event).toBe('snapshot')
-            expect(refreshSnap.data.reset).toBe(true)
-            expect((refreshSnap.data.logs as unknown[])).toHaveLength(liveLogs.length)
-
-            const pivotId = liveLogs[0].id!
-            const replayEvents = await readSseFrames(
-                baseUrl,
-                { 'Last-Event-ID': String(pivotId) },
-                evs => evs.some(e => e.event === 'snapshot'),
-            )
-            const replaySnap = replayEvents[0]
-            expect(replaySnap.event).toBe('snapshot')
-            expect(replaySnap.data.reset).toBe(false)
-            expect((replaySnap.data.logs as Array<{ id: number }>)).toHaveLength(liveLogs.length - 1)
-            expect((replaySnap.data.logs as Array<{ id: number }>).every(l => l.id > pivotId)).toBe(true)
-
-            const closePromise = readSseFrames(
-                baseUrl,
-                {},
-                () => false,
-                async () => {
-                    library.closeSseClients()
-                },
-            )
-            const closedEvents = await closePromise
-            expect(closedEvents[0]?.event).toBe('snapshot')
+            const addr = server.address() as { port: number }
+            const removedRes = await fetch(`http://127.0.0.1:${addr.port}/api/scan/events`)
+            expect(removedRes.status).toBe(404)
+            const statusRes = await fetch(`http://127.0.0.1:${addr.port}/api/scan/status`)
+            expect(statusRes.status).toBe(200)
         } finally {
-            library.closeSseClients()
             await new Promise<void>(resolve => server.close(() => resolve()))
         }
     })

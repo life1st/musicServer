@@ -1,4 +1,4 @@
-import type { ScanConfig, ScanSseEvent, ScanStatus } from '../../src/controller/library'
+import type { ScanConfig, ScanStatus } from '../../src/controller/library'
 
 export const makeDeferred = <T = void>() => {
     let resolve!: (value: T | PromiseLike<T>) => void
@@ -32,29 +32,22 @@ export const makeScanStatus = (overrides: Partial<ScanStatus> = {}): ScanStatus 
 })
 
 export const createStubDeps = () => {
-    const scanSubscribers = new Set<{ onEvent: (ev: ScanSseEvent) => void; onClose: () => void }>()
     const recordedScanConfigs: ScanConfig[] = []
     let stopScanCalls = 0
     let enqueueCalls = 0
     let albumCalls = 0
     let artistCalls = 0
 
-    const emitScanEvent = (ev: ScanSseEvent) => {
-        for (const sub of Array.from(scanSubscribers)) {
-            sub.onEvent(ev)
-        }
-    }
-
     const deps = {
         library: {
             runScan: async (config: ScanConfig = {}) => {
                 recordedScanConfigs.push(config)
                 const startedAt = Date.now()
-                emitScanEvent({
+                config.onEvent?.({
                     event: 'status',
                     data: makeScanStatus({ isScanning: true, phase: 'discovering', discovered: 3, startedAt }),
                 })
-                emitScanEvent({
+                config.onEvent?.({
                     event: 'log',
                     id: 1,
                     data: {
@@ -66,7 +59,7 @@ export const createStubDeps = () => {
                         message: 'Discovered 3 tracks',
                     },
                 })
-                emitScanEvent({
+                config.onEvent?.({
                     event: 'status',
                     data: makeScanStatus({
                         isScanning: true,
@@ -94,20 +87,14 @@ export const createStubDeps = () => {
                     lastFinishedAt: Date.now(),
                     lastDurationMs: 25,
                 })
-                emitScanEvent({ event: 'status', data: finalStatus })
-                emitScanEvent({ event: 'done', data: finalStatus })
+                config.onEvent?.({ event: 'status', data: finalStatus })
+                config.onEvent?.({ event: 'done', data: finalStatus })
                 return finalStatus
             },
             stopScan: () => {
                 stopScanCalls++
             },
             getScanStatus: () => makeScanStatus(),
-            subscribeScanEvents: (sub: { onEvent: (ev: ScanSseEvent) => void; onClose: () => void }) => {
-                scanSubscribers.add(sub)
-                return () => {
-                    scanSubscribers.delete(sub)
-                }
-            },
         },
         album: {
             createAlbumFromLibrary: async (opts?: {
@@ -144,14 +131,12 @@ export const createStubDeps = () => {
 
     return {
         deps,
-        emitScanEvent,
         getStats: () => ({
             recordedScanConfigs,
             stopScanCalls,
             enqueueCalls,
             albumCalls,
             artistCalls,
-            scanSubscriberCount: scanSubscribers.size,
         }),
     }
 }

@@ -1,43 +1,25 @@
-import path from 'path'
-import Datastore from '@seald-io/nedb'
 import { DB_DIR } from '../utils/path'
-import { getDir } from '../utils/file'
 import { libraryModel } from './libraryModel'
 import { Album } from '../types/Album'
 import { DEFAULT_LIMIT } from '../shareCommon/consts'
-
-const AUTOCOMPACT_INTERVAL_MS = 30 * 60 * 1000
+import { NeDbRepo } from './baseRepo'
 
 export type AlbumDoc = Album & { _id?: string }
 
 export class AlbumModel {
-    private dbFile: string
-    private db: Datastore<AlbumDoc>
+    private db: NeDbRepo<AlbumDoc>
     private albumLocks = new Map<string, Promise<unknown>>()
 
     constructor(dbDir: string = DB_DIR) {
-        getDir(dbDir)
-        this.dbFile = path.resolve(dbDir, 'albumModel')
-        this.db = new Datastore<AlbumDoc>({ filename: this.dbFile, autoload: true })
-        void this.db.ensureIndexAsync({ fieldName: 'albumId' })
-        if (process.env.NODE_ENV !== 'test') {
-            this.db.setAutocompactionInterval(AUTOCOMPACT_INTERVAL_MS)
-        }
+        this.db = new NeDbRepo<AlbumDoc>(dbDir, 'albumModel', ['albumId'])
     }
 
     stopAutocompaction() {
         this.db.stopAutocompaction()
     }
 
-    private async ensureLoaded(): Promise<void> {
-        if (this.db.autoloadPromise) {
-            await this.db.autoloadPromise
-        }
-    }
-
     async compactDatafile(): Promise<void> {
-        await this.ensureLoaded()
-        await this.db.compactDatafileAsync()
+        await this.db.compactDatafile()
     }
 
     private mergeAlbumDoc(
@@ -115,7 +97,7 @@ export class AlbumModel {
         needSongs?: boolean;
     }): Promise<AlbumDoc | null> {
         const { needSongs = false } = config || {}
-        const album = (await this.db.findOneAsync<AlbumDoc>({ albumId: id })) || null
+        const album = await this.db.findOne({ albumId: id })
         if (album && needSongs) {
             const songs = await libraryModel.getMusicListBy({ ids: album.musicIds })
             return { ...album, songs }
@@ -131,17 +113,12 @@ export class AlbumModel {
         } = {}
     ): Promise<AlbumDoc[]> {
         const { pageNum = 0, limit = DEFAULT_LIMIT } = config
-        const rows = await this.db
-            .findAsync<AlbumDoc>(condition)
-            .skip(Math.max(0, pageNum) * Math.max(1, limit))
-            .limit(limit)
-            .execAsync()
-        return rows as unknown as AlbumDoc[]
+        return this.db.find(condition, { skip: Math.max(0, pageNum) * Math.max(1, limit), limit })
     }
 
     async bulkInsert(albums: Album[]): Promise<void> {
         if (!Array.isArray(albums) || albums.length === 0) return
-        await this.db.insertAsync(albums)
+        await this.db.insert(albums)
     }
 
     async updateAlbum({ albumInfo, musicId }: {
@@ -154,7 +131,7 @@ export class AlbumModel {
         }
 
         return this.withAlbumLock(albumId, async () => {
-            const existAlbum = await this.db.findOneAsync<AlbumDoc>({ albumId })
+            const existAlbum = await this.db.findOne({ albumId })
             const incoming = albumInfo as Partial<Album>
             const isExplicitEdit = !musicId
 
@@ -168,8 +145,7 @@ export class AlbumModel {
                 if (!changed) {
                     return true
                 }
-                const { numAffected } = await this.db.updateAsync({ albumId }, merged, {})
-                return numAffected > 0
+                return (await this.db.update({ albumId }, merged)) > 0
             }
 
             const newDoc: Album = {
@@ -183,7 +159,7 @@ export class AlbumModel {
                     ? [musicId]
                     : (Array.isArray(incoming.musicIds) ? Array.from(new Set(incoming.musicIds)) : []),
             }
-            return (await this.db.insertAsync(newDoc)) !== null
+            return (await this.db.insert(newDoc)) !== null
         })
     }
 
@@ -191,14 +167,14 @@ export class AlbumModel {
         if (!Array.isArray(entries) || entries.length === 0) {
             return 0
         }
-        await this.ensureLoaded()
+        await this.db.ensureLoaded()
         let changedCount = 0
 
         for (const entry of entries) {
             const albumId = entry?.albumInfo?.albumId
             if (!albumId) continue
             const updated = await this.withAlbumLock(albumId, async () => {
-                const existAlbum = await this.db.findOneAsync<AlbumDoc>({ albumId })
+                const existAlbum = await this.db.findOne({ albumId })
                 if (existAlbum) {
                     const { merged, changed } = this.mergeAlbumDoc(
                         existAlbum,
@@ -207,8 +183,7 @@ export class AlbumModel {
                         false,
                     )
                     if (!changed) return false
-                    const { numAffected } = await this.db.updateAsync({ albumId }, merged, {})
-                    return numAffected > 0
+                    return (await this.db.update({ albumId }, merged)) > 0
                 }
                 const newDoc: Album = {
                     albumId,
@@ -219,7 +194,7 @@ export class AlbumModel {
                     ...(entry.albumInfo.coverUrl ? { coverUrl: entry.albumInfo.coverUrl } : {}),
                     musicIds: Array.from(new Set(entry.musicIds.filter(Boolean))),
                 }
-                return (await this.db.insertAsync(newDoc)) !== null
+                return (await this.db.insert(newDoc)) !== null
             })
             if (updated) {
                 changedCount++
@@ -230,7 +205,7 @@ export class AlbumModel {
 
     async removeMusicFromAlbum(albumId: string, musicId: string): Promise<boolean> {
         return this.withAlbumLock(albumId, async () => {
-            const album = await this.db.findOneAsync<AlbumDoc>({ albumId })
+            const album = await this.db.findOne({ albumId })
             if (!album) {
                 return false
             }
@@ -239,8 +214,7 @@ export class AlbumModel {
             if (newMusicIds.length === musicIds.length) {
                 return false
             }
-            const { numAffected } = await this.db.updateAsync({ albumId }, { ...album, musicIds: newMusicIds }, {})
-            return numAffected > 0
+            return (await this.db.update({ albumId }, { ...album, musicIds: newMusicIds })) > 0
         })
     }
 
@@ -250,13 +224,12 @@ export class AlbumModel {
         for (const [albumId, idsToRemove] of removals.entries()) {
             if (!albumId || idsToRemove.size === 0) continue
             const changed = await this.withAlbumLock(albumId, async () => {
-                const album = await this.db.findOneAsync<AlbumDoc>({ albumId })
+                const album = await this.db.findOne({ albumId })
                 if (!album) return false
                 const musicIds = Array.isArray(album.musicIds) ? album.musicIds : []
                 const newMusicIds = musicIds.filter(id => !idsToRemove.has(id))
                 if (newMusicIds.length === musicIds.length) return false
-                const { numAffected } = await this.db.updateAsync({ albumId }, { ...album, musicIds: newMusicIds }, {})
-                return numAffected > 0
+                return (await this.db.update({ albumId }, { ...album, musicIds: newMusicIds })) > 0
             })
             if (changed) updated++
         }
@@ -268,24 +241,23 @@ export class AlbumModel {
             return 0
         }
         const query = albumId ? { albumId, musicIds: oldId } : { musicIds: oldId }
-        const matched = (await this.db.findAsync<AlbumDoc>(query).execAsync()) as unknown as AlbumDoc[]
+        const matched = await this.db.find(query)
         let updated = 0
         for (const doc of matched) {
             await this.withAlbumLock(doc.albumId, async () => {
-                const latest = await this.db.findOneAsync<AlbumDoc>({ albumId: doc.albumId })
+                const latest = await this.db.findOne({ albumId: doc.albumId })
                 if (!latest || !Array.isArray(latest.musicIds) || !latest.musicIds.includes(oldId)) {
                     return
                 }
                 const nextIds = Array.from(new Set(latest.musicIds.map(id => (id === oldId ? newId : id))))
-                const { numAffected } = await this.db.updateAsync({ albumId: doc.albumId }, { ...latest, musicIds: nextIds }, {})
-                updated += numAffected
+                updated += await this.db.update({ albumId: doc.albumId }, { ...latest, musicIds: nextIds })
             })
         }
         return updated
     }
 
     async deleteEmptyAlbums(): Promise<number> {
-        const allAlbums = (await this.db.findAsync<AlbumDoc>({}).execAsync()) as unknown as AlbumDoc[]
+        const allAlbums = await this.db.find({})
         const emptyIds = allAlbums
             .filter(item => !Array.isArray(item.musicIds) || item.musicIds.length === 0)
             .map(item => item._id)
@@ -294,18 +266,18 @@ export class AlbumModel {
         if (emptyIds.length === 0) {
             return 0
         }
-        return await this.db.removeAsync({ _id: { $in: emptyIds } }, { multi: true })
+        return this.db.remove({ _id: { $in: emptyIds } }, { multi: true })
     }
 
     async deleteAlbum(id?: string, config?: {
         _id?: string;
     }): Promise<boolean> {
         if (id) {
-            return (await this.db.removeAsync({ albumId: id }, {})) > 0
+            return (await this.db.remove({ albumId: id })) > 0
         }
         const { _id } = config || {}
         if (_id) {
-            return (await this.db.removeAsync({ _id }, {})) > 0
+            return (await this.db.remove({ _id })) > 0
         }
         return false
     }

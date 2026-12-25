@@ -13,7 +13,7 @@ import { artistUtil } from '../../utils/artists'
 import { deleteCachedLyric } from '../../utils/lyrics'
 import type { PrunePreview } from '../../types/libraryTask'
 import { ScanRunner } from './scanRunner'
-import type { ScanConfig, ScanSnapshot, ScanSseEvent, ScanStatus } from './types'
+import type { ScanConfig, ScanStatus } from './types'
 
 export type {
     ComputePruneCandidatesOptions,
@@ -25,7 +25,6 @@ export type {
     ScanLogEntry,
     ScanLogLevel,
     ScanPhase,
-    ScanSnapshot,
     ScanSseEvent,
     ScanStatus,
 } from './types'
@@ -57,18 +56,6 @@ class Library {
 
     set finishCount(value: number) {
         this.runner.finishCount = value
-    }
-
-    getScanSnapshot(afterId = 0, clientScanId?: string): ScanSnapshot {
-        return this.runner.getScanSnapshot(afterId, clientScanId)
-    }
-
-    subscribeScanEvents(subscriber: { onEvent: (ev: ScanSseEvent) => void; onClose: () => void }): () => void {
-        return this.runner.subscribeScanEvents(subscriber)
-    }
-
-    closeSseClients(): void {
-        this.runner.closeSseClients()
     }
 
     getScanStatus(): ScanStatus {

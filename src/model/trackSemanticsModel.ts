@@ -1,12 +1,8 @@
-import path from 'path'
-import Datastore from '@seald-io/nedb'
 import { DB_DIR } from '../utils/path'
-import { getDir } from '../utils/file'
 import type { Music } from '../types/Music'
 import type { SemanticCoverageStats, TrackSemanticsRecord } from '../types/semantics'
 import { computeTrackMetaHash } from '../utils/semantics'
-
-const AUTOCOMPACT_INTERVAL_MS = 30 * 60 * 1000
+import { NeDbRepo } from './baseRepo'
 
 export type TrackSemanticsDoc = TrackSemanticsRecord & { _id?: string }
 
@@ -25,23 +21,15 @@ export function classifyTrackSemanticStatus(
 }
 
 export class TrackSemanticsModel {
-    private db: Datastore<TrackSemanticsDoc>
+    private db: NeDbRepo<TrackSemanticsDoc>
     private cache: Map<string, TrackSemanticsRecord> = new Map()
     private cacheHydrated = false
 
     constructor(dbDir: string = DB_DIR) {
-        getDir(dbDir)
-        this.db = new Datastore<TrackSemanticsDoc>({
-            filename: path.resolve(dbDir, 'trackSemanticsModel'),
-            autoload: true,
-        })
-
-        void this.db.ensureIndexAsync({ fieldName: 'musicId', unique: true })
-        void this.db.ensureIndexAsync({ fieldName: 'primaryGenre' })
-
-        if (process.env.NODE_ENV !== 'test') {
-            this.db.setAutocompactionInterval(AUTOCOMPACT_INTERVAL_MS)
-        }
+        this.db = new NeDbRepo<TrackSemanticsDoc>(dbDir, 'trackSemanticsModel', [
+            { fieldName: 'musicId', unique: true },
+            'primaryGenre',
+        ])
     }
 
     stopAutocompaction() {
@@ -49,11 +37,8 @@ export class TrackSemanticsModel {
     }
 
     private async ensureLoaded(): Promise<void> {
-        if (this.db.autoloadPromise) {
-            await this.db.autoloadPromise
-        }
         if (!this.cacheHydrated) {
-            const rows = this.db.getAllData<TrackSemanticsDoc>()
+            const rows = await this.db.getAllData()
             this.cache.clear()
             for (const row of rows) {
                 if (row?.musicId) {
@@ -78,7 +63,7 @@ export class TrackSemanticsModel {
 
     async upsert(record: TrackSemanticsRecord): Promise<TrackSemanticsRecord> {
         await this.ensureLoaded()
-        await this.db.updateAsync(
+        await this.db.update(
             { musicId: record.musicId },
             { $set: record },
             { upsert: true }
@@ -103,7 +88,7 @@ export class TrackSemanticsModel {
                     continue
                 }
             }
-            await this.db.updateAsync(
+            await this.db.update(
                 { musicId: record.musicId },
                 { $set: record },
                 { upsert: true }
@@ -117,7 +102,7 @@ export class TrackSemanticsModel {
     async removeByMusicIds(musicIds: string[]): Promise<number> {
         await this.ensureLoaded()
         if (!musicIds.length) return 0
-        const removed = await this.db.removeAsync(
+        const removed = await this.db.remove(
             { musicId: { $in: musicIds } },
             { multi: true }
         )
@@ -136,12 +121,12 @@ export class TrackSemanticsModel {
             ...existing,
             musicId: newId,
         }
-        await this.db.updateAsync(
+        await this.db.update(
             { musicId: newId },
             { $set: migrated },
             { upsert: true }
         )
-        await this.db.removeAsync({ musicId: oldId }, { multi: true })
+        await this.db.remove({ musicId: oldId }, { multi: true })
         this.cache.delete(oldId)
         this.cache.set(newId, migrated)
         return true

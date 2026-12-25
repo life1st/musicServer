@@ -26,7 +26,7 @@ const runServer = () => {
 }
 
 const getBuildTargets = async (): Promise<Array<{ entry: string; outfile: string }>> => {
-    const taskFiles = (await fs.readdir(TASKS_DIR)).filter(file => file.endsWith('.ts'))
+    const taskFiles = (await fs.readdir(TASKS_DIR).catch(() => [] as string[])).filter(file => file.endsWith('.ts'))
     const taskTargets = taskFiles.map(file => {
         const entry = path.resolve(TASKS_DIR, file)
         const basename = path.basename(file, '.ts')

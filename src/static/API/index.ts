@@ -39,15 +39,6 @@ export interface ScanLogEntry {
     path?: string;
 }
 
-export interface ScanSnapshot {
-    status: ScanStatus;
-    logs: ScanLogEntry[];
-    reset: boolean;
-    truncated: boolean;
-    latestLogId: number;
-}
-
-export const SCAN_EVENTS_URL = '/api/scan/events'
 export const LIBRARY_TASK_EVENTS_URL = '/api/library/tasks/events'
 
 export interface ScanStatus {

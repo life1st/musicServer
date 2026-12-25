@@ -1,31 +1,15 @@
 import Router from '@koa/router'
-import { library, ScanSseEvent } from '../../controller/library'
+import { library } from '../../controller/library'
 import { libraryTasks } from '../../controller/libraryTasks'
 import type { TaskKind } from '../../types/libraryTask'
 import { musicFileHandler } from '../file'
 import { parsePagination, sanitizeSearchQuery } from '../../utils/security'
-import { attachKoaSseStream, parseAfterId } from '../../utils/sse'
 
 const libraryApiRoute = new Router()
 
 libraryApiRoute
 .get('/scan/status', async ctx => {
   ctx.body = library.getScanStatus()
-})
-.get('/scan/events', async ctx => {
-  const afterId = parseAfterId(ctx.headers['last-event-id'], ctx.query.afterId)
-  const rawScanId = ctx.query.scanId
-  const clientScanId = typeof rawScanId === 'string' && rawScanId.trim() ? rawScanId.trim() : undefined
-
-  const snapshot = library.getScanSnapshot(afterId, clientScanId)
-  attachKoaSseStream<ScanSseEvent>(ctx, {
-    initialFrame: {
-      event: 'snapshot',
-      id: snapshot.latestLogId > 0 ? snapshot.latestLogId : undefined,
-      data: snapshot,
-    },
-    subscribe: (subscriber) => library.subscribeScanEvents(subscriber),
-  })
 })
 .post('/scan', async ctx => {
   try {

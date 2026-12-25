@@ -41,7 +41,6 @@ export interface LibraryTaskDeps {
         runScan: (config?: ScanConfig) => Promise<ScanStatus>;
         stopScan: () => void;
         getScanStatus: () => ScanStatus;
-        subscribeScanEvents: (subscriber: { onEvent: (ev: ScanSseEvent) => void; onClose: () => void }) => () => void;
     };
     album: {
         createAlbumFromLibrary: (options?: RebuildAlbumsOptions) => Promise<RebuildAlbumsResult>;
@@ -265,46 +264,39 @@ export class LibraryTaskExecutor {
 
     private async runScanTask(task: LibraryTask, signal: AbortSignal, scanConfig?: ScanConfig): Promise<TaskState> {
         const effectiveConfig = resolveScanConfig(task.kind, scanConfig)
-        const unsubscribe = this.deps.library.subscribeScanEvents({
-            onEvent: (ev) => {
-                if (this.current !== task) return
-                if (ev.event === 'log') {
-                    const entry = ev.data as ScanLogEntry
-                    this.emitLog(task, entry.level, entry.message, entry.path, entry.phase, entry.ts)
-                } else if (ev.event === 'status') {
-                    const scanStatus = ev.data as ScanStatus
-                    task.summary = mapScanSummary(scanStatus, Date.now() - task.startedAt)
-                    task.errors = scanStatus.errors.slice(-MAX_TASK_ERRORS)
-                    if (scanStatus.skippedPruneReason) {
-                        task.skippedPruneReason = scanStatus.skippedPruneReason
-                    } else {
-                        delete task.skippedPruneReason
-                    }
-                    if (scanStatus.isScanning) {
-                        const phaseChanged = task.phase !== scanStatus.phase
-                        task.phase = scanStatus.phase
-                        task.progress = mapScanProgress(task.kind, scanStatus)
-                        this.emitStatus(task, phaseChanged)
-                    }
+        const onEvent = (ev: ScanSseEvent) => {
+            if (this.current !== task) return
+            if (ev.event === 'log') {
+                const entry = ev.data as ScanLogEntry
+                this.emitLog(task, entry.level, entry.message, entry.path, entry.phase, entry.ts)
+            } else if (ev.event === 'status') {
+                const scanStatus = ev.data as ScanStatus
+                task.summary = mapScanSummary(scanStatus, Date.now() - task.startedAt)
+                task.errors = scanStatus.errors.slice(-MAX_TASK_ERRORS)
+                if (scanStatus.skippedPruneReason) {
+                    task.skippedPruneReason = scanStatus.skippedPruneReason
+                } else {
+                    delete task.skippedPruneReason
                 }
-            },
-            onClose: () => {},
-        })
-
-        try {
-            const finalStatus = await this.deps.library.runScan(effectiveConfig)
-            task.summary = mapScanSummary(finalStatus, Date.now() - task.startedAt)
-            task.errors = finalStatus.errors.slice(-MAX_TASK_ERRORS)
-            if (finalStatus.skippedPruneReason) {
-                task.skippedPruneReason = finalStatus.skippedPruneReason
-            } else {
-                delete task.skippedPruneReason
+                if (scanStatus.isScanning) {
+                    const phaseChanged = task.phase !== scanStatus.phase
+                    task.phase = scanStatus.phase
+                    task.progress = mapScanProgress(task.kind, scanStatus)
+                    this.emitStatus(task, phaseChanged)
+                }
             }
-            task.progress = mapScanProgress(task.kind, finalStatus, true)
-            return (this.abortRequested || signal.aborted) ? 'aborted' : 'done'
-        } finally {
-            unsubscribe()
         }
+
+        const finalStatus = await this.deps.library.runScan({ ...effectiveConfig, onEvent })
+        task.summary = mapScanSummary(finalStatus, Date.now() - task.startedAt)
+        task.errors = finalStatus.errors.slice(-MAX_TASK_ERRORS)
+        if (finalStatus.skippedPruneReason) {
+            task.skippedPruneReason = finalStatus.skippedPruneReason
+        } else {
+            delete task.skippedPruneReason
+        }
+        task.progress = mapScanProgress(task.kind, finalStatus, true)
+        return (this.abortRequested || signal.aborted) ? 'aborted' : 'done'
     }
 
     private async runRebuildAlbumsTask(task: LibraryTask, signal: AbortSignal): Promise<TaskState> {

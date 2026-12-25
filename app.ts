@@ -78,7 +78,6 @@ const shutdown = (signal: string) => {
     libraryTasks.abort()
     libraryTasks.closeSseClients()
     library.stopScan()
-    library.closeSseClients()
     const forceTimer = setTimeout(() => {
         console.error('[server] forced shutdown after timeout')
         process.exit(1)

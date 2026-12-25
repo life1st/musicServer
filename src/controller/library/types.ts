@@ -4,11 +4,7 @@ import { COVER_DIR } from '../../utils/path'
 import type { Music } from '../../types/Music'
 
 export const BATCH_SIZE = 50
-export const WORKER_TASK_TIMEOUT_MS = 30_000
-export const MAX_WORKER_RESTARTS = 20
-export const WORKER_MAX_OLD_GEN_MB = 256
 export const MAX_STATUS_ERRORS = 50
-export const MAX_LOG_BUFFER = 500
 export const MAX_PRUNE_PREVIEW_SAMPLES = 20
 export const STATUS_BROADCAST_INTERVAL_MS = 250
 export const DETAILED_LOG_THRESHOLD = 200
@@ -30,17 +26,9 @@ export interface ScanLogEntry {
 }
 
 export interface ScanSseEvent {
-    event: 'snapshot' | 'status' | 'log' | 'done';
+    event: 'status' | 'log' | 'done';
     id?: number;
     data: unknown;
-}
-
-export interface ScanSnapshot {
-    status: ScanStatus;
-    logs: ScanLogEntry[];
-    reset: boolean;
-    truncated: boolean;
-    latestLogId: number;
 }
 
 export interface ScanConfig {
@@ -53,6 +41,7 @@ export interface ScanConfig {
     dirConcurrency?: number;
     statConcurrency?: number;
     musicDir?: string;
+    onEvent?: (ev: ScanSseEvent) => void;
 }
 
 export interface ScanStatus {

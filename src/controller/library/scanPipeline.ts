@@ -230,8 +230,9 @@ export const createBatchPersister = (params: BatchPersisterParams) => {
     }
 }
 
-export interface RunSerialParsingParams {
+export interface RunConcurrentParsingParams {
     items: ScanQueueItem[];
+    concurrency: number;
     musicDir: string;
     knownAlbumCovers: Set<string>;
     signal: AbortSignal;
@@ -243,9 +244,10 @@ export interface RunSerialParsingParams {
     onStatusTick: () => void;
 }
 
-export const runSerialParsing = async (params: RunSerialParsingParams): Promise<void> => {
+export const runConcurrentParsing = async (params: RunConcurrentParsingParams): Promise<void> => {
     const {
         items,
+        concurrency,
         musicDir,
         knownAlbumCovers,
         signal,
@@ -257,29 +259,41 @@ export const runSerialParsing = async (params: RunSerialParsingParams): Promise<
         onStatusTick,
     } = params
 
-    while (items.length > 0 && !signal.aborted) {
-        const item = items.pop()!
-        onDequeue()
-        try {
-            const music = await getMusicData(item.musicPath, {
-                extractCover: true,
-                fallbackCoverPath: item.fallbackCoverPath,
-                knownAlbumCovers,
-                stat: item.stat,
-                musicDir,
-            })
-            const flushed = persister.push({ music, existingId: item.existingId, existingAlbumId: item.existingAlbumId })
-            if (flushed) {
+    if (items.length === 0 || signal.aborted) return
+    const workerCount = Math.max(1, Math.min(concurrency, items.length))
+
+    const runWorker = async () => {
+        while (items.length > 0 && !signal.aborted) {
+            if (persister.backpressure.shouldPause()) {
                 await persister.waitChain()
+                if (signal.aborted || items.length === 0) break
             }
-        } catch (err: unknown) {
-            const msg = err instanceof Error ? err.message : String(err)
-            onItemFailed(item.musicPath, msg)
-            onLog('error', `Parse failed: ${msg}`, formatDisplayPath(item.musicPath, musicDir))
-        } finally {
-            onItemDone()
-            onStatusTick()
+            const item = items.pop()
+            if (!item) break
+            onDequeue()
+            try {
+                const music = await getMusicData(item.musicPath, {
+                    extractCover: true,
+                    fallbackCoverPath: item.fallbackCoverPath,
+                    knownAlbumCovers,
+                    stat: item.stat,
+                    musicDir,
+                })
+                const flushed = persister.push({ music, existingId: item.existingId, existingAlbumId: item.existingAlbumId })
+                if (flushed && workerCount === 1) {
+                    await persister.waitChain()
+                }
+            } catch (err: unknown) {
+                const msg = err instanceof Error ? err.message : String(err)
+                onItemFailed(item.musicPath, msg)
+                onLog('error', `Parse failed: ${msg}`, formatDisplayPath(item.musicPath, musicDir))
+            } finally {
+                onItemDone()
+                onStatusTick()
+            }
+            await new Promise<void>(resolve => setImmediate(resolve))
         }
-        await new Promise<void>(resolve => setImmediate(resolve))
     }
+
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()))
 }

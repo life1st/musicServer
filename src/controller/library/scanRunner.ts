@@ -1,6 +1,3 @@
-import { existsSync } from 'fs'
-import path from 'path'
-import type { Worker } from 'worker_threads'
 import { MUSIC_DIR } from '../../utils/path'
 import { clampInt } from '../../utils/number'
 import {
@@ -8,20 +5,17 @@ import {
     getExtraIgnoreNames,
     scanDirectoryTree,
 } from '../../utils/scanner'
-import { SseEventHub } from '../../utils/sseHub'
 import { libraryModel } from '../../model/libraryModel'
 import { albumModel } from '../../model/albumModel'
 import { artistUtil } from '../../utils/artists'
 import { artistCoverFetcher } from '../../utils/artistCoverProvider'
 import type { PrunePreview } from '../../types/libraryTask'
 import { computePruneCandidates, executePrune } from './prune'
-import { collectQueueItems, createBatchPersister, runSerialParsing } from './scanPipeline'
-import { runMetaWorkerPool } from './workerPool'
+import { collectQueueItems, createBatchPersister, runConcurrentParsing } from './scanPipeline'
 import {
     DEFAULT_DIR_CONCURRENCY,
     DEFAULT_STAT_CONCURRENCY,
     DETAILED_LOG_THRESHOLD,
-    MAX_LOG_BUFFER,
     MAX_PRUNE_PREVIEW_SAMPLES,
     MAX_STATUS_ERRORS,
     STATUS_BROADCAST_INTERVAL_MS,
@@ -29,10 +23,8 @@ import {
     formatDisplayPath,
     loadKnownAlbumCovers,
     type ScanConfig,
-    type ScanLogEntry,
     type ScanLogLevel,
     type ScanQueueItem,
-    type ScanSnapshot,
     type ScanSseEvent,
     type ScanStatus,
 } from './types'
@@ -45,31 +37,64 @@ export class ScanRunner {
     private status: ScanStatus = createInitialStatus()
     private activeScanPromise: Promise<ScanStatus> | null = null
     private abortController: AbortController | null = null
-    private activeWorkers = new Set<Worker>()
     private scanSeq = 0
-    private hub = new SseEventHub<ScanStatus, ScanLogEntry, ScanSseEvent>({
-        maxLogBuffer: MAX_LOG_BUFFER,
-        statusBroadcastIntervalMs: STATUS_BROADCAST_INTERVAL_MS,
-        events: {
-            status: 'status',
-            log: 'log',
-            done: 'done',
-        },
-    })
+    private logSeq = 0
+    private onEvent: ((ev: ScanSseEvent) => void) | null = null
+    private lastStatusBroadcastAt = 0
+    private statusTimer: NodeJS.Timeout | null = null
+
+    private clearStatusTimer(): void {
+        if (this.statusTimer) {
+            clearTimeout(this.statusTimer)
+            this.statusTimer = null
+        }
+    }
 
     private emitStatus(force = false): void {
-        this.hub.emitStatus(() => this.getScanStatus(), force)
+        if (!this.onEvent) return
+        const send = () => {
+            this.lastStatusBroadcastAt = Date.now()
+            this.onEvent?.({ event: 'status', data: this.getScanStatus() })
+        }
+        if (force) {
+            this.clearStatusTimer()
+            send()
+            return
+        }
+        const elapsed = Date.now() - this.lastStatusBroadcastAt
+        if (elapsed >= STATUS_BROADCAST_INTERVAL_MS) {
+            this.clearStatusTimer()
+            send()
+        } else if (!this.statusTimer) {
+            this.statusTimer = setTimeout(() => {
+                this.statusTimer = null
+                send()
+            }, STATUS_BROADCAST_INTERVAL_MS - elapsed)
+            this.statusTimer.unref?.()
+        }
     }
 
     private emitLog(level: ScanLogLevel, message: string, filePath?: string): void {
-        this.hub.emitLog({
-            scanId: this.status.scanId || 'system',
-            ts: Date.now(),
-            level,
-            phase: this.status.phase,
-            message,
-            ...(filePath ? { path: filePath } : {}),
+        if (!this.onEvent) return
+        const id = ++this.logSeq
+        this.onEvent({
+            event: 'log',
+            id,
+            data: {
+                id,
+                scanId: this.status.scanId || 'system',
+                ts: Date.now(),
+                level,
+                phase: this.status.phase,
+                message,
+                ...(filePath ? { path: filePath } : {}),
+            },
         })
+    }
+
+    private emitDone(finalStatus: ScanStatus): void {
+        this.clearStatusTimer()
+        this.onEvent?.({ event: 'done', data: finalStatus })
     }
 
     private pushStatusError(filePath: string, error: string): void {
@@ -77,22 +102,6 @@ export class ScanRunner {
             this.status.errors.shift()
         }
         this.status.errors.push({ path: filePath, error })
-    }
-
-    getScanSnapshot(afterId = 0, clientScanId?: string): ScanSnapshot {
-        const logSnapshot = this.hub.getSnapshot(afterId, clientScanId, this.status.scanId)
-        return {
-            status: this.getScanStatus(),
-            ...logSnapshot,
-        }
-    }
-
-    subscribeScanEvents(subscriber: { onEvent: (ev: ScanSseEvent) => void; onClose: () => void }): () => void {
-        return this.hub.subscribe(subscriber)
-    }
-
-    closeSseClients(): void {
-        this.hub.closeAll()
     }
 
     getScanStatus(): ScanStatus {
@@ -105,10 +114,6 @@ export class ScanRunner {
 
     stopScan(): void {
         this.abortController?.abort()
-        for (const worker of Array.from(this.activeWorkers)) {
-            this.activeWorkers.delete(worker)
-            void worker.terminate().catch(() => {})
-        }
         this.isScanning = false
         this.status.isScanning = false
         this.status.phase = 'idle'
@@ -167,7 +172,10 @@ export class ScanRunner {
         this.isScanning = true
         this.scanningQueue = []
         this.finishCount = 0
-        this.hub.clearLogs()
+        this.logSeq = 0
+        this.lastStatusBroadcastAt = 0
+        this.clearStatusTimer()
+        this.onEvent = config.onEvent ?? null
         this.status = {
             ...createInitialStatus(),
             scanId,
@@ -282,10 +290,6 @@ export class ScanRunner {
             this.pushStatusError(musicDir, msg)
             this.emitLog('error', `Unexpected scan failure: ${msg}`, musicDir)
         } finally {
-            for (const worker of Array.from(this.activeWorkers)) {
-                this.activeWorkers.delete(worker)
-                void worker.terminate().catch(() => {})
-            }
             if (this.abortController === abortController) {
                 this.abortController = null
             }
@@ -300,8 +304,11 @@ export class ScanRunner {
             const summary = `Scan finished: workers=${this.status.workerCount} discovered=${this.status.discovered} added=${this.status.added} updated=${this.status.updated} skipped=${this.status.skipped} pruned=${this.status.pruned} failed=${this.status.failed} time=${((finishedAt - startTime) / 1000).toFixed(2)}s`
             console.log(summary)
             this.emitLog(signal.aborted ? 'warn' : 'info', signal.aborted ? `Aborted - ${summary}` : summary)
+            const finalStatus = this.getScanStatus()
             this.emitStatus(true)
-            this.hub.emitDone(this.getScanStatus())
+            this.emitDone(finalStatus)
+            this.clearStatusTimer()
+            this.onEvent = null
         }
 
         return this.getScanStatus()
@@ -340,7 +347,18 @@ export class ScanRunner {
             onStatusTick: () => this.emitStatus(false),
         })
 
-        const serialOpts = {
+        const requestedWorkers = params.workerCount ?? computeScanWorkerCount()
+        const concurrency = queueItems.length > 0
+            ? clampInt(requestedWorkers, 1, queueItems.length, 1)
+            : 1
+        this.status.workerCount = concurrency
+        this.emitStatus(true)
+        if (queueItems.length > 0) {
+            this.emitLog('info', `Parsing in-process (concurrency=${concurrency})`)
+        }
+        await runConcurrentParsing({
+            items: queueItems,
+            concurrency,
             musicDir,
             knownAlbumCovers,
             signal,
@@ -356,48 +374,7 @@ export class ScanRunner {
             },
             onLog: (level: ScanLogLevel, message: string, filePath?: string) => this.emitLog(level, message, filePath),
             onStatusTick: () => this.emitStatus(false),
-        }
-
-        const requestedWorkers = params.workerCount ?? computeScanWorkerCount()
-        const getMusicMetaScript = path.resolve('dist/getMusicMeta.js')
-        const canUseWorkers = process.env.NODE_ENV !== 'test'
-            && requestedWorkers >= 1
-            && queueItems.length > 0
-            && existsSync(getMusicMetaScript)
-
-        if (!canUseWorkers) {
-            this.status.workerCount = 1
-            this.emitStatus(true)
-            if (queueItems.length > 0) this.emitLog('info', 'Parsing in-process (1 worker)')
-            await runSerialParsing({ ...serialOpts, items: queueItems })
-        } else {
-            const workerCount = Math.min(requestedWorkers, queueItems.length)
-            this.status.workerCount = workerCount
-            this.emitStatus(true)
-            this.emitLog('info', `Parsing with ${workerCount} worker threads`)
-            const remaining = await runMetaWorkerPool({
-                queueItems,
-                workerCount,
-                workerScript: getMusicMetaScript,
-                musicDir,
-                knownAlbumCovers,
-                signal,
-                activeWorkers: this.activeWorkers,
-                onDequeue: serialOpts.onDequeue,
-                onResult: (item, music) => persister.push({ music, existingId: item.existingId, existingAlbumId: item.existingAlbumId }),
-                onItemFailed: serialOpts.onItemFailed,
-                onItemDone: serialOpts.onItemDone,
-                onLog: serialOpts.onLog,
-                onStatusTick: serialOpts.onStatusTick,
-                backpressure: persister.backpressure,
-            })
-            persister.backpressure.setOnResume(null)
-            if (remaining.length > 0 && !signal.aborted) {
-                console.warn(`[scan] falling back to in-process parsing for ${remaining.length} remaining tracks`)
-                this.emitLog('warn', `Falling back to in-process parsing for ${remaining.length} remaining tracks`)
-                await runSerialParsing({ ...serialOpts, items: remaining })
-            }
-        }
+        })
 
         await persister.flushAll()
         return { wroteLibrary, wroteAlbums }

@@ -1,38 +1,19 @@
-import path from 'path'
-import Datastore from '@seald-io/nedb'
 import { DB_DIR } from '../utils/path'
-import { getDir } from '../utils/file'
 import { genMusicKeyword } from '../utils/music'
 import { Music } from '../types/Music'
 import { DEFAULT_LIMIT } from '../shareCommon/consts'
 import { escapeRegExp, sanitizeSearchQuery } from '../utils/security'
-
-const AUTOCOMPACT_INTERVAL_MS = 30 * 60 * 1000
+import { NeDbRepo } from './baseRepo'
 
 export type MusicDoc = Music & { _id?: string }
 
 export class LibraryModel {
-    private dbFile: string
-    private deletedLibrarydbFile: string
-    private db: Datastore<MusicDoc>
-    private deletedMusicdb: Datastore<MusicDoc>
+    private db: NeDbRepo<MusicDoc>
+    private deletedMusicdb: NeDbRepo<MusicDoc>
 
     constructor(dbDir: string = DB_DIR) {
-        getDir(dbDir)
-        this.dbFile = path.resolve(dbDir, 'libraryModel')
-        this.deletedLibrarydbFile = path.resolve(dbDir, 'deletedLibraryModel')
-        this.db = new Datastore<MusicDoc>({ filename: this.dbFile, autoload: true })
-        this.deletedMusicdb = new Datastore<MusicDoc>({ filename: this.deletedLibrarydbFile, autoload: true })
-
-        void this.db.ensureIndexAsync({ fieldName: 'id' })
-        void this.db.ensureIndexAsync({ fieldName: 'path' })
-        void this.db.ensureIndexAsync({ fieldName: 'albumId' })
-        void this.deletedMusicdb.ensureIndexAsync({ fieldName: 'path' })
-
-        if (process.env.NODE_ENV !== 'test') {
-            this.db.setAutocompactionInterval(AUTOCOMPACT_INTERVAL_MS)
-            this.deletedMusicdb.setAutocompactionInterval(AUTOCOMPACT_INTERVAL_MS)
-        }
+        this.db = new NeDbRepo<MusicDoc>(dbDir, 'libraryModel', ['id', 'path', 'albumId'])
+        this.deletedMusicdb = new NeDbRepo<MusicDoc>(dbDir, 'deletedLibraryModel', ['path'])
     }
 
     stopAutocompaction() {
@@ -40,18 +21,8 @@ export class LibraryModel {
         this.deletedMusicdb.stopAutocompaction()
     }
 
-    private async ensureLoaded(): Promise<void> {
-        const waits: Promise<void>[] = []
-        if (this.db.autoloadPromise) waits.push(this.db.autoloadPromise)
-        if (this.deletedMusicdb.autoloadPromise) waits.push(this.deletedMusicdb.autoloadPromise)
-        if (waits.length > 0) {
-            await Promise.all(waits)
-        }
-    }
-
     async getAllPathMeta(): Promise<Map<string, { id: string; size: number; mtimeMs?: number; albumId?: string; path: string }>> {
-        await this.ensureLoaded()
-        const rows = this.db.getAllData<MusicDoc>()
+        const rows = await this.db.getAllData()
         const map = new Map<string, { id: string; size: number; mtimeMs?: number; albumId?: string; path: string }>()
         for (const doc of rows) {
             if (!doc?.path) continue
@@ -68,8 +39,7 @@ export class LibraryModel {
     }
 
     async getAllDeletedPaths(): Promise<Set<string>> {
-        await this.ensureLoaded()
-        const rows = this.deletedMusicdb.getAllData<MusicDoc>()
+        const rows = await this.deletedMusicdb.getAllData()
         const paths = new Set<string>()
         for (const doc of rows) {
             if (doc?.path) {
@@ -80,18 +50,16 @@ export class LibraryModel {
     }
 
     async compactDatafile(): Promise<void> {
-        await this.ensureLoaded()
-        await this.db.compactDatafileAsync()
+        await this.db.compactDatafile()
     }
 
     async getMusic(id: string): Promise<MusicDoc | null> {
         if (!id) return null
-        return (await this.db.findOneAsync<MusicDoc>({ id })) || null
+        return this.db.findOne({ id })
     }
 
     async getMusicList(page = 0, limit = DEFAULT_LIMIT): Promise<MusicDoc[]> {
-        const rows = await this.db.findAsync<MusicDoc>({}).skip(Math.max(0, page) * Math.max(1, limit)).limit(limit).execAsync()
-        return rows as unknown as MusicDoc[]
+        return this.db.find({}, { skip: Math.max(0, page) * Math.max(1, limit), limit })
     }
 
     async getMusicListBy(params: {
@@ -99,8 +67,7 @@ export class LibraryModel {
     }): Promise<MusicDoc[]> {
         const { ids } = params
         if (Array.isArray(ids) && ids.length > 0) {
-            const rows = await this.db.findAsync<MusicDoc>({ id: { $in: ids } }).execAsync()
-            return rows as unknown as MusicDoc[]
+            return this.db.find({ id: { $in: ids } })
         }
         return []
     }
@@ -127,15 +94,12 @@ export class LibraryModel {
                 keyword: { $regex: new RegExp(escapeRegExp(word), 'i') },
             }))
             const filter = conditions.length === 1 ? conditions[0] : { $and: conditions }
-            const rows = await this.db.findAsync<MusicDoc>(filter).skip(skip).limit(limit).execAsync()
-            return rows as unknown as MusicDoc[]
+            return this.db.find(filter, { skip, limit })
         } else if (title) {
             const safeTitle = sanitizeSearchQuery(title)
-            const rows = await this.db.findAsync<MusicDoc>({ title: safeTitle }).skip(skip).limit(limit).execAsync()
-            return rows as unknown as MusicDoc[]
+            return this.db.find({ title: safeTitle }, { skip, limit })
         } else if (musicPath) {
-            const rows = await this.db.findAsync<MusicDoc>({ path: musicPath }).limit(limit).execAsync()
-            return rows as unknown as MusicDoc[]
+            return this.db.find({ path: musicPath }, { limit })
         } else {
             console.log(`getMusicBy didn't receive any variable`)
             return []
@@ -153,13 +117,12 @@ export class LibraryModel {
         if (!id || !music?.id?.trim()) {
             return false
         }
-        await this.ensureLoaded()
-        let existMusic = await this.db.findOneAsync<MusicDoc>({ id })
+        let existMusic = await this.db.findOne({ id })
         if (!existMusic && music.id !== id) {
-            existMusic = await this.db.findOneAsync<MusicDoc>({ id: music.id })
+            existMusic = await this.db.findOne({ id: music.id })
         }
         if (!existMusic && music.path) {
-            existMusic = await this.db.findOneAsync<MusicDoc>({ path: music.path })
+            existMusic = await this.db.findOne({ path: music.path })
         }
         const nextDoc: MusicDoc = existMusic
             ? {
@@ -175,10 +138,9 @@ export class LibraryModel {
 
         if (existMusic) {
             const query = existMusic._id ? { _id: existMusic._id } : { id: existMusic.id }
-            const { numAffected } = await this.db.updateAsync(query, nextDoc, {})
-            return numAffected > 0
+            return (await this.db.update(query, nextDoc)) > 0
         }
-        return (await this.db.insertAsync(nextDoc)) !== null
+        return (await this.db.insert(nextDoc)) !== null
     }
 
     async bulkInsert(tracks: Music[]): Promise<void> {
@@ -190,18 +152,18 @@ export class LibraryModel {
             keyword: item.keyword || genMusicKeyword(item),
             extraInfo: item.extraInfo ?? {},
         }))
-        await this.db.insertAsync(docs)
+        await this.db.insert(docs)
     }
 
     async bulkUpsert(tracks: Music[]): Promise<{ added: number; updated: number }> {
         if (!Array.isArray(tracks) || tracks.length === 0) {
             return { added: 0, updated: 0 }
         }
-        await this.ensureLoaded()
+        const allRows = await this.db.getAllData()
 
         const existingById = new Map<string, MusicDoc>()
         const existingByPath = new Map<string, MusicDoc>()
-        for (const doc of this.db.getAllData<MusicDoc>()) {
+        for (const doc of allRows) {
             if (doc?.id) existingById.set(doc.id, doc)
             if (doc?.path) existingByPath.set(doc.path, doc)
         }
@@ -257,12 +219,11 @@ export class LibraryModel {
         }
 
         if (toInsert.length > 0) {
-            await this.db.insertAsync(toInsert)
+            await this.db.insert(toInsert)
         }
         let updated = 0
         for (const item of toUpdate) {
-            const { numAffected } = await this.db.updateAsync({ _id: item._id }, item.doc, {})
-            updated += numAffected
+            updated += await this.db.update({ _id: item._id }, item.doc)
         }
 
         return { added: toInsert.length, updated }
@@ -273,17 +234,17 @@ export class LibraryModel {
     }): Promise<number> {
         const { saveToDel = true } = config || {}
         if (saveToDel) {
-            const music = await this.db.findOneAsync<MusicDoc>({ id })
+            const music = await this.db.findOne({ id })
             if (music) {
-                await this.deletedMusicdb.insertAsync(music)
+                await this.deletedMusicdb.insert(music)
             }
         }
-        return await this.db.removeAsync({ id }, {})
+        return this.db.remove({ id })
     }
 
     async deleteByPath(musicPath: string): Promise<number> {
         if (!musicPath) return 0
-        return await this.db.removeAsync({ path: musicPath }, { multi: true })
+        return this.db.remove({ path: musicPath }, { multi: true })
     }
 
     async deleteByIds(ids: string[]): Promise<number> {
@@ -293,7 +254,7 @@ export class LibraryModel {
         const CHUNK_SIZE = 500
         for (let i = 0; i < validIds.length; i += CHUNK_SIZE) {
             const chunk = validIds.slice(i, i + CHUNK_SIZE)
-            total += await this.db.removeAsync({ id: { $in: chunk } }, { multi: true })
+            total += await this.db.remove({ id: { $in: chunk } }, { multi: true })
         }
         return total
     }
@@ -305,13 +266,13 @@ export class LibraryModel {
         const CHUNK_SIZE = 500
         for (let i = 0; i < validPaths.length; i += CHUNK_SIZE) {
             const chunk = validPaths.slice(i, i + CHUNK_SIZE)
-            total += await this.db.removeAsync({ path: { $in: chunk } }, { multi: true })
+            total += await this.db.remove({ path: { $in: chunk } }, { multi: true })
         }
         return total
     }
 
     async deleteCorruptEmptyIdWithoutPath(): Promise<number> {
-        return await this.db.removeAsync(
+        return this.db.remove(
             {
                 $and: [
                     { $or: [{ id: '' }, { id: { $exists: false } }] },
@@ -323,7 +284,7 @@ export class LibraryModel {
     }
 
     async getDeletedMusic({ path: musicPath }: { path: string }): Promise<MusicDoc | null> {
-        return (await this.deletedMusicdb.findOneAsync<MusicDoc>({ path: musicPath })) || null
+        return this.deletedMusicdb.findOne({ path: musicPath })
     }
 }
 

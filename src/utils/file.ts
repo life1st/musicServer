@@ -58,15 +58,6 @@ export const getFileIdFromStream = (filePath: string): Promise<string> => {
     })
 }
 
-export const getMusicID3 = async (fileBuf: Buffer): Promise<ID3.Tags> => {
-    try {
-        return ID3.read(fileBuf)
-    } catch {
-        console.log('get ID3 fail')
-        return {}
-    }
-}
-
 const NON_MP3_FFMPEG_EXTENSIONS = new Set([
     '.flac',
     '.m4a',
