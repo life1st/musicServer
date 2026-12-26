@@ -1,29 +1,25 @@
 import * as React from 'react'
 import axios from 'axios'
-import { useParams, useNavigate } from 'react-router-dom'
-import { useSetAtom } from 'jotai'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useAtomValue, useSetAtom } from 'jotai'
 import Navibar from '../Components/Navibar'
 import Cover from '../Components/Cover'
+import ArtistAvatar from '../Components/ArtistAvatar'
+import ArtistMergeModal from '../Components/ArtistMergeModal'
 import Songlist from '../Components/Songlist'
 import { EndFix } from '../Components/Scroller'
 import { ROUTES } from '../consts'
 import { playingState } from '../model/playing'
+import { artistRefreshKeyAtom } from '../model/settings'
 import { toast } from '../Components/ModalBox/Toast'
+import { shuffleList, type WebArtistItem } from '../utils/artistHelpers'
 import type { Album } from '../../types/Album'
 import type { Music } from '../../types/Music'
 
-const { useEffect, useState, useCallback } = React
+const { useEffect, useState, useCallback, useRef } = React
 
 interface ArtistDetailPayload {
-  artist: {
-    artistId: string;
-    name: string;
-    cover?: string;
-    coverSource?: string;
-    songCount?: number;
-    albumCount?: number;
-    aliases?: string[];
-  };
+  artist: WebArtistItem & { artistId: string };
   albums: Album[];
   songs: Music[];
   appearedSongs: Music[];
@@ -33,44 +29,93 @@ type DetailTab = 'songs' | 'albums' | 'appeared'
 
 const ArtistDetail = () => {
   const { artistId } = useParams()
+  const location = useLocation()
   const naviTo = useNavigate()
   const setPlaying = useSetAtom(playingState)
+  const artistRefreshKey = useAtomValue(artistRefreshKeyAtom)
+
+  const preloadedArtist = (location.state as { artist?: WebArtistItem } | null)?.artist ?? null
+
   const [detail, setDetail] = useState<ArtistDetailPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState<DetailTab>('songs')
   const [refreshingCover, setRefreshingCover] = useState(false)
-  const [merging, setMerging] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [mergeOpen, setMergeOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement | null>(null)
 
-  const fetchDetail = useCallback(async () => {
+  const fetchDetail = useCallback(async (silent = false) => {
     if (!artistId) return
-    setLoading(true)
+    if (!silent) setLoading(true)
     try {
       const resp = await axios.get(`/api/artist/${encodeURIComponent(artistId)}`)
       if (resp.status === 200 && resp.data?.artist) {
         setDetail(resp.data)
+      } else if (!silent) {
+        setDetail(null)
       }
     } catch {
-      setDetail(null)
+      if (!silent) setDetail(null)
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [artistId])
 
   useEffect(() => {
-    void fetchDetail()
+    setTab('songs')
+    setDetail(null)
+    void fetchDetail(false)
   }, [fetchDetail])
 
+  // Silently refresh when background merge/rebuild finishes
+  useEffect(() => {
+    if (artistRefreshKey > 0) {
+      void fetchDetail(true)
+    }
+  }, [artistRefreshKey, fetchDetail])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onMouseDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false)
+      }
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false)
+    }
+    window.addEventListener('mousedown', onMouseDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('mousedown', onMouseDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [menuOpen])
+
+  const artist = detail?.artist ?? preloadedArtist
+  const songs = detail?.songs ?? []
+  const albums = detail?.albums ?? []
+  const appearedSongs = detail?.appearedSongs ?? []
+  const activeSongs = tab === 'appeared' ? appearedSongs : songs
+
   const handlePlayAll = () => {
-    const list = tab === 'appeared' ? (detail?.appearedSongs || []) : (detail?.songs || [])
+    const list = activeSongs.length > 0 ? activeSongs : songs
     if (list.length === 0) return
     setPlaying({ list, curIndex: 0 })
   }
 
+  const handleShufflePlay = () => {
+    const list = activeSongs.length > 0 ? activeSongs : songs
+    if (list.length === 0) return
+    setPlaying({ list: shuffleList(list), curIndex: 0 })
+  }
+
   const handleRefreshCover = async () => {
-    if (!detail?.artist?.artistId || refreshingCover) return
+    const targetId = detail?.artist?.artistId || preloadedArtist?.artistId || preloadedArtist?.name
+    if (!targetId || refreshingCover) return
     setRefreshingCover(true)
     try {
-      const resp = await axios.post(`/api/artist/${encodeURIComponent(detail.artist.artistId)}/refresh-cover`)
+      const resp = await axios.post(`/api/artist/${encodeURIComponent(targetId)}/refresh-cover`)
       if (resp.data?.status && resp.data?.artist) {
         setDetail(prev => prev ? { ...prev, artist: resp.data.artist } : prev)
         toast({ text: '歌手头像已更新' })
@@ -78,55 +123,25 @@ const ArtistDetail = () => {
         toast({ text: '未找到可用的在线头像' })
       }
     } catch {
-      toast({ text: '头像刷新失败' })
+      toast({ text: '头像刷新失败', type: 'error' })
     } finally {
       setRefreshingCover(false)
     }
   }
 
-  const handleMerge = async () => {
-    if (!detail?.artist || merging) return
-    const targetName = window.prompt(`将「${detail.artist.name}」合并到哪个目标歌手？（输入目标歌手名，如：周杰伦）`)
-    if (!targetName || !targetName.trim()) return
-    setMerging(true)
-    try {
-      const resp = await axios.post('/api/artists/merge', {
-        source: detail.artist.artistId,
-        target: targetName.trim(),
+  const handleMerged = (target: WebArtistItem, accepted: boolean) => {
+    const sourceName = artist?.name || ''
+    toast({
+      text: accepted
+        ? `已提交合并任务：「${sourceName}」→「${target.name}」，服务端正在后台处理`
+        : `已将「${sourceName}」合并到「${target.name}」`,
+    })
+    const nextId = target.artistId || target.name
+    if (nextId) {
+      naviTo(ROUTES.ARTIST_DETAIL.replace(':artistId', encodeURIComponent(nextId)), {
+        replace: true,
+        state: { artist: target },
       })
-      if (resp.data?.status && resp.data?.target?.artistId) {
-        toast({
-          text: resp.data?.accepted
-            ? `已提交合并任务：「${detail.artist.name}」→「${resp.data.target.name}」，服务端正在后台处理`
-            : `已将「${detail.artist.name}」合并到「${resp.data.target.name}」`,
-        })
-        naviTo(ROUTES.ARTIST_DETAIL.replace(':artistId', encodeURIComponent(resp.data.target.artistId)), { replace: true })
-      } else {
-        toast({ text: resp.data?.error || '合并失败，请确认目标歌手名称存在' })
-      }
-    } catch (err: any) {
-      const respData = err?.response?.data
-      if (err?.response?.status === 409) {
-        const sec = Number(respData?.estimatedRemainingSeconds || 0)
-        const etaText = sec >= 60 ? `${Math.ceil(sec / 60)}分钟` : sec > 0 ? `${sec}秒` : ''
-        const mergingName =
-          respData?.current?.kind === 'merge_artists'
-            ? String(respData?.current?.summary?.sourceName || '')
-            : ''
-        if (mergingName && etaText) {
-          toast({ text: `${mergingName}合并中，请等待约${etaText}后重试` })
-        } else if (mergingName) {
-          toast({ text: `${mergingName}合并中，请稍后重试` })
-        } else if (etaText) {
-          toast({ text: `当前有曲库任务进行中，请等待约${etaText}后重试` })
-        } else {
-          toast({ text: '当前有曲库任务进行中，请稍后重试' })
-        }
-      } else {
-        toast({ text: respData?.error || '合并失败' })
-      }
-    } finally {
-      setMerging(false)
     }
   }
 
@@ -134,7 +149,65 @@ const ArtistDetail = () => {
     setPlaying({ list, curIndex: idx })
   }
 
-  if (loading) {
+  const menuNode = artist ? (
+    <div className="relative" ref={menuRef}>
+      <button
+        type="button"
+        onClick={() => setMenuOpen(v => !v)}
+        aria-label="更多操作"
+        title="更多操作"
+        className="w-9 h-9 rounded-full border-none bg-transparent text-text-secondary inline-flex items-center justify-center cursor-pointer transition-colors hover:bg-surface-elevated hover:text-text"
+      >
+        {refreshingCover ? (
+          <svg className="w-4 h-4 animate-spin text-accent" viewBox="0 0 24 24" fill="none">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" />
+            <path className="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z" />
+          </svg>
+        ) : (
+          <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="5" cy="12" r="2" />
+            <circle cx="12" cy="12" r="2" />
+            <circle cx="19" cy="12" r="2" />
+          </svg>
+        )}
+      </button>
+      {menuOpen ? (
+        <div className="absolute right-0 top-10 min-w-[160px] rounded-[var(--radius-md)] bg-surface border border-border shadow-[var(--shadow-md)] overflow-hidden z-30">
+          <button
+            type="button"
+            disabled={refreshingCover}
+            onClick={() => {
+              setMenuOpen(false)
+              void handleRefreshCover()
+            }}
+            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] font-medium text-text bg-transparent border-none border-b border-border cursor-pointer transition-colors hover:bg-surface-elevated disabled:opacity-50"
+          >
+            <svg className="w-4 h-4 text-text-secondary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z" />
+            </svg>
+            <span>{refreshingCover ? '正在刷新头像...' : '刷新在线头像'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMenuOpen(false)
+              setMergeOpen(true)
+            }}
+            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] font-medium text-text bg-transparent border-none cursor-pointer transition-colors hover:bg-surface-elevated"
+          >
+            <svg className="w-4 h-4 text-text-secondary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="18" cy="18" r="3" />
+              <circle cx="6" cy="6" r="3" />
+              <path d="M6 21V9a9 9 0 0 0 9 9" />
+            </svg>
+            <span>合并歌手</span>
+          </button>
+        </div>
+      ) : null}
+    </div>
+  ) : null
+
+  if (loading && !artist) {
     return (
       <div className="flex flex-col h-full overflow-hidden bg-bg">
         <Navibar onBack={() => naviTo(ROUTES.ARTISTS)} />
@@ -143,7 +216,7 @@ const ArtistDetail = () => {
     )
   }
 
-  if (!detail) {
+  if (!artist) {
     return (
       <div className="flex flex-col h-full overflow-hidden bg-bg">
         <Navibar onBack={() => naviTo(ROUTES.ARTISTS)} />
@@ -152,7 +225,9 @@ const ArtistDetail = () => {
     )
   }
 
-  const { artist, albums, songs, appearedSongs } = detail
+  const songCount = detail ? songs.length : (artist.songCount ?? 0)
+  const albumCount = detail ? albums.length : (artist.albumCount ?? 0)
+  const playDisabled = loading || (activeSongs.length === 0 && songs.length === 0)
   const tabCls = (active: boolean) =>
     `text-sm py-2.5 px-0.5 cursor-pointer border-b-2 transition-colors duration-150 ease-[ease] ${
       active
@@ -162,52 +237,60 @@ const ArtistDetail = () => {
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-bg">
-      <Navibar onBack={() => naviTo(ROUTES.ARTISTS)} title={artist.name} />
-      <div className="flex items-center gap-5 pt-5 px-6 pb-4 bg-surface">
-        <Cover
-          defaultSrc={require('../imgs/ic-artist-default.svg')}
-          src={artist.cover ? `/file/artist_cover/${encodeURIComponent(artist.cover)}` : ''}
-          disablePreview={true}
-          className="w-[104px] h-[104px] rounded-full object-cover shrink-0 bg-surface-elevated border-2 border-border shadow-[var(--shadow-sm)]"
+      <Navibar onBack={() => naviTo(ROUTES.ARTISTS)} title={artist.name} rightNode={menuNode} />
+      <div className="flex items-center gap-5 pt-5 px-6 pb-4 bg-surface shrink-0">
+        <ArtistAvatar
+          artist={artist}
+          previewable={true}
+          className="w-[96px] h-[96px] border-2 border-border shadow-[var(--shadow-sm)]"
+          monogramTextClass="text-3xl"
         />
         <div className="flex-1 min-w-0">
-          <p className="text-[22px] font-bold text-text mb-1.5 overflow-hidden text-ellipsis whitespace-nowrap">{artist.name}</p>
-          <p className="text-[13px] text-text-secondary mb-3">
-            {songs.length} 首歌曲 · {albums.length} 张专辑
-            {appearedSongs.length > 0 ? ` · ${appearedSongs.length} 首合唱/合辑` : ''}
-            {artist.aliases && artist.aliases.length > 0 ? ` · 别名：${artist.aliases.join(' / ')}` : ''}
+          <p className="text-[22px] font-bold text-text mb-1 overflow-hidden text-ellipsis whitespace-nowrap">{artist.name}</p>
+          <p className="text-[13px] text-text-secondary mb-1">
+            {songCount} 首歌曲 · {albumCount} 张专辑
+            {appearedSongs.length > 0 ? ` · ${appearedSongs.length} 首合唱` : ''}
           </p>
+          {artist.aliases && artist.aliases.length > 0 ? (
+            <p className="text-xs text-text-muted mb-2.5 truncate">
+              别名：{artist.aliases.join(' / ')}
+            </p>
+          ) : (
+            <div className="h-1.5" />
+          )}
           <div className="flex flex-wrap gap-2">
             <button
-              className="py-[7px] px-4 rounded-[var(--radius-pill)] border-none bg-accent text-white text-[13px] font-medium cursor-pointer transition-opacity duration-150 ease-[ease] hover:opacity-90"
+              type="button"
+              disabled={playDisabled}
+              className="py-[7px] px-4 rounded-[var(--radius-pill)] border-none bg-accent text-white text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-opacity duration-150 ease-[ease] hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed"
               onClick={handlePlayAll}
             >
-              播放全部
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="6 4 20 12 6 20 6 4" />
+              </svg>
+              <span>播放全部</span>
             </button>
             <button
-              className="py-1.5 px-[14px] rounded-[var(--radius-pill)] border border-border bg-surface-elevated text-text text-[13px] font-medium cursor-pointer transition-colors duration-150 ease-[ease] hover:border-accent hover:text-accent"
-              onClick={handleRefreshCover}
-              disabled={refreshingCover}
+              type="button"
+              disabled={playDisabled}
+              className="py-[6px] px-4 rounded-[var(--radius-pill)] border border-border bg-surface-elevated text-text text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors duration-150 ease-[ease] hover:border-accent hover:text-accent disabled:opacity-45 disabled:cursor-not-allowed"
+              onClick={handleShufflePlay}
             >
-              {refreshingCover ? '刮削中...' : '刷新在线头像'}
-            </button>
-            <button
-              className="py-1.5 px-[14px] rounded-[var(--radius-pill)] border border-border bg-surface-elevated text-text text-[13px] font-medium cursor-pointer transition-colors duration-150 ease-[ease] hover:border-accent hover:text-accent"
-              onClick={handleMerge}
-              disabled={merging}
-            >
-              {merging ? '合并中...' : '合并歌手'}
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="6 4 20 12 6 20 6 4" />
+              </svg>
+              <span>随机</span>
             </button>
           </div>
         </div>
       </div>
 
-      <div className="flex gap-5 px-6 bg-surface border-b border-border">
+      <div className="flex gap-5 px-6 bg-surface border-b border-border shrink-0">
         <span className={tabCls(tab === 'songs')} onClick={() => setTab('songs')}>
-          全部歌曲 ({songs.length})
+          全部歌曲 ({songCount})
         </span>
         <span className={tabCls(tab === 'albums')} onClick={() => setTab('albums')}>
-          专辑 ({albums.length})
+          专辑 ({albumCount})
         </span>
         {appearedSongs.length > 0 ? (
           <span className={tabCls(tab === 'appeared')} onClick={() => setTab('appeared')}>
@@ -216,9 +299,11 @@ const ArtistDetail = () => {
         ) : null}
       </div>
 
-      {tab === 'albums' ? (
+      {loading && !detail ? (
+        <EndFix showLoading={true} hasMore={true} />
+      ) : tab === 'albums' ? (
         albums.length > 0 ? (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-[14px] pt-4 px-5 pb-10 overflow-auto flex-1">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-[14px] content-start items-start auto-rows-max pt-4 px-5 pb-10 overflow-auto flex-1">
             {albums.map(alb => (
               <div
                 key={alb.albumId}
@@ -240,14 +325,21 @@ const ArtistDetail = () => {
         )
       ) : (
         <Songlist
-          list={tab === 'appeared' ? appearedSongs : songs}
+          list={activeSongs}
           hasMore={false}
           showLoading={false}
-          onItemClick={(_music, i) => handleItemClick(tab === 'appeared' ? appearedSongs : songs, i)}
+          onItemClick={(_music, i) => handleItemClick(activeSongs, i)}
           showAlbum={true}
           showTrackNumber={false}
         />
       )}
+
+      <ArtistMergeModal
+        visible={mergeOpen}
+        sourceArtist={artist}
+        onClose={() => setMergeOpen(false)}
+        onMerged={handleMerged}
+      />
     </div>
   )
 }

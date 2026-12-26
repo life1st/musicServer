@@ -2,61 +2,73 @@ import * as React from 'react'
 import axios from 'axios'
 import { useNavigate } from 'react-router-dom'
 import { useAtomValue, useSetAtom } from 'jotai'
-import Cover from '../Components/Cover'
+import ArtistAvatar from '../Components/ArtistAvatar'
 import { Scroller } from '../Components/Scroller'
 import { ROUTES } from '../consts'
 import Navibar from '../Components/Navibar'
+import { confirm } from '../Components/ModalBox/Confirm'
 import { artistState } from '../model/artistEditor'
 import { useCalColumn } from '../hooks/useCalColumn'
 import { artistRefreshKeyAtom, settingModalOpenAtom } from '../model/settings'
+import { filterWebArtists, type WebArtistItem } from '../utils/artistHelpers'
 
-const { useState, useEffect, useRef, useCallback } = React
+const { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } = React
 
 type SortMode = 'pinyin' | 'songCount' | 'albumCount'
 
-interface ArtistItem {
-  artistId?: string;
-  name: string;
-  pinyin?: string;
-  cover?: string;
-  songCount?: number;
-  albumCount?: number;
-  isAlbumArtist?: boolean;
-}
+// Persist list view state & scroll position across detail navigation
+let savedScrollTop = 0
+let savedSortBy: SortMode = 'pinyin'
+let savedAlbumArtistsOnly = false
+let savedQuery = ''
+let cachedArtistsList: WebArtistItem[] = []
 
 const Artists = () => {
   const naviTo = useNavigate()
   const setArtistState = useSetAtom(artistState)
   const setSettingModalOpen = useSetAtom(settingModalOpenAtom)
   const artistRefreshKey = useAtomValue(artistRefreshKeyAtom)
-  const [artists, setArtists] = useState<ArtistItem[]>([])
-  const [sortBy, setSortBy] = useState<SortMode>('pinyin')
-  const [albumArtistsOnly, setAlbumArtistsOnly] = useState(false)
-  const [query, setQuery] = useState('')
+  const [artists, setArtists] = useState<WebArtistItem[]>(() => cachedArtistsList)
+  const [sortBy, setSortBy] = useState<SortMode>(() => savedSortBy)
+  const [albumArtistsOnly, setAlbumArtistsOnly] = useState<boolean>(() => savedAlbumArtistsOnly)
+  const [query, setQuery] = useState<string>(() => savedQuery)
   const [showIssues, setShowIssues] = useState(false)
   const [issues, setIssues] = useState<Array<{ id: string; title: string; artist?: string; album?: string; metaIssues?: string[] }>>([])
   const [issuesTotal, setIssuesTotal] = useState(0)
 
   const containerRef = useRef<HTMLElement>(null)
+  const restoredScrollRef = useRef(false)
   const BASE_WIDTH = 140
   const MIN_COLUMN = 3
   const { columnWidth, isDomReady } = useCalColumn({
     baseWidth: BASE_WIDTH,
     minColumn: MIN_COLUMN,
-    containerRef
+    containerRef,
   })
+
+  useEffect(() => {
+    savedSortBy = sortBy
+  }, [sortBy])
+
+  useEffect(() => {
+    savedAlbumArtistsOnly = albumArtistsOnly
+  }, [albumArtistsOnly])
+
+  useEffect(() => {
+    savedQuery = query
+  }, [query])
 
   const fetchArtists = useCallback(() => {
     const params = new URLSearchParams()
     params.set('sortBy', sortBy)
     if (albumArtistsOnly) params.set('albumArtistsOnly', '1')
-    if (query.trim()) params.set('q', query.trim())
     axios.get(`/api/artists?${params.toString()}`).then(resp => {
       if (resp.status === 200 && Array.isArray(resp.data)) {
+        cachedArtistsList = resp.data
         setArtists(resp.data)
       }
-    })
-  }, [sortBy, albumArtistsOnly, query])
+    }).catch(() => {})
+  }, [sortBy, albumArtistsOnly])
 
   useEffect(() => {
     fetchArtists()
@@ -72,19 +84,66 @@ const Artists = () => {
     }).catch(() => {})
   }, [showIssues, artistRefreshKey])
 
-  const handleOpenArtist = (artist: ArtistItem) => {
+  const visibleArtists = useMemo(
+    () => filterWebArtists(artists, query),
+    [artists, query],
+  )
+
+  // Track scroll position continuously
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el || showIssues) return
+    const onScroll = () => {
+      savedScrollTop = el.scrollTop
+    }
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => el.removeEventListener('scroll', onScroll)
+  }, [showIssues])
+
+  // Restore scroll position once DOM & items are ready
+  useLayoutEffect(() => {
+    if (restoredScrollRef.current || showIssues || !isDomReady || visibleArtists.length === 0) {
+      return
+    }
+    const el = containerRef.current
+    if (!el) return
+    restoredScrollRef.current = true
+    if (savedScrollTop > 0) {
+      el.scrollTop = savedScrollTop
+      requestAnimationFrame(() => {
+        if (containerRef.current) {
+          containerRef.current.scrollTop = savedScrollTop
+        }
+      })
+    }
+  }, [isDomReady, showIssues, visibleArtists.length])
+
+  const handleOpenArtist = (artist: WebArtistItem) => {
+    if (containerRef.current) {
+      savedScrollTop = containerRef.current.scrollTop
+    }
     const id = artist.artistId || encodeURIComponent(artist.name)
-    naviTo(ROUTES.ARTIST_DETAIL.replace(':artistId', encodeURIComponent(id)))
+    naviTo(ROUTES.ARTIST_DETAIL.replace(':artistId', encodeURIComponent(id)), {
+      state: { artist },
+    })
   }
 
   const handleDelete = (e: React.MouseEvent, name: string) => {
     e.stopPropagation()
-    const isConfirm = confirm(`删除${name}?`)
-    if (isConfirm) {
-      axios.delete(`/api/artist/${encodeURIComponent(name)}`).then(() => {
-        fetchArtists()
-      })
-    }
+    void confirm({
+      title: `确定删除歌手「${name}」？`,
+      options: [
+        {
+          text: '删除',
+          action: () => {
+            axios.delete(`/api/artist/${encodeURIComponent(name)}`).then(() => {
+              fetchArtists()
+            })
+          },
+        },
+        { text: '取消', action: () => {} },
+      ],
+    })
   }
 
   const handleEdit = (e: React.MouseEvent, name: string) => {
@@ -117,10 +176,10 @@ const Artists = () => {
           </button>
         </div>
       )} />
-      <div className="flex flex-wrap items-center gap-2 py-2.5 px-4 bg-surface border-b border-border">
+      <div className="flex flex-wrap items-center gap-2 py-2.5 px-4 bg-surface border-b border-border shrink-0">
         <input
           className="flex-1 min-w-[140px] max-w-[260px] h-8 px-3 border border-border rounded-[var(--radius-pill)] text-[13px] text-text outline-none bg-surface-elevated transition-[border-color,box-shadow] duration-150 ease-[ease] placeholder:text-text-muted focus:border-accent focus:shadow-[0_0_0_2px_var(--accent-soft)]"
-          placeholder="筛选歌手..."
+          placeholder="搜索歌手名称、拼音或别名..."
           value={query}
           onChange={e => setQuery(e.target.value)}
         />
@@ -158,7 +217,7 @@ const Artists = () => {
       {showIssues ? (
         <div className="pt-3 px-4 pb-8 overflow-auto flex-1">
           {issues.length === 0 ? (
-            <p className="whitespace-nowrap pt-0.5 px-2 pb-0 overflow-hidden text-ellipsis w-full box-border text-center text-[11px] text-text-muted">未发现疑似乱码或缺失歌手标签的曲目</p>
+            <p className="whitespace-nowrap pt-4 px-2 pb-0 overflow-hidden text-ellipsis w-full box-border text-center text-xs text-text-muted">未发现疑似乱码或缺失歌手标签的曲目</p>
           ) : issues.map(track => (
             <div
               key={track.id}
@@ -178,49 +237,54 @@ const Artists = () => {
           ))}
         </div>
       ) : (
-        <Scroller className="flex justify-start flex-wrap pt-3 px-2 pb-6 flex-1 overflow-auto" ref={containerRef}>
-        {isDomReady ? artists.map(artist => (
-          <li
-            style={{ width: columnWidth }}
-            className="group mb-4 flex flex-col items-center transition-transform duration-[180ms] ease-[ease] box-border cursor-pointer"
-            onClick={() => handleOpenArtist(artist)}
-            title={artist.name}
-            key={artist.artistId || artist.name}
-          >
-            <div
-              className="relative mb-2 p-2.5 box-border"
-              style={{
-                width: columnWidth,
-                height: columnWidth,
-              }}
-            >
-              <Cover
-                defaultSrc={require('../imgs/ic-artist-default.svg')}
-                src={artist.cover ? `/file/artist_cover/${encodeURIComponent(artist.cover)}` : ''}
-                disablePreview={true}
-                className="rounded-full w-full h-full box-border object-cover bg-surface-elevated border-2 border-border transition-[transform,border-color] duration-[180ms] ease-[ease] group-hover:scale-[1.03] group-hover:border-accent"
-              />
-              <img
-                src={require('../imgs/ic-delete.svg')}
-                title="删除"
-                className="absolute bottom-1 right-9 w-7 h-7 p-1.5 box-border hidden group-hover:inline-flex items-center justify-center rounded-full bg-surface border border-border text-text-secondary shadow-[var(--shadow-sm)] hover:text-danger hover:border-danger"
-                onClick={e => handleDelete(e, artist.name)}
-              />
-              <img
-                src={require('../imgs/ic-edit.svg')}
-                title="编辑"
-                className="absolute bottom-1 right-1 w-7 h-7 p-1.5 box-border hidden group-hover:inline-flex items-center justify-center rounded-full bg-surface border border-border text-text-secondary shadow-[var(--shadow-sm)] hover:text-accent hover:border-accent"
-                onClick={e => handleEdit(e, artist.name)}
-              />
-            </div>
-            <p className="whitespace-nowrap px-2 overflow-hidden text-ellipsis w-full box-border text-center text-sm font-medium text-text leading-[1.35]">{artist.name}</p>
-            {(typeof artist.songCount === 'number' || typeof artist.albumCount === 'number') ? (
-              <p className="whitespace-nowrap pt-0.5 px-2 pb-0 overflow-hidden text-ellipsis w-full box-border text-center text-[11px] text-text-muted">
-                {artist.songCount ?? 0} 首{(artist.albumCount ?? 0) > 0 ? ` · ${artist.albumCount} 专` : ''}
-              </p>
-            ) : null}
-          </li>
-        )) : null}
+        <Scroller className="flex justify-start flex-wrap content-start items-start pt-3 px-2 pb-6 flex-1 overflow-auto" ref={containerRef}>
+          {isDomReady ? (
+            visibleArtists.length === 0 ? (
+              <div className="w-full py-12 text-center text-sm text-text-muted">
+                {query.trim() ? '没有匹配的歌手' : '暂无歌手数据'}
+              </div>
+            ) : visibleArtists.map(artist => (
+              <li
+                style={{ width: columnWidth }}
+                className="group mb-4 flex flex-col items-center transition-transform duration-[180ms] ease-[ease] box-border cursor-pointer"
+                onClick={() => handleOpenArtist(artist)}
+                title={artist.name}
+                key={artist.artistId || artist.name}
+              >
+                <div
+                  className="relative mb-2 p-2.5 box-border"
+                  style={{
+                    width: columnWidth,
+                    height: columnWidth,
+                  }}
+                >
+                  <ArtistAvatar
+                    artist={artist}
+                    className="w-full h-full border-2 border-border transition-[transform,border-color] duration-[180ms] ease-[ease] group-hover:scale-[1.03] group-hover:border-accent"
+                    monogramTextClass="text-2xl"
+                  />
+                  <img
+                    src={require('../imgs/ic-delete.svg')}
+                    title="删除"
+                    className="absolute bottom-1 right-9 w-7 h-7 p-1.5 box-border hidden group-hover:inline-flex items-center justify-center rounded-full bg-surface border border-border text-text-secondary shadow-[var(--shadow-sm)] hover:text-danger hover:border-danger"
+                    onClick={e => handleDelete(e, artist.name)}
+                  />
+                  <img
+                    src={require('../imgs/ic-edit.svg')}
+                    title="编辑"
+                    className="absolute bottom-1 right-1 w-7 h-7 p-1.5 box-border hidden group-hover:inline-flex items-center justify-center rounded-full bg-surface border border-border text-text-secondary shadow-[var(--shadow-sm)] hover:text-accent hover:border-accent"
+                    onClick={e => handleEdit(e, artist.name)}
+                  />
+                </div>
+                <p className="whitespace-nowrap px-2 overflow-hidden text-ellipsis w-full box-border text-center text-sm font-medium text-text leading-[1.35]">{artist.name}</p>
+                {(typeof artist.songCount === 'number' || typeof artist.albumCount === 'number') ? (
+                  <p className="whitespace-nowrap pt-0.5 px-2 pb-0 overflow-hidden text-ellipsis w-full box-border text-center text-[11px] text-text-muted">
+                    {artist.songCount ?? 0} 首{(artist.albumCount ?? 0) > 0 ? ` · ${artist.albumCount} 专` : ''}
+                  </p>
+                ) : null}
+              </li>
+            ))
+          ) : null}
         </Scroller>
       )}
     </>
