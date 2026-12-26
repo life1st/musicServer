@@ -73,3 +73,17 @@ export interface AggArtist {
     albumTrackCounts: Map<string, number>;
     parentDirs: Map<string, number>;
 }
+
+export interface MergeArtistsWritebackStats {
+    total: number;
+    updated: number;
+    skipped: number;
+    failed: number;
+}
+
+export interface MergeArtistsResult {
+    status: boolean;
+    target?: Artist;
+    writeback?: MergeArtistsWritebackStats;
+    error?: string;
+}

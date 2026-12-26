@@ -27,12 +27,15 @@ import {
     getAbnormalTracks as queryAbnormalTracks,
     rebuildArtistsFromLibrary,
 } from './rebuilder'
+import { writebackMergedArtistMetadata } from './mergeWriteback'
 import type {
     Artist,
     ArtistDetail,
     ArtistOverride,
     ArtistsUtilOptions,
     GetArtistsOptions,
+    MergeArtistsResult,
+    MergeArtistsWritebackStats,
     RebuildArtistsOptions,
 } from './types'
 
@@ -43,6 +46,8 @@ export type {
     ArtistOverride,
     ArtistsUtilOptions,
     GetArtistsOptions,
+    MergeArtistsResult,
+    MergeArtistsWritebackStats,
     RebuildArtistsOptions,
     RebuildArtistsProgress,
 } from './types'
@@ -312,7 +317,8 @@ export class ArtistsUtil {
     async mergeArtists(params: {
         sourceIdOrName: string;
         targetIdOrName: string;
-    }): Promise<{ status: boolean; target?: Artist; error?: string }> {
+        writeFileMeta?: boolean;
+    }): Promise<MergeArtistsResult> {
         await this.ready
         const source = await this.getArtistByIdOrName(params.sourceIdOrName)
         const target = await this.getArtistByIdOrName(params.targetIdOrName)
@@ -324,10 +330,14 @@ export class ArtistsUtil {
 
         const targetOverride = this.overrides.get(target.artistId)
         const sourceOverride = this.overrides.get(source.artistId)
+        const sourceAliases = Array.from(new Set([
+            ...(sourceOverride?.aliases || []),
+            ...(source.aliases || []),
+        ]))
 
         const mergedAliases = new Set<string>(targetOverride?.aliases || target.aliases || [])
         mergedAliases.add(source.name)
-        for (const al of (sourceOverride?.aliases || source.aliases || [])) {
+        for (const al of sourceAliases) {
             if (normalizeArtistKey(al) !== normalizeArtistKey(target.name)) {
                 mergedAliases.add(al)
             }
@@ -351,9 +361,23 @@ export class ArtistsUtil {
         this.overrides.set(target.artistId, nextOverride)
         this.overrides.delete(source.artistId)
 
+        let writeback: MergeArtistsWritebackStats | undefined
+        if (params.writeFileMeta !== false) {
+            writeback = await writebackMergedArtistMetadata({
+                sourceName: source.name,
+                sourceAliases,
+                targetName: target.name,
+                aliasMap: this.getAliasMap(),
+            })
+        }
+
         await this.rebuildFromLibrary()
         const refreshedTarget = await this.getArtistByIdOrName(target.artistId)
-        return { status: true, target: refreshedTarget || target }
+        return {
+            status: true,
+            target: refreshedTarget || target,
+            ...(writeback ? { writeback } : {}),
+        }
     }
 
     async getAbnormalTracks(limit = 100): Promise<{ total: number; items: Music[] }> {

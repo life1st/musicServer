@@ -70,6 +70,7 @@ const NON_MP3_FFMPEG_EXTENSIONS = new Set([
 const FFMPEG_TAG_MAP: Array<[keyof ID3.Tags, string]> = [
     ['title', 'title'],
     ['artist', 'artist'],
+    ['performerInfo', 'album_artist'],
     ['album', 'album'],
     ['year', 'date'],
     ['genre', 'genre'],

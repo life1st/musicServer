@@ -57,7 +57,11 @@ artistsApiRoute
   ctx.body = { status: true, queued }
 })
 .post('/artists/merge', async ctx => {
-  const { source, target } = (ctx.request.body || {}) as { source?: string; target?: string }
+  const { source, target, writeFileMeta } = (ctx.request.body || {}) as {
+    source?: string;
+    target?: string;
+    writeFileMeta?: boolean;
+  }
   if (!source || !target) {
     ctx.status = 400
     ctx.body = { status: false, error: 'source and target are required' }
@@ -66,6 +70,7 @@ artistsApiRoute
   const result = await artistUtil.mergeArtists({
     sourceIdOrName: source,
     targetIdOrName: target,
+    writeFileMeta: writeFileMeta !== false,
   })
   if (!result.status) {
     ctx.status = 400
