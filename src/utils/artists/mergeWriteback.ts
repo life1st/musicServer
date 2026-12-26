@@ -7,6 +7,7 @@ import { trackSemanticsModel } from '../../model/trackSemanticsModel'
 import { album as albumController } from '../../controller/album'
 import type { Music } from '../../types/Music'
 import { updateMusicID3 } from '../file'
+import { withFilePathLock } from '../fileWriteLock'
 import { getMusicData } from '../music'
 import {
     buildSourceArtistKeySet,
@@ -16,20 +17,8 @@ import {
 import type { MergeArtistsWritebackStats } from './types'
 
 const WRITEBACK_CONCURRENCY = 2
-const pathWriteLocks = new Map<string, Promise<unknown>>()
 
-const withPathWriteLock = <T>(filePath: string, fn: () => Promise<T>): Promise<T> => {
-    const prev = pathWriteLocks.get(filePath) || Promise.resolve()
-    const next = prev.then(fn, fn)
-    const cleanup = () => {
-        if (pathWriteLocks.get(filePath) === tracked) {
-            pathWriteLocks.delete(filePath)
-        }
-    }
-    const tracked = next.then(cleanup, cleanup)
-    pathWriteLocks.set(filePath, tracked)
-    return next
-}
+const yieldEventLoop = (): Promise<void> => new Promise(resolve => setImmediate(resolve))
 
 const fileExists = async (filePath: string): Promise<boolean> => {
     try {
@@ -54,7 +43,7 @@ const writebackSingleTrack = async (
     const filePath = music.path
     if (!filePath) return 'skipped'
 
-    return withPathWriteLock(filePath, async () => {
+    return withFilePathLock(`path:${filePath}`, async () => {
         const latest = await libraryModel.getMusic(music.id)
         if (!latest?.path) return 'skipped'
         if (!(await fileExists(latest.path))) return 'skipped'
@@ -111,6 +100,7 @@ export const writebackMergedArtistMetadata = async (params: {
     sourceAliases?: string[];
     targetName: string;
     aliasMap: Map<string, string>;
+    onProgress?: (progress: { phase: 'writeback' | 'albums'; done: number; total: number }) => void;
 }): Promise<MergeArtistsWritebackStats> => {
     const sourceKeys = buildSourceArtistKeySet(params.sourceName, params.sourceAliases)
     const allMusic = await libraryModel.getMusicList(0, 100_000)
@@ -138,7 +128,10 @@ export const writebackMergedArtistMetadata = async (params: {
         failed: 0,
     }
 
+    params.onProgress?.({ phase: 'writeback', done: 0, total: candidates.length })
+
     let cursor = 0
+    let processed = 0
     const workerCount = Math.min(WRITEBACK_CONCURRENCY, Math.max(1, candidates.length))
     const workers = Array.from({ length: workerCount }, async () => {
         while (cursor < candidates.length) {
@@ -151,9 +144,14 @@ export const writebackMergedArtistMetadata = async (params: {
                 console.warn(`[mergeWriteback] failed for ${item.music.path || item.music.id}:`, err)
                 stats.failed++
             }
+            processed++
+            params.onProgress?.({ phase: 'writeback', done: processed, total: candidates.length })
+            await yieldEventLoop()
         }
     })
     await Promise.all(workers)
+
+    params.onProgress?.({ phase: 'albums', done: candidates.length, total: candidates.length })
 
     // Update any remaining album documents whose artist/albumArtist still references the source name
     const allAlbums = await albumModel.getAlbumListBy({}, { pageNum: 0, limit: 100_000 })

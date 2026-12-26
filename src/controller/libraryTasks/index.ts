@@ -1,6 +1,11 @@
 import { library, type ScanConfig, type ScanLogEntry, type ScanSseEvent, type ScanStatus } from '../library'
 import { album, type RebuildAlbumsOptions, type RebuildAlbumsResult } from '../album'
-import { artistUtil, type Artist, type RebuildArtistsOptions } from '../../utils/artists'
+import {
+    artistUtil,
+    type Artist,
+    type MergeArtistsResult,
+    type RebuildArtistsOptions,
+} from '../../utils/artists'
 import { artistCoverFetcher } from '../../utils/artistCoverProvider'
 import { SseEventHub } from '../../utils/sseHub'
 import type {
@@ -16,20 +21,24 @@ import type {
 } from '../../types/libraryTask'
 import {
     cloneTask,
+    estimateTaskRemainingMs,
     getInitialPhase,
     isScanKind,
     mapScanProgress,
     mapScanSummary,
     resolveScanConfig,
+    type TaskEtaEstimate,
 } from './mappers'
 
 export {
     cloneTask,
+    estimateTaskRemainingMs,
     getInitialPhase,
     isScanKind,
     mapScanProgress,
     mapScanSummary,
     resolveScanConfig,
+    type TaskEtaEstimate,
 } from './mappers'
 
 const MAX_LOG_BUFFER = 500
@@ -48,20 +57,41 @@ export interface LibraryTaskDeps {
     artistUtil: {
         rebuildFromLibrary: (options?: RebuildArtistsOptions) => Promise<{ total: number; pruned: number; aborted?: boolean }>;
         getArtists: () => Promise<Artist[]>;
+        mergeArtists?: (params: {
+            sourceIdOrName: string;
+            targetIdOrName: string;
+            writeFileMeta?: boolean;
+            onProgress?: (progress: { phase: 'writeback' | 'albums' | 'rebuilding'; done: number; total: number }) => void;
+        }) => Promise<MergeArtistsResult>;
     };
     artistCoverFetcher: {
         enqueueMissing: (artists: Artist[]) => number;
     };
 }
 
+export interface MergeArtistsTaskConfig {
+    source: string;
+    target: string;
+    writeFileMeta?: boolean;
+}
+
 export interface StartTaskOptions {
     trigger?: TaskTrigger;
     scanConfig?: ScanConfig;
+    mergeConfig?: MergeArtistsTaskConfig;
 }
 
 export type StartTaskResult =
     | { ok: true; task: LibraryTask; done: Promise<LibraryTask> }
-    | { ok: false; error: 'busy'; skipped?: boolean; current: LibraryTask }
+    | {
+        ok: false;
+        error: 'busy';
+        skipped?: boolean;
+        current: LibraryTask;
+        elapsedMs: number;
+        estimatedRemainingMs: number;
+        estimatedRemainingSeconds: number;
+    }
 
 export type AbortTaskResult =
     | { ok: true; task: LibraryTask }
@@ -161,10 +191,11 @@ export class LibraryTaskExecutor {
         const trigger: TaskTrigger = options.trigger ?? 'user'
         if (this.current) {
             const current = cloneTask(this.current)
+            const eta = estimateTaskRemainingMs(current)
             if (trigger === 'schedule') {
-                return { ok: false, error: 'busy', skipped: true, current }
+                return { ok: false, error: 'busy', skipped: true, current, ...eta }
             }
-            return { ok: false, error: 'busy', current }
+            return { ok: false, error: 'busy', current, ...eta }
         }
 
         const startedAt = Date.now()
@@ -187,7 +218,7 @@ export class LibraryTaskExecutor {
 
         this.emitStatus(task, true)
 
-        const done = this.executeTask(task, abortController.signal, options.scanConfig)
+        const done = this.executeTask(task, abortController.signal, options.scanConfig, options.mergeConfig)
         this.activePromise = done
         return { ok: true, task: cloneTask(task), done }
     }
@@ -222,6 +253,7 @@ export class LibraryTaskExecutor {
         task: LibraryTask,
         signal: AbortSignal,
         scanConfig?: ScanConfig,
+        mergeConfig?: MergeArtistsTaskConfig,
     ): Promise<LibraryTask> {
         let finalState: TaskState = 'done'
         try {
@@ -231,6 +263,8 @@ export class LibraryTaskExecutor {
                 finalState = await this.runRebuildAlbumsTask(task, signal)
             } else if (task.kind === 'rebuild_artists') {
                 finalState = await this.runRebuildArtistsTask(task, signal)
+            } else if (task.kind === 'merge_artists') {
+                finalState = await this.runMergeArtistsTask(task, mergeConfig)
             }
         } catch (err: unknown) {
             if (this.abortRequested || signal.aborted) {
@@ -392,6 +426,58 @@ export class LibraryTaskExecutor {
             task,
             'info',
             `歌手索引重建完成（${rebuildStats.total} 位，清理 ${rebuildStats.pruned} 位，后台刮削 ${queuedCovers} 个头像）`,
+        )
+        return 'done'
+    }
+
+    private async runMergeArtistsTask(
+        task: LibraryTask,
+        mergeConfig?: MergeArtistsTaskConfig,
+    ): Promise<TaskState> {
+        if (!mergeConfig?.source || !mergeConfig?.target) {
+            task.summary = {
+                mergeResult: { status: false, error: 'source and target are required' },
+            }
+            return 'failed'
+        }
+        const mergeFn = this.deps.artistUtil.mergeArtists
+            ? this.deps.artistUtil.mergeArtists.bind(this.deps.artistUtil)
+            : artistUtil.mergeArtists.bind(artistUtil)
+
+        this.emitLog(task, 'info', `开始合并歌手「${mergeConfig.source}」→「${mergeConfig.target}」`)
+        const result = await mergeFn({
+            sourceIdOrName: mergeConfig.source,
+            targetIdOrName: mergeConfig.target,
+            writeFileMeta: mergeConfig.writeFileMeta,
+            onProgress: ({ phase, done, total }) => {
+                if (this.current !== task) return
+                const phaseChanged = task.phase !== phase
+                task.phase = phase
+                task.progress = { done, total }
+                this.emitStatus(task, phaseChanged)
+            },
+        })
+
+        task.summary = {
+            mergeResult: result,
+            ...(result.writeback
+                ? {
+                    total: result.writeback.total,
+                    updated: result.writeback.updated,
+                    skipped: result.writeback.skipped,
+                    failed: result.writeback.failed,
+                }
+                : {}),
+            durationMs: Date.now() - task.startedAt,
+        }
+        if (!result.status) {
+            this.emitLog(task, 'warn', `合并歌手未执行：${result.error || 'unknown error'}`)
+            return 'failed'
+        }
+        this.emitLog(
+            task,
+            'info',
+            `歌手合并完成：目标「${result.target?.name || mergeConfig.target}」（回写 ${result.writeback?.updated ?? 0}/${result.writeback?.total ?? 0}）`,
         )
         return 'done'
     }

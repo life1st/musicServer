@@ -1,5 +1,6 @@
 import { createReadStream, type ReadStream } from 'fs'
 import { updateMusicID3 } from '../../utils/file'
+import { withFilePathLock } from '../../utils/fileWriteLock'
 import { getMusicData } from '../../utils/music'
 import { libraryModel } from '../../model/libraryModel'
 import { albumModel } from '../../model/albumModel'
@@ -32,7 +33,6 @@ export { computePruneCandidates } from './prune'
 
 class Library {
     private runner = new ScanRunner()
-    private metaUpdateLocks = new Map<string, Promise<unknown>>()
 
     get isScanning(): boolean {
         return this.runner.isScanning
@@ -105,16 +105,7 @@ class Library {
     }
 
     private withMetaUpdateLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
-        const prev = this.metaUpdateLocks.get(key) ?? Promise.resolve()
-        const next = prev.then(fn, fn)
-        const cleanup = () => {
-            if (this.metaUpdateLocks.get(key) === tracked) {
-                this.metaUpdateLocks.delete(key)
-            }
-        }
-        const tracked = next.then(cleanup, cleanup)
-        this.metaUpdateLocks.set(key, tracked)
-        return next
+        return withFilePathLock(key, fn)
     }
 
     async updateMeta(musicId: string, info: Record<string, any>) {

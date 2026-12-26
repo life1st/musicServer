@@ -44,7 +44,13 @@ libraryTasksApiRoute
     const result = libraryTasks.start(body.kind, { trigger: 'user' })
     if ('error' in result) {
         ctx.status = 409
-        ctx.body = { error: 'busy', current: result.current }
+        ctx.body = {
+            error: 'busy',
+            current: result.current,
+            elapsedMs: result.elapsedMs,
+            estimatedRemainingMs: result.estimatedRemainingMs,
+            estimatedRemainingSeconds: result.estimatedRemainingSeconds,
+        }
         return
     }
     ctx.status = 202

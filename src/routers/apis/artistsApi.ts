@@ -1,5 +1,5 @@
 import Router from '@koa/router'
-import { artistUtil } from '../../utils/artists'
+import { artistUtil, type MergeArtistsResult } from '../../utils/artists'
 import { artistCoverFetcher } from '../../utils/artistCoverProvider'
 import { libraryTasks } from '../../controller/libraryTasks'
 
@@ -32,7 +32,13 @@ artistsApiRoute
   const started = libraryTasks.start('rebuild_artists', { trigger: 'user' })
   if ('error' in started) {
     ctx.status = 409
-    ctx.body = { error: 'busy', current: started.current }
+    ctx.body = {
+      error: 'busy',
+      current: started.current,
+      elapsedMs: started.elapsedMs,
+      estimatedRemainingMs: started.estimatedRemainingMs,
+      estimatedRemainingSeconds: started.estimatedRemainingSeconds,
+    }
     return
   }
   const finished = await started.done
@@ -67,15 +73,40 @@ artistsApiRoute
     ctx.body = { status: false, error: 'source and target are required' }
     return
   }
-  const result = await artistUtil.mergeArtists({
-    sourceIdOrName: source,
-    targetIdOrName: target,
-    writeFileMeta: writeFileMeta !== false,
+  const started = libraryTasks.start('merge_artists', {
+    trigger: 'user',
+    mergeConfig: {
+      source,
+      target,
+      writeFileMeta: writeFileMeta !== false,
+    },
   })
-  if (!result.status) {
-    ctx.status = 400
+  if ('error' in started) {
+    ctx.status = 409
+    ctx.body = {
+      status: false,
+      error: 'busy',
+      current: started.current,
+      elapsedMs: started.elapsedMs,
+      estimatedRemainingMs: started.estimatedRemainingMs,
+      estimatedRemainingSeconds: started.estimatedRemainingSeconds,
+    }
+    return
   }
-  ctx.body = result
+  const finished = await started.done
+  const result = finished.summary?.mergeResult as MergeArtistsResult | undefined
+  if (result) {
+    if (!result.status) {
+      ctx.status = 400
+    }
+    ctx.body = result
+    return
+  }
+  ctx.status = 500
+  ctx.body = {
+    status: false,
+    error: finished.errors?.[0]?.error || 'artist merge failed',
+  }
 })
 .get('/artists/issues', async ctx => {
   const rawLimit = Number(ctx.query.limit ?? 100)

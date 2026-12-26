@@ -318,6 +318,7 @@ export class ArtistsUtil {
         sourceIdOrName: string;
         targetIdOrName: string;
         writeFileMeta?: boolean;
+        onProgress?: (progress: { phase: 'writeback' | 'albums' | 'rebuilding'; done: number; total: number }) => void;
     }): Promise<MergeArtistsResult> {
         await this.ready
         const source = await this.getArtistByIdOrName(params.sourceIdOrName)
@@ -368,9 +369,15 @@ export class ArtistsUtil {
                 sourceAliases,
                 targetName: target.name,
                 aliasMap: this.getAliasMap(),
+                onProgress: params.onProgress,
             })
         }
 
+        params.onProgress?.({
+            phase: 'rebuilding',
+            done: writeback?.total ?? 0,
+            total: writeback?.total ?? 0,
+        })
         await this.rebuildFromLibrary()
         const refreshedTarget = await this.getArtistByIdOrName(target.artistId)
         return {

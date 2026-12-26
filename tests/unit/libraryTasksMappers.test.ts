@@ -3,6 +3,7 @@ import type { ScanStatus } from '../../src/controller/library'
 import type { LibraryTask } from '../../src/types/libraryTask'
 import {
     cloneTask,
+    estimateTaskRemainingMs,
     getInitialPhase,
     isScanKind,
     mapScanProgress,
@@ -138,5 +139,54 @@ describe('libraryTasks mappers', () => {
             pruneOnly: true,
             pruneMissing: true,
         })
+    })
+
+    it('estimateTaskRemainingMs computes rate-based and heuristic ETAs', () => {
+        // Rate-based: 4 of 10 done in 4000ms -> 6 remaining * 1000ms + 2000ms merge rebuild buffer = 8000ms
+        expect(
+            estimateTaskRemainingMs(
+                {
+                    kind: 'merge_artists',
+                    phase: 'writeback',
+                    progress: { done: 4, total: 10 },
+                    startedAt: 1000,
+                },
+                5000,
+            ),
+        ).toEqual({
+            elapsedMs: 4000,
+            estimatedRemainingMs: 8000,
+            estimatedRemainingSeconds: 8,
+        })
+
+        // Heuristic when total known but done === 0
+        expect(
+            estimateTaskRemainingMs(
+                {
+                    kind: 'merge_artists',
+                    phase: 'writeback',
+                    progress: { done: 0, total: 5 },
+                    startedAt: 1000,
+                },
+                1200,
+            ),
+        ).toEqual({
+            elapsedMs: 200,
+            estimatedRemainingMs: 5000,
+            estimatedRemainingSeconds: 5,
+        })
+
+        // Fallback when total === 0
+        const scanEta = estimateTaskRemainingMs(
+            {
+                kind: 'scan',
+                phase: 'discovering',
+                progress: { done: 0, total: 0 },
+                startedAt: 1000,
+            },
+            2000,
+        )
+        expect(scanEta.estimatedRemainingMs).toBe(15000)
+        expect(scanEta.estimatedRemainingSeconds).toBe(15)
     })
 })

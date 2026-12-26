@@ -1,4 +1,10 @@
-export type TaskKind = 'scan' | 'sync' | 'prune' | 'rebuild_albums' | 'rebuild_artists'
+export type TaskKind =
+    | 'scan'
+    | 'sync'
+    | 'prune'
+    | 'rebuild_albums'
+    | 'rebuild_artists'
+    | 'merge_artists'
 export type TaskTrigger = 'user' | 'schedule'
 export type TaskState = 'queued' | 'running' | 'done' | 'failed' | 'aborted'
 
@@ -87,6 +93,7 @@ export const TASK_KINDS: readonly TaskKind[] = [
     'prune',
     'rebuild_albums',
     'rebuild_artists',
+    'merge_artists',
 ] as const
 
 export const isTaskKind = (value: unknown): value is TaskKind => {

@@ -130,4 +130,52 @@ describe('artist merge file metadata writeback integration', () => {
         const jay = freshArtists.find(a => a.name === '周杰伦')
         expect(jay?.songCount).toBe(3)
     })
+
+    it('rejects concurrent merge_artists task with busy and ETA estimate', async () => {
+        const { LibraryTaskExecutor } = await import('../../src/controller/libraryTasks')
+        let releaseMerge!: () => void
+        const gate = new Promise<void>(resolve => {
+            releaseMerge = resolve
+        })
+
+        const executor = new LibraryTaskExecutor({
+            artistUtil: {
+                rebuildFromLibrary: async () => ({ total: 0, pruned: 0 }),
+                getArtists: async () => [],
+                mergeArtists: async ({ onProgress }) => {
+                    onProgress?.({ phase: 'writeback', done: 2, total: 10 })
+                    await gate
+                    return {
+                        status: true,
+                        target: { artistId: 't1', name: '周杰伦', pinyin: 'zhoujielun' },
+                        writeback: { total: 10, updated: 10, skipped: 0, failed: 0 },
+                    }
+                },
+            },
+        })
+
+        const first = executor.start('merge_artists', {
+            trigger: 'user',
+            mergeConfig: { source: 'Jay', target: '周杰伦', writeFileMeta: true },
+        })
+        expect(first.ok).toBe(true)
+
+        const second = executor.start('merge_artists', {
+            trigger: 'user',
+            mergeConfig: { source: 'A', target: 'B', writeFileMeta: true },
+        })
+        expect(second.ok).toBe(false)
+        if ('error' in second) {
+            expect(second.error).toBe('busy')
+            expect(second.current.kind).toBe('merge_artists')
+            expect(second.estimatedRemainingMs).toBeGreaterThanOrEqual(1000)
+            expect(second.estimatedRemainingSeconds).toBeGreaterThanOrEqual(1)
+        }
+
+        releaseMerge()
+        if (!('error' in first)) {
+            const finished = await first.done
+            expect(finished.state).toBe('done')
+        }
+    })
 })

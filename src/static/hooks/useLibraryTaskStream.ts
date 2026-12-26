@@ -31,6 +31,7 @@ export const TASK_KIND_LABEL: Record<TaskKind, string> = {
   prune: '仅清理失效记录',
   rebuild_albums: '重建专辑索引',
   rebuild_artists: '重建歌手索引',
+  merge_artists: '合并歌手',
 }
 
 export const TASK_TRIGGER_LABEL: Record<TaskTrigger, string> = {

@@ -12,7 +12,13 @@ albumApiRoute
   const result = libraryTasks.start('rebuild_albums', { trigger: 'user' })
   if ('error' in result) {
     ctx.status = 409
-    ctx.body = { error: 'busy', current: result.current }
+    ctx.body = {
+      error: 'busy',
+      current: result.current,
+      elapsedMs: result.elapsedMs,
+      estimatedRemainingMs: result.estimatedRemainingMs,
+      estimatedRemainingSeconds: result.estimatedRemainingSeconds,
+    }
     return
   }
   ctx.body = { status: 'ok' }
