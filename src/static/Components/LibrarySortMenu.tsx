@@ -10,21 +10,20 @@ export interface LibrarySortOption {
   desc: string;
 }
 
-export const LIBRARY_SORT_OPTIONS: LibrarySortOption[] = [
-  { value: 'default', label: '默认排序', desc: '按曲库默认顺序' },
-  { value: 'latest', label: '最新入库', desc: '按入库/更新时间由新到旧' },
-  { value: 'pinyin', label: '拼音排序', desc: '按歌名拼音 A → Z' },
-  { value: 'artist', label: '按歌手', desc: '按歌手拼音 A → Z' },
-  { value: 'year', label: '按年份', desc: '按发行年份由新到旧' },
-]
+const createSortOptions = (scope: 'library' | 'album'): LibrarySortOption[] => {
+  const isAlbum = scope === 'album'
+  return [
+    { value: 'default', label: '默认', desc: isAlbum ? '按专辑默认顺序' : '按曲库默认顺序' },
+    { value: 'latest', label: '添加时间', desc: '按添加时间由新到旧' },
+    { value: 'pinyin', label: isAlbum ? '专辑名' : '歌曲名', desc: isAlbum ? '按专辑名拼音 A → Z' : '按歌名拼音 A → Z' },
+    { value: 'artist', label: '歌手名', desc: '按歌手拼音 A → Z' },
+    { value: 'year', label: '发行年份', desc: '按发行年份由新到旧' },
+  ]
+}
 
-export const ALBUM_SORT_OPTIONS: LibrarySortOption[] = [
-  { value: 'default', label: '默认', desc: '按专辑默认顺序' },
-  { value: 'latest', label: '添加时间', desc: '按添加时间由新到旧' },
-  { value: 'pinyin', label: '专辑名', desc: '按专辑名拼音 A → Z' },
-  { value: 'artist', label: '歌手名', desc: '按歌手拼音 A → Z' },
-  { value: 'year', label: '发行年份', desc: '按发行年份由新到旧' },
-]
+export const LIBRARY_SORT_OPTIONS: LibrarySortOption[] = createSortOptions('library')
+
+export const ALBUM_SORT_OPTIONS: LibrarySortOption[] = createSortOptions('album')
 
 export const getLibrarySortOption = (
   sort: LibrarySort,
