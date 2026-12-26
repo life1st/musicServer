@@ -29,12 +29,15 @@ import type {
     RebuildArtistsOptions,
 } from './types'
 
+import type { ArtistDetailIndexEntry } from './detailQuery'
+
 export interface ArtistRebuildContext {
     artistsDir: string;
     coverDir: string;
     ready: Promise<void>;
     getArtists: () => Artist[];
     setArtists: (next: Artist[]) => void;
+    setDetailIndex?: (index: Map<string, ArtistDetailIndexEntry>) => void;
     overrides: Map<string, ArtistOverride>;
     getAliasMap: () => Map<string, string>;
     persistNow: () => Promise<void>;
@@ -284,7 +287,15 @@ export const rebuildArtistsFromLibrary = async (
 
     onProgress?.({ phase: 'saving', done: artistTotal, total: artistTotal })
     nextArtists.sort((a, b) => (a.pinyin || a.name).localeCompare(b.pinyin || b.name))
+    const nextDetailIndex = new Map<string, ArtistDetailIndexEntry>()
+    for (const agg of aggMap.values()) {
+        nextDetailIndex.set(agg.artistId, {
+            songIds: Array.from(agg.songIds),
+            ownedAlbumIds: Array.from(agg.primaryAlbumIds),
+        })
+    }
     ctx.setArtists(nextArtists)
+    ctx.setDetailIndex?.(nextDetailIndex)
     await ctx.persistNow()
 
     return {

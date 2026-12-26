@@ -1,17 +1,12 @@
 import path from 'path'
 import { ARTISTS_DIR, COVER_DIR, UPLOAD_TMP_DIR } from '../path'
 import { getDir } from '../file'
-import { libraryModel } from '../../model/libraryModel'
-import { albumModel } from '../../model/albumModel'
-import { excludeProps } from '../obj'
 import type { Music } from '../../types/Music'
-import type { Album } from '../../types/Album'
 import {
     computeArtistId,
     isCompilationArtistName,
     isUnknownArtistName,
     normalizeArtistKey,
-    parseArtistMetadata,
     splitArtistNames,
 } from '../artistParser'
 import { computePinyin, safeDecode } from './helpers'
@@ -27,6 +22,11 @@ import {
     getAbnormalTracks as queryAbnormalTracks,
     rebuildArtistsFromLibrary,
 } from './rebuilder'
+import {
+    buildArtistDetailIndex,
+    fetchArtistDetailFromIndex,
+    type ArtistDetailIndexEntry,
+} from './detailQuery'
 import { writebackMergedArtistMetadata } from './mergeWriteback'
 import type {
     Artist,
@@ -64,6 +64,10 @@ export class ArtistsUtil {
     private saveChain: Promise<void> = Promise.resolve()
     private dirty = false
     private overrides = new Map<string, ArtistOverride>()
+    private detailIndex: Map<string, ArtistDetailIndexEntry> | null = null
+    private detailIndexPromise: Promise<Map<string, ArtistDetailIndexEntry>> | null = null
+    private detailCache = new Map<string, ArtistDetail>()
+    private static readonly MAX_DETAIL_CACHE = 30
     artists: Artist[] = []
     ready: Promise<void>
 
@@ -165,60 +169,63 @@ export class ArtistsUtil {
         return this.artists.find(a => a.name === decoded || normalizeArtistKey(a.name) === key) || null
     }
 
+    private invalidateDetailCache(options?: { keepIndex?: boolean }) {
+        this.detailCache.clear()
+        if (!options?.keepIndex) {
+            this.detailIndex = null
+            this.detailIndexPromise = null
+        }
+    }
+
+    private setCachedDetail(artistId: string, detail: ArtistDetail) {
+        if (this.detailCache.has(artistId)) {
+            this.detailCache.delete(artistId)
+        }
+        this.detailCache.set(artistId, detail)
+        while (this.detailCache.size > ArtistsUtil.MAX_DETAIL_CACHE) {
+            const oldest = this.detailCache.keys().next().value
+            if (oldest === undefined) break
+            this.detailCache.delete(oldest)
+        }
+    }
+
+    private async ensureDetailIndex(): Promise<Map<string, ArtistDetailIndexEntry>> {
+        if (this.detailIndex) return this.detailIndex
+        if (!this.detailIndexPromise) {
+            const pending = buildArtistDetailIndex(this.getAliasMap())
+                .then(index => {
+                    if (this.detailIndexPromise === pending) {
+                        this.detailIndex = index
+                        this.detailIndexPromise = null
+                    }
+                    return index
+                })
+                .catch(err => {
+                    if (this.detailIndexPromise === pending) {
+                        this.detailIndexPromise = null
+                    }
+                    throw err
+                })
+            this.detailIndexPromise = pending
+        }
+        return this.detailIndexPromise
+    }
+
     async getArtistDetail(idOrName: string): Promise<ArtistDetail | null> {
         await this.ready
         const artist = await this.getArtistByIdOrName(idOrName)
         if (!artist) return null
 
-        const aliasMap = this.getAliasMap()
-        const [allMusic, allAlbums] = await Promise.all([
-            libraryModel.getMusicList(0, 100_000),
-            albumModel.getAlbumListBy({}, { pageNum: 0, limit: 100_000 }),
-        ])
-
-        const targetId = artist.artistId
-        const ownedAlbumIds = new Set<string>()
-        const albums: Album[] = []
-
-        for (const alb of allAlbums) {
-            if (alb.isCompilation || isCompilationArtistName(alb.artist || '')) continue
-            const names = splitArtistNames(alb.albumArtist || alb.artist, { aliases: aliasMap })
-            if (names.some(n => computeArtistId(n) === targetId)) {
-                ownedAlbumIds.add(alb.albumId)
-                albums.push(excludeProps(alb, ['_id']))
-            }
-        }
-        albums.sort((a, b) => Number(b.year || 0) - Number(a.year || 0) || (a.name || '').localeCompare(b.name || ''))
-
-        const songs: Music[] = []
-        const appearedSongs: Music[] = []
-
-        for (const music of allMusic) {
-            const names = Array.isArray(music.artists) && music.artists.length > 0
-                ? splitArtistNames(music.artists, { aliases: aliasMap })
-                : parseArtistMetadata(
-                    { artist: music.artist, albumArtist: music.albumArtist },
-                    { aliases: aliasMap },
-                ).artistNames
-
-            if (names.some(n => computeArtistId(n) === targetId)) {
-                const safeSong = excludeProps(music, ['path', '_id'])
-                songs.push(safeSong)
-                if (!music.albumId || !ownedAlbumIds.has(music.albumId)) {
-                    appearedSongs.push(safeSong)
-                }
-            }
+        const cached = this.detailCache.get(artist.artistId)
+        if (cached) {
+            this.setCachedDetail(artist.artistId, cached)
+            return cached
         }
 
-        songs.sort((a, b) => {
-            const albumCmp = (a.album || '').localeCompare(b.album || '')
-            if (albumCmp !== 0) return albumCmp
-            const trackDiff = (Number(a.trackNumber) || 9999) - (Number(b.trackNumber) || 9999)
-            if (trackDiff !== 0) return trackDiff
-            return (a.title || '').localeCompare(b.title || '')
-        })
-
-        return { artist, albums, songs, appearedSongs }
+        const index = await this.ensureDetailIndex()
+        const detail = await fetchArtistDetailFromIndex(artist, index.get(artist.artistId))
+        this.setCachedDetail(artist.artistId, detail)
+        return detail
     }
 
     async getCover(coverName?: string) {
@@ -267,7 +274,9 @@ export class ArtistsUtil {
         ext?: string;
         source: 'local' | 'online';
     }): Promise<boolean> {
-        return setArtistCoverFromBuffer(this.createCoverContext(), params)
+        const ok = await setArtistCoverFromBuffer(this.createCoverContext(), params)
+        if (ok) this.invalidateDetailCache({ keepIndex: true })
+        return ok
     }
 
     async markCoverMiss(artistId: string): Promise<void> {
@@ -275,7 +284,9 @@ export class ArtistsUtil {
     }
 
     async updateArtist(params: { name?: string; artistId?: string; covername?: string }): Promise<boolean> {
-        return updateArtistCover(this.createCoverContext(), params)
+        const ok = await updateArtistCover(this.createCoverContext(), params)
+        if (ok) this.invalidateDetailCache({ keepIndex: true })
+        return ok
     }
 
     async deleteArtist({ name, artistId }: { name?: string; artistId?: string }): Promise<boolean> {
@@ -288,6 +299,7 @@ export class ArtistsUtil {
             return true
         })
         if (this.artists.length !== prevLen) {
+            this.invalidateDetailCache()
             await this.persistNow()
             return true
         }
@@ -295,6 +307,7 @@ export class ArtistsUtil {
     }
 
     async rebuildFromLibrary(options?: RebuildArtistsOptions): Promise<{ total: number; pruned: number; aborted?: boolean }> {
+        this.invalidateDetailCache()
         return rebuildArtistsFromLibrary(
             {
                 artistsDir: this.artistsDir,
@@ -302,6 +315,11 @@ export class ArtistsUtil {
                 ready: this.ready,
                 getArtists: () => this.artists,
                 setArtists: (next) => { this.artists = next },
+                setDetailIndex: (index) => {
+                    this.detailIndex = index
+                    this.detailIndexPromise = null
+                    this.detailCache.clear()
+                },
                 overrides: this.overrides,
                 getAliasMap: () => this.getAliasMap(),
                 persistNow: () => this.persistNow(),
