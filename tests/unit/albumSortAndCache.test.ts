@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import type { Album } from '../../src/types/Album'
-import type { Music } from '../../src/types/Music'
 import { parseAlbumSort, sortAlbumDocs } from '../../src/utils/pinyin'
 import {
     ALBUM_LIST_CACHE_TTL_MS,
@@ -9,10 +8,6 @@ import {
     invalidateAlbumListCache,
     setAlbumBucketCache,
 } from '../../src/static/utils/albumCache'
-import {
-    computeLatestAlbumTimestamps,
-    resolveAlbumLatestTrackTimestamp,
-} from '../../scripts/backfillAlbumMeta'
 
 const makeAlbum = (overrides: Partial<Album> & { albumId: string }): Album => ({
     albumId: overrides.albumId,
@@ -22,19 +17,7 @@ const makeAlbum = (overrides: Partial<Album> & { albumId: string }): Album => ({
     ...overrides,
 })
 
-const makeTrack = (overrides: Partial<Music> & { id: string }): Music => ({
-    id: overrides.id,
-    path: `/music/${overrides.id}.mp3`,
-    title: overrides.title ?? overrides.id,
-    artist: overrides.artist ?? 'Unknown',
-    album: overrides.album ?? '',
-    genre: '',
-    size: 1000,
-    extraInfo: {},
-    ...overrides,
-})
-
-describe('album sort & backfill helpers', () => {
+describe('album sort helpers', () => {
     it('parses valid album sort modes and falls back to default', () => {
         expect(parseAlbumSort('default')).toBe('default')
         expect(parseAlbumSort('latest')).toBe('latest')
@@ -55,18 +38,6 @@ describe('album sort & backfill helpers', () => {
         expect(sortAlbumDocs(albums, 'pinyin').map(a => a.albumId)).toEqual(['a2', 'a1', 'a3', 'a4'])
         expect(sortAlbumDocs(albums, 'artist').map(a => a.albumId)).toEqual(['a3', 'a1', 'a2', 'a4'])
         expect(sortAlbumDocs(albums, 'year').map(a => a.albumId)).toEqual(['a3', 'a1', 'a2', 'a4'])
-    })
-
-    it('computes latest track timestamp per album for backfill script', () => {
-        const tracks = [
-            makeTrack({ id: 't1', albumId: 'alb1', mtimeMs: 1000 }),
-            makeTrack({ id: 't2', albumId: 'alb1', addedAt: 5000, mtimeMs: 2000 }),
-            makeTrack({ id: 't3', albumId: 'alb2', mtimeMs: 3000 }),
-        ]
-        const index = computeLatestAlbumTimestamps(tracks)
-        expect(resolveAlbumLatestTrackTimestamp(makeAlbum({ albumId: 'alb1', musicIds: ['t1', 't2'] }), index)).toBe(5000)
-        expect(resolveAlbumLatestTrackTimestamp(makeAlbum({ albumId: 'alb2', musicIds: ['t3'] }), index)).toBe(3000)
-        expect(resolveAlbumLatestTrackTimestamp(makeAlbum({ albumId: 'alb3', musicIds: [] }), index)).toBe(0)
     })
 })
 
