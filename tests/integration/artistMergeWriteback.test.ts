@@ -156,7 +156,13 @@ describe('artist merge file metadata writeback integration', () => {
 
         const first = executor.start('merge_artists', {
             trigger: 'user',
-            mergeConfig: { source: 'Jay', target: '周杰伦', writeFileMeta: true },
+            mergeConfig: {
+                source: 'Jay',
+                target: '周杰伦',
+                sourceName: 'Jay Chou',
+                targetName: '周杰伦',
+                writeFileMeta: true,
+            },
         })
         expect(first.ok).toBe(true)
 
@@ -168,6 +174,7 @@ describe('artist merge file metadata writeback integration', () => {
         if ('error' in second) {
             expect(second.error).toBe('busy')
             expect(second.current.kind).toBe('merge_artists')
+            expect(second.current.summary?.sourceName).toBe('Jay Chou')
             expect(second.estimatedRemainingMs).toBeGreaterThanOrEqual(1000)
             expect(second.estimatedRemainingSeconds).toBeGreaterThanOrEqual(1)
         }

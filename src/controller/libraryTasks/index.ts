@@ -72,6 +72,8 @@ export interface LibraryTaskDeps {
 export interface MergeArtistsTaskConfig {
     source: string;
     target: string;
+    sourceName?: string;
+    targetName?: string;
     writeFileMeta?: boolean;
 }
 
@@ -207,6 +209,14 @@ export class LibraryTaskExecutor {
             state: 'running',
             phase: getInitialPhase(kind),
             progress: { done: 0, total: 0 },
+            ...(kind === 'merge_artists' && options.mergeConfig
+                ? {
+                    summary: {
+                        sourceName: options.mergeConfig.sourceName || options.mergeConfig.source,
+                        targetName: options.mergeConfig.targetName || options.mergeConfig.target,
+                    },
+                }
+                : {}),
             startedAt,
         }
 

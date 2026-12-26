@@ -1,5 +1,5 @@
 import Router from '@koa/router'
-import { artistUtil, type MergeArtistsResult } from '../../utils/artists'
+import { artistUtil } from '../../utils/artists'
 import { artistCoverFetcher } from '../../utils/artistCoverProvider'
 import { libraryTasks } from '../../controller/libraryTasks'
 
@@ -73,11 +73,34 @@ artistsApiRoute
     ctx.body = { status: false, error: 'source and target are required' }
     return
   }
+
+  const [sourceArtist, targetArtist] = await Promise.all([
+    artistUtil.getArtistByIdOrName(source),
+    artistUtil.getArtistByIdOrName(target),
+  ])
+  if (!sourceArtist) {
+    ctx.status = 400
+    ctx.body = { status: false, error: 'source artist not found' }
+    return
+  }
+  if (!targetArtist) {
+    ctx.status = 400
+    ctx.body = { status: false, error: 'target artist not found' }
+    return
+  }
+  if (sourceArtist.artistId === targetArtist.artistId) {
+    ctx.status = 400
+    ctx.body = { status: false, error: 'cannot merge an artist into itself' }
+    return
+  }
+
   const started = libraryTasks.start('merge_artists', {
     trigger: 'user',
     mergeConfig: {
-      source,
-      target,
+      source: sourceArtist.artistId,
+      target: targetArtist.artistId,
+      sourceName: sourceArtist.name,
+      targetName: targetArtist.name,
       writeFileMeta: writeFileMeta !== false,
     },
   })
@@ -93,19 +116,14 @@ artistsApiRoute
     }
     return
   }
-  const finished = await started.done
-  const result = finished.summary?.mergeResult as MergeArtistsResult | undefined
-  if (result) {
-    if (!result.status) {
-      ctx.status = 400
-    }
-    ctx.body = result
-    return
-  }
-  ctx.status = 500
+
+  ctx.status = 202
   ctx.body = {
-    status: false,
-    error: finished.errors?.[0]?.error || 'artist merge failed',
+    status: true,
+    accepted: true,
+    task: started.task,
+    source: sourceArtist,
+    target: targetArtist,
   }
 })
 .get('/artists/issues', async ctx => {

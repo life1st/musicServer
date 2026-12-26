@@ -95,13 +95,36 @@ const ArtistDetail = () => {
         target: targetName.trim(),
       })
       if (resp.data?.status && resp.data?.target?.artistId) {
-        toast({ text: `已将「${detail.artist.name}」合并到「${resp.data.target.name}」` })
+        toast({
+          text: resp.data?.accepted
+            ? `已提交合并任务：「${detail.artist.name}」→「${resp.data.target.name}」，服务端正在后台处理`
+            : `已将「${detail.artist.name}」合并到「${resp.data.target.name}」`,
+        })
         naviTo(ROUTES.ARTIST_DETAIL.replace(':artistId', encodeURIComponent(resp.data.target.artistId)), { replace: true })
       } else {
         toast({ text: resp.data?.error || '合并失败，请确认目标歌手名称存在' })
       }
     } catch (err: any) {
-      toast({ text: err?.response?.data?.error || '合并失败' })
+      const respData = err?.response?.data
+      if (err?.response?.status === 409) {
+        const sec = Number(respData?.estimatedRemainingSeconds || 0)
+        const etaText = sec >= 60 ? `${Math.ceil(sec / 60)}分钟` : sec > 0 ? `${sec}秒` : ''
+        const mergingName =
+          respData?.current?.kind === 'merge_artists'
+            ? String(respData?.current?.summary?.sourceName || '')
+            : ''
+        if (mergingName && etaText) {
+          toast({ text: `${mergingName}合并中，请等待约${etaText}后重试` })
+        } else if (mergingName) {
+          toast({ text: `${mergingName}合并中，请稍后重试` })
+        } else if (etaText) {
+          toast({ text: `当前有曲库任务进行中，请等待约${etaText}后重试` })
+        } else {
+          toast({ text: '当前有曲库任务进行中，请稍后重试' })
+        }
+      } else {
+        toast({ text: respData?.error || '合并失败' })
+      }
     } finally {
       setMerging(false)
     }
