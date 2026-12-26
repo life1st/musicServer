@@ -7,7 +7,7 @@ import { albumModel } from '../../model/albumModel'
 import { playlistModel } from '../../model/playlistModel'
 import { trackSemanticsModel } from '../../model/trackSemanticsModel'
 import { album as albumController } from '../album'
-import type { Music } from '../../types/Music'
+import type { LibrarySort, Music } from '../../types/Music'
 import { RESP_STATE } from '../../shareCommon/consts'
 import { excludeProps, filterExistProps } from '../../utils/obj'
 import { artistUtil } from '../../utils/artists'
@@ -78,8 +78,8 @@ class Library {
         return this.runner.scan(config)
     }
 
-    async getMusicList(pageNum = 0, limit?: number): Promise<Music[]> {
-        const music = await libraryModel.getMusicList(pageNum, limit)
+    async getMusicList(pageNum = 0, limit?: number, sort: LibrarySort = 'default'): Promise<Music[]> {
+        const music = await libraryModel.getMusicList(pageNum, limit, sort)
         return music.map(item => excludeProps(item, ['path', '_id']))
     }
 

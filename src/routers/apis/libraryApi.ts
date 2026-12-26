@@ -4,6 +4,7 @@ import { libraryTasks } from '../../controller/libraryTasks'
 import type { TaskKind } from '../../types/libraryTask'
 import { musicFileHandler } from '../file'
 import { parsePagination, sanitizeSearchQuery } from '../../utils/security'
+import { parseLibrarySort } from '../../utils/pinyin'
 
 const libraryApiRoute = new Router()
 
@@ -70,7 +71,8 @@ libraryApiRoute
 })
 .get('/music_list/:pageNum', async ctx => {
   const { page, limit } = parsePagination(ctx.params.pageNum, ctx.query.limit)
-  ctx.body = await library.getMusicList(page, limit)
+  const sort = parseLibrarySort(ctx.query.sort)
+  ctx.body = await library.getMusicList(page, limit, sort)
 })
 .get('/search_music', async ctx => {
   const { q, pageNum, limit: rawLimit } = ctx.request.query

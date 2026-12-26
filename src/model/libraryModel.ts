@@ -1,19 +1,35 @@
 import { DB_DIR } from '../utils/path'
 import { genMusicKeyword } from '../utils/music'
-import { Music } from '../types/Music'
+import { computePinyin, sortMusicDocs } from '../utils/pinyin'
+import type { LibrarySort, Music } from '../types/Music'
 import { DEFAULT_LIMIT } from '../shareCommon/consts'
 import { escapeRegExp, sanitizeSearchQuery } from '../utils/security'
 import { NeDbRepo } from './baseRepo'
 
 export type MusicDoc = Music & { _id?: string }
 
+const enrichSortFields = (doc: MusicDoc, existing?: MusicDoc, now = Date.now()): MusicDoc => {
+    const addedAt = existing?.addedAt ?? doc.addedAt ?? now
+    return {
+        ...doc,
+        addedAt,
+        titlePinyin: computePinyin(doc.title || ''),
+        artistPinyin: computePinyin(doc.artist || ''),
+    }
+}
+
 export class LibraryModel {
     private db: NeDbRepo<MusicDoc>
     private deletedMusicdb: NeDbRepo<MusicDoc>
+    private sortedCache = new Map<LibrarySort, MusicDoc[]>()
 
     constructor(dbDir: string = DB_DIR) {
         this.db = new NeDbRepo<MusicDoc>(dbDir, 'libraryModel', ['id', 'path', 'albumId'])
         this.deletedMusicdb = new NeDbRepo<MusicDoc>(dbDir, 'deletedLibraryModel', ['path'])
+    }
+
+    private invalidateSortCache(): void {
+        this.sortedCache.clear()
     }
 
     stopAutocompaction() {
@@ -58,8 +74,19 @@ export class LibraryModel {
         return this.db.findOne({ id })
     }
 
-    async getMusicList(page = 0, limit = DEFAULT_LIMIT): Promise<MusicDoc[]> {
-        return this.db.find({}, { skip: Math.max(0, page) * Math.max(1, limit), limit })
+    async getMusicList(page = 0, limit = DEFAULT_LIMIT, sort: LibrarySort = 'default'): Promise<MusicDoc[]> {
+        const safeLimit = Math.max(1, limit)
+        const skip = Math.max(0, page) * safeLimit
+        if (sort === 'default') {
+            return this.db.find({}, { skip, limit: safeLimit })
+        }
+        let sorted = this.sortedCache.get(sort)
+        if (!sorted) {
+            const allRows = await this.db.getAllData()
+            sorted = sortMusicDocs(allRows, sort)
+            this.sortedCache.set(sort, sorted)
+        }
+        return sorted.slice(skip, skip + safeLimit)
     }
 
     async getMusicListBy(params: {
@@ -124,7 +151,7 @@ export class LibraryModel {
         if (!existMusic && music.path) {
             existMusic = await this.db.findOne({ path: music.path })
         }
-        const nextDoc: MusicDoc = existMusic
+        const baseDoc: MusicDoc = existMusic
             ? {
                 ...existMusic,
                 ...music,
@@ -134,25 +161,35 @@ export class LibraryModel {
                 ...music,
                 extraInfo: music.extraInfo ?? {},
             }
+        const nextDoc = enrichSortFields(baseDoc, existMusic ?? undefined)
         nextDoc.keyword = genMusicKeyword(nextDoc)
 
         if (existMusic) {
             const query = existMusic._id ? { _id: existMusic._id } : { id: existMusic.id }
-            return (await this.db.update(query, nextDoc)) > 0
+            const updated = (await this.db.update(query, nextDoc)) > 0
+            if (updated) this.invalidateSortCache()
+            return updated
         }
-        return (await this.db.insert(nextDoc)) !== null
+        const inserted = (await this.db.insert(nextDoc)) !== null
+        if (inserted) this.invalidateSortCache()
+        return inserted
     }
 
     async bulkInsert(tracks: Music[]): Promise<void> {
         if (!Array.isArray(tracks) || tracks.length === 0) return
         const validTracks = tracks.filter(item => Boolean(item?.id?.trim()))
         if (validTracks.length === 0) return
-        const docs: MusicDoc[] = validTracks.map(item => ({
-            ...item,
-            keyword: item.keyword || genMusicKeyword(item),
-            extraInfo: item.extraInfo ?? {},
-        }))
+        const now = Date.now()
+        const docs: MusicDoc[] = validTracks.map((item, idx) => {
+            const enriched = enrichSortFields({
+                ...item,
+                keyword: item.keyword || genMusicKeyword(item),
+                extraInfo: item.extraInfo ?? {},
+            }, undefined, now + idx)
+            return enriched
+        })
         await this.db.insert(docs)
+        this.invalidateSortCache()
     }
 
     async bulkUpsert(tracks: Music[]): Promise<{ added: number; updated: number }> {
@@ -174,15 +211,17 @@ export class LibraryModel {
         const toUpdate: Array<{ _id: string; doc: MusicDoc }> = []
         const updateIndexByDocId = new Map<string, number>()
 
+        const now = Date.now()
+        let insertSeq = 0
         for (const track of tracks) {
             if (!track?.id || !track?.path) continue
             const existDoc = existingById.get(track.id) ?? existingByPath.get(track.path)
             if (existDoc && existDoc._id) {
-                const nextDoc: MusicDoc = {
+                const nextDoc = enrichSortFields({
                     ...existDoc,
                     ...track,
                     extraInfo: track.extraInfo ?? existDoc.extraInfo ?? {},
-                }
+                }, existDoc, now)
                 nextDoc.keyword = genMusicKeyword(nextDoc)
                 if (existDoc.id !== nextDoc.id) existingById.delete(existDoc.id)
                 if (existDoc.path !== nextDoc.path) existingByPath.delete(existDoc.path)
@@ -199,10 +238,10 @@ export class LibraryModel {
                 continue
             }
 
-            const newDoc: MusicDoc = {
+            const newDoc = enrichSortFields({
                 ...track,
                 extraInfo: track.extraInfo ?? {},
-            }
+            }, undefined, now + insertSeq++)
             newDoc.keyword = genMusicKeyword(newDoc)
 
             const dupIdx = insertIndexById.get(newDoc.id) ?? insertIndexByPath.get(newDoc.path)
@@ -225,6 +264,9 @@ export class LibraryModel {
         for (const item of toUpdate) {
             updated += await this.db.update({ _id: item._id }, item.doc)
         }
+        if (toInsert.length > 0 || updated > 0) {
+            this.invalidateSortCache()
+        }
 
         return { added: toInsert.length, updated }
     }
@@ -239,12 +281,16 @@ export class LibraryModel {
                 await this.deletedMusicdb.insert(music)
             }
         }
-        return this.db.remove({ id })
+        const removed = await this.db.remove({ id })
+        if (removed > 0) this.invalidateSortCache()
+        return removed
     }
 
     async deleteByPath(musicPath: string): Promise<number> {
         if (!musicPath) return 0
-        return this.db.remove({ path: musicPath }, { multi: true })
+        const removed = await this.db.remove({ path: musicPath }, { multi: true })
+        if (removed > 0) this.invalidateSortCache()
+        return removed
     }
 
     async deleteByIds(ids: string[]): Promise<number> {
@@ -256,6 +302,7 @@ export class LibraryModel {
             const chunk = validIds.slice(i, i + CHUNK_SIZE)
             total += await this.db.remove({ id: { $in: chunk } }, { multi: true })
         }
+        if (total > 0) this.invalidateSortCache()
         return total
     }
 
@@ -268,11 +315,12 @@ export class LibraryModel {
             const chunk = validPaths.slice(i, i + CHUNK_SIZE)
             total += await this.db.remove({ path: { $in: chunk } }, { multi: true })
         }
+        if (total > 0) this.invalidateSortCache()
         return total
     }
 
     async deleteCorruptEmptyIdWithoutPath(): Promise<number> {
-        return this.db.remove(
+        const removed = await this.db.remove(
             {
                 $and: [
                     { $or: [{ id: '' }, { id: { $exists: false } }] },
@@ -281,6 +329,8 @@ export class LibraryModel {
             },
             { multi: true },
         )
+        if (removed > 0) this.invalidateSortCache()
+        return removed
     }
 
     async getDeletedMusic({ path: musicPath }: { path: string }): Promise<MusicDoc | null> {

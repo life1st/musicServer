@@ -6,10 +6,16 @@ import { getPlaylists } from '../API/playlistApi'
 import { handleCreate } from '../utils/playlistHelper'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { playlistState } from '../model/playlist'
+import { libraryRefreshKeyAtom } from '../model/settings'
 import { Playlist as IPlaylist } from '../../types/Playlist'
 import { Svg } from './Svg'
 import Cover from './Cover'
 import relativeTime from 'dayjs/plugin/relativeTime'
+import {
+    dedupePlaylistsFetch,
+    isPlaylistsCacheFresh,
+    markPlaylistsCacheFetched,
+} from '../utils/libraryCache'
 dayJs.extend(relativeTime)
 
 const { useEffect } = React
@@ -38,33 +44,45 @@ const PlaylistItem = (props: IPlaylist & {
 }
 
 const PlaylistEntry = (props) => {
-    const { list: playlists, loading } = useAtomValue(playlistState)
+    const { list: playlists } = useAtomValue(playlistState)
     const setPlaylists = useSetAtom(playlistState)
-    const fetchData = async () => {
+    const refreshKey = useAtomValue(libraryRefreshKeyAtom)
+    useEffect(() => {
+        if (isPlaylistsCacheFresh(refreshKey)) {
+            return
+        }
+        let cancelled = false
         setPlaylists(prev => ({
             ...prev,
             loading: true,
         }))
-        try {
-            const { status, data } = await getPlaylists(0)
-            if (status === 200 && Array.isArray(data)) {
-                setPlaylists({
-                    loading: false,
-                    list: data,
-                })
-                return
+        void dedupePlaylistsFetch(async () => {
+            try {
+                const { status, data } = await getPlaylists(0)
+                if (status === 200 && Array.isArray(data)) {
+                    markPlaylistsCacheFetched(refreshKey)
+                    if (!cancelled) {
+                        setPlaylists({
+                            loading: false,
+                            list: data,
+                        })
+                    }
+                    return
+                }
+            } catch (err) {
+                console.warn('[PlaylistEntry] failed to fetch playlists:', err)
             }
-        } catch (err) {
-            console.warn('[PlaylistEntry] failed to fetch playlists:', err)
+            if (!cancelled) {
+                setPlaylists(prev => ({
+                    ...prev,
+                    loading: false,
+                }))
+            }
+        })
+        return () => {
+            cancelled = true
         }
-        setPlaylists(prev => ({
-            ...prev,
-            loading: false,
-        }))
-    }
-    useEffect(() => {
-        fetchData()
-    }, [])
+    }, [playlists.length, refreshKey, setPlaylists])
     const naviTo = useNavigate()
 
     const handleItemClick = (pl) => {

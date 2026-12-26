@@ -1,7 +1,9 @@
 import * as React from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
+import { useSetAtom } from 'jotai'
 import { getMusicMeta, updateMeta } from '../API'
 import { Music } from '../../types/Music'
+import { libraryRefreshKeyAtom } from '../model/settings'
 import Navibar from '../Components/Navibar'
 import { copyText } from '../utils'
 import { loading } from '../Components/ModalBox/Loading'
@@ -16,6 +18,7 @@ const itemAreaValueCls =
 const EditorForMusic = (props) => {
   const { id } = useParams()
   const [ meta, setMeta ] = useState<Music>({} as Music)
+  const setLibraryRefreshKey = useSetAtom(libraryRefreshKeyAtom)
   const naviTo = useNavigate()
   
   const fetchMeta = async (id) => {
@@ -49,6 +52,7 @@ const EditorForMusic = (props) => {
     console.log(data)
     handleLoadingFinish()
     if (status === 200) {
+      setLibraryRefreshKey(k => k + 1)
       toast({ text: 'save success' })
       handleBack()
     }

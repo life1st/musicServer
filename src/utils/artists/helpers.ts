@@ -1,7 +1,9 @@
 import fs from 'fs/promises'
-import pinyin from 'pinyinlite'
 import { computeArtistId, normalizeArtistKey } from '../artistParser'
+import { computePinyin } from '../pinyin'
 import type { Artist, ArtistCoverSource } from './types'
+
+export { computePinyin }
 
 export const ALBUM_FALLBACK_COVER_RE = /^album_([a-f0-9]{16,64})\.(?:jpg|jpeg|png|webp)$/i
 
@@ -20,19 +22,6 @@ export const readDirFileSet = async (dirPath: string): Promise<Set<string>> => {
         return new Set(entries)
     } catch {
         return new Set()
-    }
-}
-
-export const computePinyin = (name: string): string => {
-    if (!name) return ''
-    try {
-        return pinyin(name).reduce((acc: string, cur: string[]) => {
-            if (!Array.isArray(cur) || cur.length === 0) return acc
-            const sorted = [...cur].sort((a, b) => a.charCodeAt(0) - b.charCodeAt(0))
-            return acc + (sorted[0] || '')
-        }, '')
-    } catch {
-        return name.toLowerCase()
     }
 }
 

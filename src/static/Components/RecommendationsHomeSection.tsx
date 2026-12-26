@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { playingState } from '../model/playing'
 import { globalData } from '../model/global'
+import { libraryRefreshKeyAtom } from '../model/settings'
 import { ROUTES } from '../consts'
 import {
     getPinnedRecommendations,
@@ -11,6 +12,12 @@ import {
 } from '../API/analyticsApi'
 import { toast } from './ModalBox/Toast'
 import type { UnifiedPlaylist } from '../../types/analytics'
+import {
+    dedupeRecommendationsFetch,
+    getRecommendationsCache,
+    invalidateRecommendationsCache,
+    setRecommendationsCache,
+} from '../utils/libraryCache'
 
 const { useEffect, useState, useCallback } = React
 
@@ -25,21 +32,47 @@ export const RecommendationsHomeSection: React.FC = () => {
     const navi = useNavigate()
     const setPlaying = useSetAtom(playingState)
     const { isWideScreen } = useAtomValue(globalData)
-    const [recommendations, setRecommendations] = useState<UnifiedPlaylist[]>([])
-    const [pinned, setPinned] = useState<UnifiedPlaylist[]>([])
+    const refreshKey = useAtomValue(libraryRefreshKeyAtom)
+    const initialCache = getRecommendationsCache(refreshKey)
+    const [recommendations, setRecommendations] = useState<UnifiedPlaylist[]>(
+        () => initialCache?.entry.recommendations ?? [],
+    )
+    const [pinned, setPinned] = useState<UnifiedPlaylist[]>(
+        () => initialCache?.entry.pinned ?? [],
+    )
 
-    const loadData = useCallback(async () => {
+    const loadData = useCallback(async (force = false) => {
+        if (!force) {
+            const cached = getRecommendationsCache(refreshKey)
+            if (cached) {
+                setRecommendations(cached.entry.recommendations)
+                setPinned(cached.entry.pinned)
+                if (cached.fresh) return
+            }
+        }
         try {
-            const [ov, pinList] = await Promise.all([
-                getRecommendationsOverview(),
-                getPinnedRecommendations(),
-            ])
-            setRecommendations(ov)
-            setPinned(pinList)
+            const entry = await dedupeRecommendationsFetch(async () => {
+                const [ov, pinList] = await Promise.all([
+                    getRecommendationsOverview(),
+                    getPinnedRecommendations(),
+                ])
+                const nextEntry = {
+                    recommendations: ov,
+                    pinned: pinList,
+                    refreshKey,
+                    fetchedAt: Date.now(),
+                }
+                setRecommendationsCache(nextEntry)
+                return nextEntry
+            })
+            if (entry) {
+                setRecommendations(entry.recommendations)
+                setPinned(entry.pinned)
+            }
         } catch (err) {
             console.warn('[RecommendationsHomeSection] load failed:', err)
         }
-    }, [])
+    }, [refreshKey])
 
     useEffect(() => {
         void loadData()
@@ -64,7 +97,8 @@ export const RecommendationsHomeSection: React.FC = () => {
         try {
             await unpinRecommendation(playlist.scene)
             toast({ text: `已取消固定「${playlist.name}」` })
-            await loadData()
+            invalidateRecommendationsCache()
+            await loadData(true)
         } catch {
             toast({ text: '取消收藏失败' })
         }

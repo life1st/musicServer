@@ -1,3 +1,5 @@
+export type LibrarySort = 'default' | 'latest' | 'pinyin' | 'artist' | 'year'
+
 export interface Music {
     id: string;
     path: string;
@@ -13,6 +15,9 @@ export interface Music {
     year?: string;
     size: string | number;
     mtimeMs?: number;
+    addedAt?: number;
+    titlePinyin?: string;
+    artistPinyin?: string;
     albumId?: string;
     coverId?: string;
     coverUrl?: string;

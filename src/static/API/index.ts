@@ -1,6 +1,6 @@
 import axios from 'axios'
 import { Album } from '../../types/Album'
-import { Music } from '../../types/Music'
+import type { LibrarySort, Music } from '../../types/Music'
 import type { LibraryTask, PrunePreview, TaskKind } from '../../types/libraryTask'
 
 export type {
@@ -77,10 +77,10 @@ export const getPrunePreview = () => {
     return axios.get<PrunePreview>('/api/library/prune-preview')
 }
 
-export const getLibrary = (pageNum: number) => {
+export const getLibrary = (pageNum: number, sort: LibrarySort = 'default') => {
     const url = '/api/music_list/' + pageNum
 
-    return axios.get(url)
+    return axios.get<Music[]>(url, sort !== 'default' ? { params: { sort } } : undefined)
 }
 
 export const scanLibrary = (config?: ScanConfig) => {
