@@ -122,7 +122,7 @@ const Albums = () => {
     try {
       const data = await dedupeAlbumPageFetch(dedupeKey, async () => {
         const resp = targetSearch
-          ? await searchAlbum(targetSearch, page)
+          ? await searchAlbum(targetSearch, page, targetSort)
           : await getAlbums(page, targetSort)
         if (resp?.status === 200 && Array.isArray(resp.data)) {
           return resp.data

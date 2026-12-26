@@ -1,21 +1,38 @@
 import { DB_DIR } from '../utils/path'
-import { computePinyin, sortAlbumDocs } from '../utils/pinyin'
-import { libraryModel } from './libraryModel'
+import { computePinyin, resolveAlbumTrackTimestamp, sortAlbumDocs } from '../utils/pinyin'
+import { libraryModel, type LibraryModel } from './libraryModel'
 import type { Album, AlbumSort } from '../types/Album'
 import { DEFAULT_LIMIT } from '../shareCommon/consts'
 import { NeDbRepo } from './baseRepo'
 
 export type AlbumDoc = Album & { _id?: string }
 
+const resolveAlbumAddedAt = (
+    docAddedAt: unknown,
+    existingAddedAt: unknown,
+    isNew: boolean,
+    now: number,
+): number | undefined => {
+    if (typeof docAddedAt === 'number' && Number.isFinite(docAddedAt) && docAddedAt >= 0) {
+        return docAddedAt
+    }
+    if (typeof existingAddedAt === 'number' && Number.isFinite(existingAddedAt) && existingAddedAt >= 0) {
+        return existingAddedAt
+    }
+    return isNew ? now : undefined
+}
+
 const enrichAlbumSortFields = (doc: AlbumDoc, existing?: AlbumDoc, now = Date.now()): AlbumDoc => {
-    const hasDocAddedAt = typeof doc.addedAt === 'number' && Number.isFinite(doc.addedAt) && doc.addedAt > 0
-    const addedAt = hasDocAddedAt ? doc.addedAt : (existing?.addedAt ?? now)
-    return {
+    const addedAt = resolveAlbumAddedAt(doc.addedAt, existing?.addedAt, !existing, now)
+    const enriched: AlbumDoc = {
         ...doc,
-        addedAt,
         namePinyin: computePinyin(doc.name || ''),
         artistPinyin: computePinyin(doc.albumArtist || doc.artist || ''),
     }
+    if (addedAt !== undefined) {
+        enriched.addedAt = addedAt
+    }
+    return enriched
 }
 
 const resolveInitialMusicIds = (musicId?: string, incomingMusicIds?: string[]): string[] => {
@@ -30,15 +47,23 @@ const resolveInitialMusicIds = (musicId?: string, incomingMusicIds?: string[]): 
 
 export class AlbumModel {
     private db: NeDbRepo<AlbumDoc>
+    private library: LibraryModel
     private albumLocks = new Map<string, Promise<unknown>>()
     private sortedCache = new Map<AlbumSort, AlbumDoc[]>()
+    private pendingBackfillIds = new Set<string>()
+    private backfillChain: Promise<void> = Promise.resolve()
 
-    constructor(dbDir: string = DB_DIR) {
+    constructor(dbDir: string = DB_DIR, library: LibraryModel = libraryModel) {
         this.db = new NeDbRepo<AlbumDoc>(dbDir, 'albumModel', ['albumId'])
+        this.library = library
     }
 
-    private invalidateSortCache(): void {
+    invalidateSortCache(): void {
         this.sortedCache.clear()
+    }
+
+    flushPendingBackfills(): Promise<void> {
+        return this.backfillChain
     }
 
     stopAutocompaction() {
@@ -82,6 +107,23 @@ export class AlbumModel {
                 }
                 continue
             }
+            if (key === 'addedAt') {
+                if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+                    const existTs = typeof existAlbum.addedAt === 'number' && Number.isFinite(existAlbum.addedAt)
+                        ? existAlbum.addedAt
+                        : -1
+                    if (isExplicitEdit) {
+                        if (existTs !== val) {
+                            merged.addedAt = val
+                            changed = true
+                        }
+                    } else if (val > existTs) {
+                        merged.addedAt = val
+                        changed = true
+                    }
+                }
+                continue
+            }
             if (val !== undefined && val !== null && val !== '' && (existAlbum as any)[key] !== val) {
                 ;(merged as any)[key] = val
                 changed = true
@@ -120,13 +162,61 @@ export class AlbumModel {
         return next
     }
 
+    private scheduleTimestampBackfill(updates: Array<{ albumId: string; addedAt: number }>): void {
+        if (updates.length === 0) return
+        const run = async () => {
+            for (const { albumId, addedAt } of updates) {
+                try {
+                    await this.withAlbumLock(albumId, async () => {
+                        const latest = await this.db.findOne({ albumId })
+                        if (!latest || latest.addedAt === addedAt) return
+                        await this.db.update({ albumId }, { ...latest, addedAt })
+                    })
+                } catch (err) {
+                    console.warn('[albumModel] async addedAt backfill failed:', albumId, err)
+                } finally {
+                    this.pendingBackfillIds.delete(albumId)
+                }
+            }
+        }
+        this.backfillChain = this.backfillChain.then(run, run)
+    }
+
+    private async reconcileLatestTimestamps(docs: AlbumDoc[]): Promise<AlbumDoc[]> {
+        if (docs.length === 0) return docs
+        const tsIndex = await this.library.getAllTrackTimestamps()
+        if (tsIndex.byTrackId.size === 0 && tsIndex.byAlbumId.size === 0) {
+            return docs
+        }
+        const backfillUpdates: Array<{ albumId: string; addedAt: number }> = []
+        const reconciled = docs.map(doc => {
+            const { found, timestamp } = resolveAlbumTrackTimestamp(doc, tsIndex)
+            if (!found) return doc
+            const currentTs = typeof doc.addedAt === 'number' && Number.isFinite(doc.addedAt)
+                ? doc.addedAt
+                : undefined
+            if (currentTs === timestamp) {
+                return doc
+            }
+            if (!this.pendingBackfillIds.has(doc.albumId)) {
+                this.pendingBackfillIds.add(doc.albumId)
+                backfillUpdates.push({ albumId: doc.albumId, addedAt: timestamp })
+            }
+            return { ...doc, addedAt: timestamp }
+        })
+        if (backfillUpdates.length > 0) {
+            this.scheduleTimestampBackfill(backfillUpdates)
+        }
+        return reconciled
+    }
+
     async getAlbum(id: string, config?: {
         needSongs?: boolean;
     }): Promise<AlbumDoc | null> {
         const { needSongs = false } = config || {}
         const album = await this.db.findOne({ albumId: id })
         if (album && needSongs) {
-            const songs = await libraryModel.getMusicListBy({ ids: album.musicIds })
+            const songs = await this.library.getMusicListBy({ ids: album.musicIds })
             return { ...album, songs }
         }
         return album
@@ -155,13 +245,19 @@ export class AlbumModel {
 
         if (hasCondition) {
             const matched = await this.db.find(condition)
-            return sortAlbumDocs(matched, sort).slice(skip, skip + safeLimit)
+            const prepared = sort === 'latest'
+                ? await this.reconcileLatestTimestamps(matched)
+                : matched
+            return sortAlbumDocs(prepared, sort).slice(skip, skip + safeLimit)
         }
 
         let sorted = this.sortedCache.get(sort)
         if (!sorted) {
             const allRows = await this.db.getAllData()
-            sorted = sortAlbumDocs(allRows, sort)
+            const prepared = sort === 'latest'
+                ? await this.reconcileLatestTimestamps(allRows)
+                : allRows
+            sorted = sortAlbumDocs(prepared, sort)
             this.sortedCache.set(sort, sorted)
         }
         return sorted.slice(skip, skip + safeLimit)

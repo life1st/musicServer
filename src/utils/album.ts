@@ -9,6 +9,7 @@ import {
     isCompilationArtistName,
     parseArtistMetadata,
 } from './artistParser'
+import { getMusicTimestamp } from './pinyin'
 
 const getPathList = (p: string, musicDir: string = MUSIC_DIR): string[] => {
     const resolvedDir = path.dirname(path.resolve(p))
@@ -58,6 +59,7 @@ export const genAlbumInfo = (music: Music, musicDir: string = MUSIC_DIR): Album 
     const albumName = album || ('未知专辑-' + (resolvedArtist || getPathList(music.path, musicDir).shift() || 'root'))
 
     const artistIds = resolveAlbumArtistIds(music, isCompilation)
+    const trackTimestamp = getMusicTimestamp(music)
 
     const info: Album = {
         albumId,
@@ -66,6 +68,7 @@ export const genAlbumInfo = (music: Music, musicDir: string = MUSIC_DIR): Album 
         ...(albumArtist ? { albumArtist } : {}),
         ...(artistIds.length > 0 ? { artistIds } : {}),
         ...(isCompilation ? { isCompilation: true } : {}),
+        ...(trackTimestamp > 0 ? { addedAt: trackTimestamp } : {}),
         year,
         musicIds: [music.id],
     }

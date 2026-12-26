@@ -50,7 +50,8 @@ albumApiRoute
   const { q, pageNum, limit: rawLimit } = ctx.request.query
   const keyword = sanitizeSearchQuery(q)
   const { page, limit } = parsePagination(pageNum, rawLimit)
-  const albums = await album.searchAlbums(keyword, page, limit)
+  const sort = parseAlbumSort(ctx.request.query.sort)
+  const albums = await album.searchAlbums(keyword, page, limit, sort)
   ctx.body = albums.map(item => excludeProps(item, ['_id', 'musicIds']))
 })
 

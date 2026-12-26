@@ -7,6 +7,7 @@ import { Music } from '../types/Music'
 import type { Album as IAlbum, AlbumSort } from '../types/Album'
 import { genAlbumInfo, resolveAlbumArtistSummary } from '../utils/album'
 import { genCoverInfo } from '../utils/cover'
+import { getMusicTimestamp } from '../utils/pinyin'
 import { escapeRegExp, sanitizeSearchQuery } from '../utils/security'
 import type { TaskError } from '../types/libraryTask'
 
@@ -114,7 +115,7 @@ export class Album {
         return albums
     }
 
-    async searchAlbums(keyword: string, pageNum = 0, limit = DEFAULT_LIMIT) {
+    async searchAlbums(keyword: string, pageNum = 0, limit = DEFAULT_LIMIT, sort: AlbumSort = 'default') {
         const safeKeyword = sanitizeSearchQuery(keyword)
         if (!safeKeyword) {
             return []
@@ -125,9 +126,10 @@ export class Album {
                 $or: [
                     { name: { $regex: regex } },
                     { artist: { $regex: regex } },
+                    { albumArtist: { $regex: regex } },
                 ],
             },
-            { pageNum, limit },
+            { pageNum, limit, sort },
         )
     }
 
@@ -201,10 +203,18 @@ export class Album {
 
         const entries = Array.from(aggregated.values()).map(({ albumInfo, musicIds, tracks }) => {
             const summary = resolveAlbumArtistSummary(tracks)
+            let latestTrackTs = 0
+            for (const track of tracks) {
+                const ts = getMusicTimestamp(track)
+                if (ts > latestTrackTs) {
+                    latestTrackTs = ts
+                }
+            }
             const nextAlbumInfo: IAlbum = {
                 ...albumInfo,
                 artist: summary.artist || albumInfo.artist,
                 ...(summary.albumArtist ? { albumArtist: summary.albumArtist } : {}),
+                ...(latestTrackTs > 0 ? { addedAt: latestTrackTs } : {}),
                 artistIds: summary.artistIds,
                 isCompilation: summary.isCompilation,
                 musicIds: Array.from(musicIds),

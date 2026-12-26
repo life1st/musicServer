@@ -1,6 +1,11 @@
 import { DB_DIR } from '../utils/path'
 import { genMusicKeyword } from '../utils/music'
-import { computePinyin, sortMusicDocs } from '../utils/pinyin'
+import {
+    buildTrackTimestampIndex,
+    computePinyin,
+    sortMusicDocs,
+    type TrackTimestampIndex,
+} from '../utils/pinyin'
 import type { LibrarySort, Music } from '../types/Music'
 import { DEFAULT_LIMIT } from '../shareCommon/consts'
 import { escapeRegExp, sanitizeSearchQuery } from '../utils/security'
@@ -52,6 +57,11 @@ export class LibraryModel {
             })
         }
         return map
+    }
+
+    async getAllTrackTimestamps(): Promise<TrackTimestampIndex> {
+        const rows = await this.db.getAllData()
+        return buildTrackTimestampIndex(rows)
     }
 
     async getAllDeletedPaths(): Promise<Set<string>> {

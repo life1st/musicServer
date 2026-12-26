@@ -1,6 +1,11 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import type { Album } from '../../src/types/Album'
-import { parseAlbumSort, sortAlbumDocs } from '../../src/utils/pinyin'
+import {
+    buildTrackTimestampIndex,
+    parseAlbumSort,
+    resolveAlbumTrackTimestamp,
+    sortAlbumDocs,
+} from '../../src/utils/pinyin'
 import {
     ALBUM_LIST_CACHE_TTL_MS,
     dedupeAlbumPageFetch,
@@ -38,6 +43,26 @@ describe('album sort helpers', () => {
         expect(sortAlbumDocs(albums, 'pinyin').map(a => a.albumId)).toEqual(['a2', 'a1', 'a3', 'a4'])
         expect(sortAlbumDocs(albums, 'artist').map(a => a.albumId)).toEqual(['a3', 'a1', 'a2', 'a4'])
         expect(sortAlbumDocs(albums, 'year').map(a => a.albumId)).toEqual(['a3', 'a1', 'a2', 'a4'])
+    })
+
+    it('resolves latest album track timestamps from library tracks including zero-timestamp legacy tracks', () => {
+        const index = buildTrackTimestampIndex([
+            { id: 't1', albumId: 'a1', addedAt: 1000, mtimeMs: 500 },
+            { id: 't2', albumId: 'a1', mtimeMs: 2500 },
+            { id: 't3', albumId: 'a2' },
+        ])
+        expect(resolveAlbumTrackTimestamp({ albumId: 'a1', musicIds: ['t1', 't2'] }, index)).toEqual({
+            found: true,
+            timestamp: 2500,
+        })
+        expect(resolveAlbumTrackTimestamp({ albumId: 'a2', musicIds: ['t3'] }, index)).toEqual({
+            found: true,
+            timestamp: 0,
+        })
+        expect(resolveAlbumTrackTimestamp({ albumId: 'missing', musicIds: ['none'] }, index)).toEqual({
+            found: false,
+            timestamp: 0,
+        })
     })
 })
 

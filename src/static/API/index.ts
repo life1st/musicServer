@@ -143,10 +143,13 @@ export const updateAlbumDetail = (id: string, albumDetail: Album) => {
     return axios.post(url, albumDetail)
 }
 
-export const searchAlbum = (q: string, pageNum: number = 0) => {
+export const searchAlbum = (q: string, pageNum: number = 0, sort: AlbumSort = 'default') => {
     const url = '/api/search_album'
-
-    return axios.get<Album[]>(url, { params: { q, pageNum } })
+    const params: Record<string, string | number> = { q, pageNum }
+    if (sort !== 'default') {
+        params.sort = sort
+    }
+    return axios.get<Album[]>(url, { params })
 }
 
 export * from './lyricsApi'

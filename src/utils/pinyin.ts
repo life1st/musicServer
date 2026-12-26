@@ -56,14 +56,65 @@ const compareNonEmptyAsc = (a: string, b: string): number => {
     return a.localeCompare(b)
 }
 
-const getDocTimestamp = (doc: Pick<Music, 'addedAt' | 'mtimeMs'>): number => {
-    if (typeof doc.addedAt === 'number' && Number.isFinite(doc.addedAt)) {
+export const getMusicTimestamp = (doc: Pick<Music, 'addedAt' | 'mtimeMs'>): number => {
+    if (typeof doc.addedAt === 'number' && Number.isFinite(doc.addedAt) && doc.addedAt > 0) {
         return doc.addedAt
     }
-    if (typeof doc.mtimeMs === 'number' && Number.isFinite(doc.mtimeMs)) {
+    if (typeof doc.mtimeMs === 'number' && Number.isFinite(doc.mtimeMs) && doc.mtimeMs > 0) {
         return doc.mtimeMs
     }
     return 0
+}
+
+export interface TrackTimestampIndex {
+    byTrackId: Map<string, number>;
+    byAlbumId: Map<string, number>;
+}
+
+export const buildTrackTimestampIndex = (
+    tracks: ReadonlyArray<Pick<Music, 'id' | 'albumId' | 'addedAt' | 'mtimeMs'>>,
+): TrackTimestampIndex => {
+    const byTrackId = new Map<string, number>()
+    const byAlbumId = new Map<string, number>()
+    for (const track of tracks) {
+        const ts = getMusicTimestamp(track)
+        if (track.id) {
+            const prev = byTrackId.get(track.id)
+            if (prev === undefined || ts > prev) {
+                byTrackId.set(track.id, ts)
+            }
+        }
+        if (track.albumId) {
+            const prev = byAlbumId.get(track.albumId)
+            if (prev === undefined || ts > prev) {
+                byAlbumId.set(track.albumId, ts)
+            }
+        }
+    }
+    return { byTrackId, byAlbumId }
+}
+
+export const resolveAlbumTrackTimestamp = (
+    album: Pick<Album, 'albumId' | 'musicIds'>,
+    index: TrackTimestampIndex,
+): { found: boolean; timestamp: number } => {
+    let found = false
+    let latest = 0
+    if (index.byAlbumId.has(album.albumId)) {
+        found = true
+        latest = index.byAlbumId.get(album.albumId) ?? 0
+    }
+    if (Array.isArray(album.musicIds)) {
+        for (const id of album.musicIds) {
+            if (!index.byTrackId.has(id)) continue
+            found = true
+            const ts = index.byTrackId.get(id) ?? 0
+            if (ts > latest) {
+                latest = ts
+            }
+        }
+    }
+    return { found, timestamp: latest }
 }
 
 export const sortMusicDocs = <T extends Music>(docs: T[], sort: LibrarySort): T[] => {
@@ -73,7 +124,7 @@ export const sortMusicDocs = <T extends Music>(docs: T[], sort: LibrarySort): T[
 
     if (sort === 'latest') {
         return docs.slice().sort((a, b) => {
-            const diff = getDocTimestamp(b) - getDocTimestamp(a)
+            const diff = getMusicTimestamp(b) - getMusicTimestamp(a)
             if (diff !== 0) return diff
             return (a.id || '').localeCompare(b.id || '')
         })

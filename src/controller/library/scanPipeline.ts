@@ -156,6 +156,14 @@ export const createBatchPersister = (params: BatchPersisterParams) => {
             }
         }
 
+        const batchNow = Date.now()
+        let newTrackSeq = 0
+        for (const item of items) {
+            if (!item.existingId && (typeof item.music.addedAt !== 'number' || !Number.isFinite(item.music.addedAt))) {
+                item.music.addedAt = batchNow + newTrackSeq++
+            }
+        }
+
         const albumMap = await albumController.updateAlbumsBatch(items.map(i => ({ music: i.music })), musicDir)
         for (const item of items) {
             const computedAlbumId = getAlbumId(item.music, musicDir)
