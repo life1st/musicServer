@@ -65,4 +65,68 @@ describe('AlbumModel sorting & cache invalidation integration', () => {
             model.stopAutocompaction()
         }
     })
+
+    it('runs album metadata backfill once and skips subsequent startups via marker file', async () => {
+        const { LibraryModel } = await import('../../src/model/libraryModel')
+        const { runAlbumMetaBackfillOnce } = await import('../../src/utils/albumBackfill')
+        const dbDir = path.join(tmpRoot, 'backfill_once_db')
+        await fs.mkdir(dbDir, { recursive: true })
+        // Write a real legacy albumModel JSONL row without addedAt/namePinyin/artistPinyin
+        await fs.writeFile(
+            path.join(dbDir, 'albumModel'),
+            `${JSON.stringify({
+                _id: 'legacy-doc-1',
+                albumId: 'alb-1',
+                name: '叶惠美',
+                artist: '周杰伦',
+                musicIds: ['t1', 't2'],
+            })}\n`,
+            'utf8',
+        )
+        const lib = new LibraryModel(dbDir)
+        const alb = new AlbumModel(dbDir)
+        try {
+            await lib.bulkInsert([
+                {
+                    id: 't1',
+                    path: '/music/a/1.mp3',
+                    title: 'Track 1',
+                    artist: '周杰伦',
+                    album: '叶惠美',
+                    albumId: 'alb-1',
+                    genre: '',
+                    size: 100,
+                    addedAt: 5000,
+                    extraInfo: {},
+                },
+                {
+                    id: 't2',
+                    path: '/music/a/2.mp3',
+                    title: 'Track 2',
+                    artist: '周杰伦',
+                    album: '叶惠美',
+                    albumId: 'alb-1',
+                    genre: '',
+                    size: 100,
+                    addedAt: 9000,
+                    extraInfo: {},
+                },
+            ])
+
+            const first = await runAlbumMetaBackfillOnce({ dbDir, library: lib, albums: alb })
+            expect(first.skipped).toBe(false)
+            expect(first.summary?.backfilledAddedAt).toBe(1)
+
+            const updated = await alb.getAlbum('alb-1')
+            expect(updated?.addedAt).toBe(9000)
+            expect(updated?.namePinyin).toBeTruthy()
+            expect(updated?.artistPinyin).toBeTruthy()
+
+            const second = await runAlbumMetaBackfillOnce({ dbDir, library: lib, albums: alb })
+            expect(second.skipped).toBe(true)
+        } finally {
+            lib.stopAutocompaction()
+            alb.stopAutocompaction()
+        }
+    })
 })

@@ -11,6 +11,7 @@ import { errorHandler } from './src/middleware/errorHandler'
 import { authMiddleware } from './src/middleware/auth'
 import { library } from './src/controller/library'
 import { libraryTasks } from './src/controller/libraryTasks'
+import { runAlbumMetaBackfillOnce } from './src/utils/albumBackfill'
 
 const app = new Koa()
 
@@ -44,6 +45,9 @@ app
 const PORT = Number(process.env.PORT) || 3000
 const server = app.listen(PORT, () => {
     console.log(`app run@http://localhost:${PORT}`)
+    if (process.env.NODE_ENV !== 'test') {
+        void runAlbumMetaBackfillOnce().catch(() => {})
+    }
 })
 
 const REVERSE_PROXY_KEEP_ALIVE_TIMEOUT_MS = 65_000
