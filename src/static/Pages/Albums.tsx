@@ -5,9 +5,8 @@ import {
   albumState,
   albumScrollState,
   albumPageState,
-  albumSortAtom,
-  saveAlbumSort,
 } from '../model/album'
+import { librarySortAtom, saveLibrarySort } from '../model/library'
 import { globalData } from '../model/global'
 import { albumRefreshKeyAtom } from '../model/settings'
 import { getAlbums, searchAlbum } from '../API'
@@ -84,7 +83,7 @@ const Albums = () => {
   const albumRefreshKey = useAtomValue(albumRefreshKeyAtom)
   const setAlbumPageState = useSetAtom(albumPageState)
   const [{ list, curPage, loadedPages, hasMore }, setAlbumState] = useAtom(albumState)
-  const [sort, setSort] = useAtom(albumSortAtom)
+  const [sort, setSort] = useAtom(librarySortAtom)
   const [loading, setLoading] = useState(false)
 
   const activeKeyRef = useRef('')
@@ -230,7 +229,7 @@ const Albums = () => {
   }, [handleSearch])
 
   const handleSortChange = useCallback((nextSort: AlbumSort) => {
-    saveAlbumSort(nextSort)
+    saveLibrarySort(nextSort)
     setAlbumScroll(0)
     setSort(nextSort)
   }, [setAlbumScroll, setSort])

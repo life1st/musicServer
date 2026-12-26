@@ -20,6 +20,7 @@ const EndFix = ({showLoading, hasMore}) => {
 }
 export interface ScrollerHandle {
   clientWidth?: number;
+  getElement?: () => HTMLElement | null;
   getScrollTop?: () => number;
   setScrollTop?: (top: number) => void;
 }
@@ -59,6 +60,7 @@ const Scroller = forwardRef<ScrollerHandle, React.PropsWithChildren<Props>>((pro
     get clientWidth() {
       return listRef.current?.clientWidth
     },
+    getElement: () => listRef.current,
     getScrollTop: () => listRef.current?.scrollTop ?? 0,
     setScrollTop: (top: number) => {
       if (listRef.current) {

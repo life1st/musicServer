@@ -251,7 +251,7 @@ const Artists = () => {
     }
     return (
       <Scroller
-        className="flex justify-start flex-wrap content-start items-start pt-3 px-2 pb-6 flex-1 overflow-auto"
+        className="flex justify-start flex-wrap content-start items-start pt-3 px-2 pb-6 flex-1 w-full box-border overflow-auto"
         ref={containerRef}
         onScroll={handleScrollerScroll}
         initScrollTop={savedScrollTop}
