@@ -92,9 +92,28 @@ export function getEffectivePrimaryGenre(
     return resolvePrimaryGenreFromRaw(music.genre)
 }
 
-/**
- * 歌手/专辑打散：同歌手最多 maxPerArtist 首且尽量不连续，同专辑最多 maxPerAlbum 首。
- */
+const findCandidateRespectingCaps = (
+    pool: ScoredCandidate[],
+    usedIds: Set<string>,
+    artistCounts: Map<string, number>,
+    albumCounts: Map<string, number>,
+    maxPerArtist: number,
+    maxPerAlbum: number,
+    avoidArtist?: string
+): number => {
+    for (let i = 0; i < pool.length; i += 1) {
+        const c = pool[i]
+        if (usedIds.has(c.music.id)) continue
+        const aKey = normKey(c.music.artist)
+        const albKey = normKey(c.music.albumId || c.music.album)
+        if (aKey && (artistCounts.get(aKey) ?? 0) >= maxPerArtist) continue
+        if (albKey && (albumCounts.get(albKey) ?? 0) >= maxPerAlbum) continue
+        if (avoidArtist && aKey && aKey === avoidArtist) continue
+        return i
+    }
+    return -1
+}
+
 export function diversifyCandidates(
     sorted: ScoredCandidate[],
     limit: number,
@@ -109,36 +128,27 @@ export function diversifyCandidates(
 
     while (result.length < limit && pool.length > 0) {
         const lastArtist = result.length > 0 ? normKey(result[result.length - 1].music.artist) : ''
-        let chosenIdx = -1
+        let chosenIdx = findCandidateRespectingCaps(
+            pool,
+            usedIds,
+            artistCounts,
+            albumCounts,
+            maxPerArtist,
+            maxPerAlbum,
+            lastArtist
+        )
 
-        // Pass 1: respect all caps AND avoid consecutive same artist
-        for (let i = 0; i < pool.length; i += 1) {
-            const c = pool[i]
-            if (usedIds.has(c.music.id)) continue
-            const aKey = normKey(c.music.artist)
-            const albKey = normKey(c.music.albumId || c.music.album)
-            if (aKey && (artistCounts.get(aKey) ?? 0) >= maxPerArtist) continue
-            if (albKey && (albumCounts.get(albKey) ?? 0) >= maxPerAlbum) continue
-            if (aKey && aKey === lastArtist) continue
-            chosenIdx = i
-            break
-        }
-
-        // Pass 2: relax consecutive artist constraint while keeping caps
         if (chosenIdx === -1) {
-            for (let i = 0; i < pool.length; i += 1) {
-                const c = pool[i]
-                if (usedIds.has(c.music.id)) continue
-                const aKey = normKey(c.music.artist)
-                const albKey = normKey(c.music.albumId || c.music.album)
-                if (aKey && (artistCounts.get(aKey) ?? 0) >= maxPerArtist) continue
-                if (albKey && (albumCounts.get(albKey) ?? 0) >= maxPerAlbum) continue
-                chosenIdx = i
-                break
-            }
+            chosenIdx = findCandidateRespectingCaps(
+                pool,
+                usedIds,
+                artistCounts,
+                albumCounts,
+                maxPerArtist,
+                maxPerAlbum
+            )
         }
 
-        // Pass 3: fallback to any remaining track when library is very small
         if (chosenIdx === -1) {
             chosenIdx = pool.findIndex((c) => !usedIds.has(c.music.id))
             if (chosenIdx === -1) break

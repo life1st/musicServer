@@ -182,8 +182,11 @@ const Player = (_props: IPlayer) => {
   useShortcuts({
     space: {
       handler: ({ ctrl }) => {
-        if (matchPlaying || ctrl) {
-          music ? (isPlaying ? handlePause() : handlePlay()) : null
+        if (!(matchPlaying || ctrl) || !music) return
+        if (isPlaying) {
+          handlePause()
+        } else {
+          handlePlay()
         }
       },
     },
@@ -219,6 +222,141 @@ const Player = (_props: IPlayer) => {
     }
   }, [music, losslessTranscode])
 
+  const renderLyricHeader = () => {
+    if (!music) {
+      return (
+        <p className="w-full text-[18px] font-bold text-text leading-[1.35] text-center whitespace-nowrap overflow-hidden text-ellipsis">
+          {info.title}
+        </p>
+      )
+    }
+    return (
+      <Fragment>
+        <p
+          className="w-full text-[18px] font-bold text-text leading-[1.35] text-center whitespace-nowrap overflow-hidden text-ellipsis"
+          title={music.title}
+        >
+          {music.title}
+        </p>
+        <PlayerInfo {...(music as Music)} compact />
+      </Fragment>
+    )
+  }
+
+  const renderTrackSummary = () => {
+    if (!music) {
+      return <p>{info.title}</p>
+    }
+    return (
+      <Fragment>
+        <p
+          className="text-[21px] leading-[1.35] w-[88%] font-bold text-text text-center whitespace-nowrap overflow-hidden text-ellipsis"
+          title={music.title}
+        >
+          {music.title}
+        </p>
+        <PlayerInfo {...(music as Music)} />
+        {activeLyricLine?.text ? (
+          <p
+            className="mt-2 w-[86%] min-h-[22px] text-[13px] text-accent text-center whitespace-nowrap overflow-hidden text-ellipsis cursor-pointer opacity-90 transition-opacity duration-150 ease-[ease] hover:opacity-100"
+            title={activeLyricLine.text}
+            onClick={handleOpenLyric}
+          >
+            {activeLyricLine.text}
+          </p>
+        ) : null}
+      </Fragment>
+    )
+  }
+
+  const renderPlayerBody = () => {
+    if (showLyric) {
+      return (
+        <Fragment>
+          <div className="w-full px-[52px] box-border flex flex-col items-center shrink-0 mb-2 gap-0.5 z-2">
+            {renderLyricHeader()}
+          </div>
+          <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden mb-2 z-2">
+            <MemoLyricView
+              lyric={lyric}
+              loading={lyricLoading}
+              error={lyricError}
+              activeIndex={activeLyricIndex}
+              hasMusic={Boolean(music)}
+              onSeek={handleSeekToTime}
+              onRefresh={refreshLyric}
+            />
+          </div>
+        </Fragment>
+      )
+    }
+    return (
+      <Fragment>
+        <div className="relative w-[min(240px,56vw)] h-[min(240px,56vw)] mt-auto mb-8 overflow-visible shrink-0">
+          <MemoCover
+            onUpdate={handleCoverUpdate}
+            src={info.cover}
+            className={cls(
+              'relative w-full h-full z-2 rounded-2xl object-cover bg-surface-elevated border border-border transition-[transform,box-shadow] duration-300 ease-[ease]',
+              music ? 'shadow-[var(--shadow-lg)]' : ''
+            )}
+          />
+          {music ? (
+            <MemoCover
+              src={info.cover}
+              className="absolute -inset-[12%] w-[124%] h-[124%] blur-[48px] saturate-[1.25] opacity-[0.42] z-0 pointer-events-none rounded-[24px]"
+            />
+          ) : null}
+        </div>
+        <div className="flex flex-col items-center justify-center mb-auto overflow-hidden w-full leading-[1.45] shrink-0 gap-1 z-2">
+          {renderTrackSummary()}
+        </div>
+      </Fragment>
+    )
+  }
+
+  const renderMiniPlayer = () => {
+    if (matchPlaying) return null
+    return (
+      <div className="h-[60px] flex justify-between items-center gap-3 relative px-[14px] box-border bg-surface-elevated border-t border-border text-text">
+        <MiniProgressBar progressPercent={progressPercent} />
+        <MemoCover
+          src={info.cover}
+          className="w-[42px] h-[42px] rounded-[var(--radius-xs)] object-cover shrink-0 cursor-pointer bg-surface border border-border"
+          onClick={naviToFullplayer}
+          onUpdate={handleCoverUpdate}
+        />
+        <div
+          className="flex-1 min-w-0 flex flex-col justify-center gap-0.5 cursor-pointer"
+          title={info.title}
+          onClick={naviToFullplayer}
+        >
+          <p className="text-sm font-semibold text-text whitespace-nowrap overflow-hidden text-ellipsis leading-[1.3]">
+            {music ? music.title : '未在播放'}
+          </p>
+          <p className="text-xs text-text-secondary whitespace-nowrap overflow-hidden text-ellipsis leading-[1.25]">
+            {music ? music.artist || '未知歌手' : '选择一首歌曲开始聆听'}
+          </p>
+        </div>
+        <div className="flex justify-end items-center gap-1.5 shrink-0">
+          <Svg
+            onClick={isPlaying ? handlePause : handlePlay}
+            src={isPlaying ? icPause : icPlay}
+            className={cls(
+              'w-9 h-9 box-border rounded-full text-text cursor-pointer transition-colors duration-150 ease-[ease] hover:bg-accent-soft hover:text-accent',
+              isPlaying ? 'p-[9px]' : 'p-2'
+            )}
+          />
+          <Svg
+            onClick={handlePlayNext}
+            src={icNext}
+            className="w-9 h-9 p-[9px] box-border rounded-full text-text cursor-pointer transition-colors duration-150 ease-[ease] hover:bg-accent-soft hover:text-accent"
+          />
+        </div>
+      </div>
+    )
+  }
+
   return (
     <Fragment>
       <audio
@@ -250,81 +388,7 @@ const Player = (_props: IPlayer) => {
             onClick={naviBack}
           />
         )}
-        {showLyric ? (
-          <Fragment>
-            <div className="w-full px-[52px] box-border flex flex-col items-center shrink-0 mb-2 gap-0.5 z-2">
-              {music ? (
-                <Fragment>
-                  <p
-                    className="w-full text-[18px] font-bold text-text leading-[1.35] text-center whitespace-nowrap overflow-hidden text-ellipsis"
-                    title={music.title}
-                  >
-                    {music.title}
-                  </p>
-                  <PlayerInfo {...(music as Music)} compact />
-                </Fragment>
-              ) : (
-                <p className="w-full text-[18px] font-bold text-text leading-[1.35] text-center whitespace-nowrap overflow-hidden text-ellipsis">
-                  {info.title}
-                </p>
-              )}
-            </div>
-            <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden mb-2 z-2">
-              <MemoLyricView
-                lyric={lyric}
-                loading={lyricLoading}
-                error={lyricError}
-                activeIndex={activeLyricIndex}
-                hasMusic={Boolean(music)}
-                onSeek={handleSeekToTime}
-                onRefresh={refreshLyric}
-              />
-            </div>
-          </Fragment>
-        ) : (
-          <Fragment>
-            <div className="relative w-[min(240px,56vw)] h-[min(240px,56vw)] mt-auto mb-8 overflow-visible shrink-0">
-              <MemoCover
-                onUpdate={handleCoverUpdate}
-                src={info.cover}
-                className={cls(
-                  'relative w-full h-full z-2 rounded-2xl object-cover bg-surface-elevated border border-border transition-[transform,box-shadow] duration-300 ease-[ease]',
-                  music ? 'shadow-[var(--shadow-lg)]' : ''
-                )}
-              />
-              {music ? (
-                <MemoCover
-                  src={info.cover}
-                  className="absolute -inset-[12%] w-[124%] h-[124%] blur-[48px] saturate-[1.25] opacity-[0.42] z-0 pointer-events-none rounded-[24px]"
-                />
-              ) : null}
-            </div>
-            <div className="flex flex-col items-center justify-center mb-auto overflow-hidden w-full leading-[1.45] shrink-0 gap-1 z-2">
-              {music ? (
-                <Fragment>
-                  <p
-                    className="text-[21px] leading-[1.35] w-[88%] font-bold text-text text-center whitespace-nowrap overflow-hidden text-ellipsis"
-                    title={music.title}
-                  >
-                    {music.title}
-                  </p>
-                  <PlayerInfo {...(music as Music)} />
-                  {activeLyricLine?.text ? (
-                    <p
-                      className="mt-2 w-[86%] min-h-[22px] text-[13px] text-accent text-center whitespace-nowrap overflow-hidden text-ellipsis cursor-pointer opacity-90 transition-opacity duration-150 ease-[ease] hover:opacity-100"
-                      title={activeLyricLine.text}
-                      onClick={handleOpenLyric}
-                    >
-                      {activeLyricLine.text}
-                    </p>
-                  ) : null}
-                </Fragment>
-              ) : (
-                <p>{info.title}</p>
-              )}
-            </div>
-          </Fragment>
-        )}
+        {renderPlayerBody()}
         <ProgressBar progressPercent={progressPercent} progressRef={fullProgressRef} />
         <TimeBar
           hasMusic={Boolean(music)}
@@ -373,44 +437,7 @@ const Player = (_props: IPlayer) => {
           />
         </div>
       </div>
-      {matchPlaying ? null : (
-        <div className="h-[60px] flex justify-between items-center gap-3 relative px-[14px] box-border bg-surface-elevated border-t border-border text-text">
-          <MiniProgressBar progressPercent={progressPercent} />
-          <MemoCover
-            src={info.cover}
-            className="w-[42px] h-[42px] rounded-[var(--radius-xs)] object-cover shrink-0 cursor-pointer bg-surface border border-border"
-            onClick={naviToFullplayer}
-            onUpdate={handleCoverUpdate}
-          />
-          <div
-            className="flex-1 min-w-0 flex flex-col justify-center gap-0.5 cursor-pointer"
-            title={info.title}
-            onClick={naviToFullplayer}
-          >
-            <p className="text-sm font-semibold text-text whitespace-nowrap overflow-hidden text-ellipsis leading-[1.3]">
-              {music ? music.title : '未在播放'}
-            </p>
-            <p className="text-xs text-text-secondary whitespace-nowrap overflow-hidden text-ellipsis leading-[1.25]">
-              {music ? music.artist || '未知歌手' : '选择一首歌曲开始聆听'}
-            </p>
-          </div>
-          <div className="flex justify-end items-center gap-1.5 shrink-0">
-            <Svg
-              onClick={isPlaying ? handlePause : handlePlay}
-              src={isPlaying ? icPause : icPlay}
-              className={cls(
-                'w-9 h-9 box-border rounded-full text-text cursor-pointer transition-colors duration-150 ease-[ease] hover:bg-accent-soft hover:text-accent',
-                isPlaying ? 'p-[9px]' : 'p-2'
-              )}
-            />
-            <Svg
-              onClick={handlePlayNext}
-              src={icNext}
-              className="w-9 h-9 p-[9px] box-border rounded-full text-text cursor-pointer transition-colors duration-150 ease-[ease] hover:bg-accent-soft hover:text-accent"
-            />
-          </div>
-        </div>
-      )}
+      {renderMiniPlayer()}
     </Fragment>
   )
 }

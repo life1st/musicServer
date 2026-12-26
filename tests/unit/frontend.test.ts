@@ -17,12 +17,11 @@ describe('frontend utilities', () => {
                 getImageData: (_x: number, _y: number, w: number, h: number) => {
                     getImageDataCalls++
                     const data = new Uint8ClampedArray(w * h * 4)
-                    // Fill mostly red (200, 30, 30) and a few blue pixels (30, 30, 200)
                     for (let i = 0; i < w * h; i++) {
-                        const isBlue = i < 5
-                        data[i * 4] = isBlue ? 30 : 200
+                        const isMinorityBluePixel = i < 5
+                        data[i * 4] = isMinorityBluePixel ? 30 : 200
                         data[i * 4 + 1] = 30
-                        data[i * 4 + 2] = isBlue ? 200 : 30
+                        data[i * 4 + 2] = isMinorityBluePixel ? 200 : 30
                         data[i * 4 + 3] = 255
                     }
                     return { data }

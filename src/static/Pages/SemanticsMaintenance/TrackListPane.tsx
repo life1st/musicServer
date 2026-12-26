@@ -62,80 +62,86 @@ export const TrackListPane: React.FC<TrackListPaneProps> = ({
 }) => {
   const totalPages = Math.max(1, Math.ceil(total / limit))
 
-  return (
-    <>
-      {loading ? (
-        <div className="text-center py-10 px-4 text-text-muted text-[14px]">加载中...</div>
-      ) : items.length === 0 ? (
-        <div className="text-center py-10 px-4 text-text-muted text-[14px]">当前筛选条件下没有需要处理的曲目</div>
-      ) : (
-        <div className="flex flex-col gap-2">
-          {items.map((item, idx) => {
-            const isPlaying = curPlayingId === item.music.id
-            const sem = item.semantics
-            const genreLabel =
-              sem && taxonomy
-                ? taxonomy.primaryGenres.find((g) => g.value === sem.primaryGenre)?.label ??
-                  sem.primaryGenre
-                : null
-            return (
+  const renderTrackList = () => {
+    if (loading) {
+      return <div className="text-center py-10 px-4 text-text-muted text-[14px]">加载中...</div>
+    }
+    if (items.length === 0) {
+      return <div className="text-center py-10 px-4 text-text-muted text-[14px]">当前筛选条件下没有需要处理的曲目</div>
+    }
+    return (
+      <div className="flex flex-col gap-2">
+        {items.map((item, idx) => {
+          const isPlaying = curPlayingId === item.music.id
+          const sem = item.semantics
+          const genreLabel =
+            sem && taxonomy
+              ? taxonomy.primaryGenres.find((g) => g.value === sem.primaryGenre)?.label ??
+                sem.primaryGenre
+              : null
+          return (
+            <div
+              key={item.music.id}
+              className={cls(
+                'rounded-[12px] overflow-hidden border transition-[background-color,border-color] duration-150',
+                isPlaying
+                  ? 'bg-accent-soft border-accent'
+                  : 'bg-surface border-border hover:bg-surface-elevated'
+              )}
+            >
               <div
-                key={item.music.id}
-                className={cls(
-                  'rounded-[12px] overflow-hidden border transition-[background-color,border-color] duration-150',
-                  isPlaying
-                    ? 'bg-accent-soft border-accent'
-                    : 'bg-surface border-border hover:bg-surface-elevated'
-                )}
+                className="flex items-center justify-between gap-3 px-[14px] py-3 cursor-pointer"
+                onClick={() => onPlayItem(idx)}
               >
-                <div
-                  className="flex items-center justify-between gap-3 px-[14px] py-3 cursor-pointer"
-                  onClick={() => onPlayItem(idx)}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div
-                      className={cls(
-                        'text-[14px] font-semibold truncate',
-                        isPlaying && 'text-accent'
-                      )}
-                    >
-                      {item.music.title || '未命名歌曲'}
-                    </div>
-                    <div className="text-[12px] text-text-secondary mt-0.5 truncate">
-                      {item.music.artist || '未知歌手'}
-                      {item.music.album ? ` · ${item.music.album}` : ''}
-                      {item.music.genre ? ` · ID3: ${item.music.genre}` : ''}
-                      {genreLabel ? ` · 语义: ${genreLabel}` : ''}
-                    </div>
+                <div className="min-w-0 flex-1">
+                  <div
+                    className={cls(
+                      'text-[14px] font-semibold truncate',
+                      isPlaying && 'text-accent'
+                    )}
+                  >
+                    {item.music.title || '未命名歌曲'}
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {isPlaying ? (
-                      <Svg src={icCd} className="w-4 h-4 shrink-0 basis-4 text-accent animate-[spin_3s_linear_infinite]" />
-                    ) : null}
-                    {renderStatusBadge(item.status, sem?.confidence)}
-                    <button
-                      type="button"
-                      className="w-[30px] h-[30px] p-[5px] box-border border-0 rounded-full bg-transparent text-text-secondary inline-flex items-center justify-center cursor-pointer transition-colors duration-150 hover:bg-accent-soft hover:text-accent"
-                      title="编辑歌曲信息"
-                      aria-label="编辑歌曲信息"
-                      onClick={(e) => onEditMetadata(e, item.music.id)}
-                    >
-                      <Svg src={icEdit} className="w-[18px] h-[18px] block" />
-                    </button>
-                    <button
-                      type="button"
-                      className="border border-border bg-transparent text-text rounded-[8px] px-[10px] py-1 text-[12px] cursor-pointer transition-[border-color,color,background-color] duration-150 hover:border-accent hover:text-accent hover:bg-accent-soft"
-                      onClick={(e) => onOpenEditor(e, item)}
-                    >
-                      编辑
-                    </button>
+                  <div className="text-[12px] text-text-secondary mt-0.5 truncate">
+                    {item.music.artist || '未知歌手'}
+                    {item.music.album ? ` · ${item.music.album}` : ''}
+                    {item.music.genre ? ` · ID3: ${item.music.genre}` : ''}
+                    {genreLabel ? ` · 语义: ${genreLabel}` : ''}
                   </div>
                 </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {isPlaying ? (
+                    <Svg src={icCd} className="w-4 h-4 shrink-0 basis-4 text-accent animate-[spin_3s_linear_infinite]" />
+                  ) : null}
+                  {renderStatusBadge(item.status, sem?.confidence)}
+                  <button
+                    type="button"
+                    className="w-[30px] h-[30px] p-[5px] box-border border-0 rounded-full bg-transparent text-text-secondary inline-flex items-center justify-center cursor-pointer transition-colors duration-150 hover:bg-accent-soft hover:text-accent"
+                    title="编辑歌曲信息"
+                    aria-label="编辑歌曲信息"
+                    onClick={(e) => onEditMetadata(e, item.music.id)}
+                  >
+                    <Svg src={icEdit} className="w-[18px] h-[18px] block" />
+                  </button>
+                  <button
+                    type="button"
+                    className="border border-border bg-transparent text-text rounded-[8px] px-[10px] py-1 text-[12px] cursor-pointer transition-[border-color,color,background-color] duration-150 hover:border-accent hover:text-accent hover:bg-accent-soft"
+                    onClick={(e) => onOpenEditor(e, item)}
+                  >
+                    编辑
+                  </button>
+                </div>
               </div>
-            )
-          })}
-        </div>
-      )}
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
+
+  return (
+    <>
+      {renderTrackList()}
 
       {total > limit && (
         <div className="flex items-center justify-center gap-3 py-2 text-[13px]">

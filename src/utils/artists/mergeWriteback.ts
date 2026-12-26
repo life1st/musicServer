@@ -153,7 +153,6 @@ export const writebackMergedArtistMetadata = async (params: {
 
     params.onProgress?.({ phase: 'albums', done: candidates.length, total: candidates.length })
 
-    // Update any remaining album documents whose artist/albumArtist still references the source name
     const allAlbums = await albumModel.getAlbumListBy({}, { pageNum: 0, limit: 100_000 })
     for (const alb of allAlbums) {
         const artistRes = rewriteArtistCreditString(alb.artist, sourceKeys, params.targetName)

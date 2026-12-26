@@ -90,6 +90,82 @@ const Recommendations: React.FC = () => {
             ? `近 7 天听歌 ${formatDurationZh(stats7d.totalPlayedMs)} · 播放 ${stats7d.effectivePlays} 次 · 活跃 ${stats7d.activeDays} 天`
             : '查看听歌时长、24 小时时段偏好、常听榜单与年度回顾'
 
+    const renderPlaylistList = () => {
+        if (loading) {
+            return <div className="text-center text-text-muted text-[14px] py-10 px-3">加载中...</div>
+        }
+        if (list.length === 0) {
+            return <div className="text-center text-text-muted text-[14px] py-10 px-3">暂无推荐歌单</div>
+        }
+        return (
+            <div className="flex flex-col gap-[10px]">
+                {list.map((playlist) => {
+                    const coverAlbumId = playlist.songs?.find((s) => s.albumId)?.albumId
+                    const count = playlist.songs?.length ?? playlist.musicIds.length
+                    const busy = pendingScene === playlist.scene
+                    return (
+                        <div
+                            key={playlist.id}
+                            className="flex items-center gap-3 bg-surface border border-border rounded-[var(--radius-md)] p-3"
+                        >
+                            <div
+                                className="flex-1 min-w-0 flex items-center gap-3 cursor-pointer"
+                                onClick={() => navi(getRecommendationPath(playlist))}
+                            >
+                                <div className="w-[58px] h-[58px] rounded-[var(--radius-sm)] overflow-hidden shrink-0 bg-accent-soft flex items-center justify-center text-accent text-[22px]">
+                                    {coverAlbumId ? (
+                                        <img
+                                            src={`/file/album_cover/${encodeURIComponent(coverAlbumId)}`}
+                                            alt={playlist.name}
+                                            className="w-full h-full object-cover"
+                                        />
+                                    ) : (
+                                        '♪'
+                                    )}
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                    <div className="flex items-center gap-1.5">
+                                        <span className="text-[15px] font-semibold text-text truncate">
+                                            {playlist.name}
+                                        </span>
+                                        {playlist.pinned ? (
+                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-accent-soft text-accent shrink-0">
+                                                已固定首页
+                                            </span>
+                                        ) : null}
+                                    </div>
+                                    <div className="text-[12px] text-text-secondary truncate mt-[3px]">
+                                        {playlist.description || `${count} 首歌曲`}
+                                    </div>
+                                    <div className="text-[12px] text-text-muted mt-[3px]">
+                                        {count} 首歌曲
+                                    </div>
+                                </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                    type="button"
+                                    className="border border-border bg-surface-elevated text-text rounded-[var(--radius-sm)] px-[10px] py-[5px] text-[12px] font-medium cursor-pointer shrink-0 transition-[border-color,color] duration-150 hover:border-accent hover:text-accent"
+                                    disabled={busy}
+                                    onClick={() => void handleTogglePin(playlist)}
+                                >
+                                    {playlist.pinned ? '已收藏' : '收藏'}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="border-0 bg-accent text-white rounded-[var(--radius-sm)] px-[14px] py-2 text-[13px] font-semibold cursor-pointer transition-opacity duration-150 hover:opacity-90"
+                                    onClick={() => handlePlay(playlist)}
+                                >
+                                    播放
+                                </button>
+                            </div>
+                        </div>
+                    )
+                })}
+            </div>
+        )
+    }
+
     return (
         <div className="flex flex-col flex-1 min-h-0 overflow-y-auto [-webkit-overflow-scrolling:touch] pb-8 bg-bg">
             <Navibar title="推荐与统计" />
@@ -133,77 +209,7 @@ const Recommendations: React.FC = () => {
                     <span className="text-[12px] text-text-muted">收藏后将固定展示在首页</span>
                 </div>
 
-                {loading ? (
-                    <div className="text-center text-text-muted text-[14px] py-10 px-3">加载中...</div>
-                ) : list.length === 0 ? (
-                    <div className="text-center text-text-muted text-[14px] py-10 px-3">暂无推荐歌单</div>
-                ) : (
-                    <div className="flex flex-col gap-[10px]">
-                        {list.map((playlist) => {
-                            const coverAlbumId = playlist.songs?.find((s) => s.albumId)?.albumId
-                            const count = playlist.songs?.length ?? playlist.musicIds.length
-                            const busy = pendingScene === playlist.scene
-                            return (
-                                <div
-                                    key={playlist.id}
-                                    className="flex items-center gap-3 bg-surface border border-border rounded-[var(--radius-md)] p-3"
-                                >
-                                    <div
-                                        className="flex-1 min-w-0 flex items-center gap-3 cursor-pointer"
-                                        onClick={() => navi(getRecommendationPath(playlist))}
-                                    >
-                                        <div className="w-[58px] h-[58px] rounded-[var(--radius-sm)] overflow-hidden shrink-0 bg-accent-soft flex items-center justify-center text-accent text-[22px]">
-                                            {coverAlbumId ? (
-                                                <img
-                                                    src={`/file/album_cover/${encodeURIComponent(coverAlbumId)}`}
-                                                    alt={playlist.name}
-                                                    className="w-full h-full object-cover"
-                                                />
-                                            ) : (
-                                                '♪'
-                                            )}
-                                        </div>
-                                        <div className="flex-1 min-w-0">
-                                            <div className="flex items-center gap-1.5">
-                                                <span className="text-[15px] font-semibold text-text truncate">
-                                                    {playlist.name}
-                                                </span>
-                                                {playlist.pinned ? (
-                                                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-accent-soft text-accent shrink-0">
-                                                        已固定首页
-                                                    </span>
-                                                ) : null}
-                                            </div>
-                                            <div className="text-[12px] text-text-secondary truncate mt-[3px]">
-                                                {playlist.description || `${count} 首歌曲`}
-                                            </div>
-                                            <div className="text-[12px] text-text-muted mt-[3px]">
-                                                {count} 首歌曲
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div className="flex items-center gap-2 shrink-0">
-                                        <button
-                                            type="button"
-                                            className="border border-border bg-surface-elevated text-text rounded-[var(--radius-sm)] px-[10px] py-[5px] text-[12px] font-medium cursor-pointer shrink-0 transition-[border-color,color] duration-150 hover:border-accent hover:text-accent"
-                                            disabled={busy}
-                                            onClick={() => void handleTogglePin(playlist)}
-                                        >
-                                            {playlist.pinned ? '已收藏' : '收藏'}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className="border-0 bg-accent text-white rounded-[var(--radius-sm)] px-[14px] py-2 text-[13px] font-semibold cursor-pointer transition-opacity duration-150 hover:opacity-90"
-                                            onClick={() => handlePlay(playlist)}
-                                        >
-                                            播放
-                                        </button>
-                                    </div>
-                                </div>
-                            )
-                        })}
-                    </div>
-                )}
+                {renderPlaylistList()}
             </div>
         </div>
     )

@@ -8,6 +8,12 @@ export interface listState<T> {
   hasMore: boolean;
 }
 
+const resolveNextLoadedPages = (loadedPages: number[], page: number): number[] => {
+  if (page === 0) return [0]
+  if (loadedPages.includes(page)) return loadedPages
+  return loadedPages.concat(page)
+}
+
 export const useLoadmore = <T>({
   fetchData,
   listState,
@@ -66,9 +72,7 @@ export const useLoadmore = <T>({
       const { status, data } = resp || {}
       if (status === 200 && Array.isArray(data)) {
         setListState(prev => {
-          const nextLoadedPages = page === 0
-            ? [0]
-            : (prev.loadedPages.includes(page) ? prev.loadedPages : prev.loadedPages.concat(page))
+          const nextLoadedPages = resolveNextLoadedPages(prev.loadedPages, page)
           const nextList = page === 0 ? data : prev.list.concat(data)
           return {
             list: nextList,

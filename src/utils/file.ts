@@ -113,6 +113,14 @@ export const buildFfmpegMetadataArgs = (
     return args
 }
 
+const isRiffInfoListChunk = (buf: Buffer, offset: number, chunkId: string): boolean => {
+    return (
+        chunkId === 'LIST' &&
+        offset + 12 <= buf.length &&
+        buf.toString('ascii', offset + 8, offset + 12) === 'INFO'
+    )
+}
+
 const updateWavId3Chunk = async (filePath: string, tags: ID3.Tags): Promise<boolean> => {
     const dir = path.dirname(filePath)
     const base = path.basename(filePath, '.wav')
@@ -139,9 +147,7 @@ const updateWavId3Chunk = async (filePath: string, tags: ID3.Tags): Promise<bool
                 } catch {
                     existingId3 = {}
                 }
-            } else if (chunkId === 'LIST' && offset + 12 <= buf.length && buf.toString('ascii', offset + 8, offset + 12) === 'INFO') {
-                // Drop legacy Latin-1 RIFF INFO chunk so Unicode ID3v2 chunk is authoritative
-            } else {
+            } else if (!isRiffInfoListChunk(buf, offset, chunkId)) {
                 keptChunks.push(buf.subarray(offset, chunkEnd))
             }
             offset = chunkEnd

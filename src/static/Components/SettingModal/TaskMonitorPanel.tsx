@@ -36,6 +36,19 @@ const logLevelClass = (level: TaskLogEntry['level']) => {
   return 'text-[#e6edf3]'
 }
 
+const getTaskStateBadgeClass = (state?: TaskState): string => {
+  if (state === 'failed') return 'text-danger bg-danger-soft'
+  if (state === 'aborted') return 'text-warning bg-warning-soft'
+  return 'text-success bg-success-soft'
+}
+
+const getTaskDurationMs = (task: LibraryTask | null): number => {
+  if (!task) return 0
+  if (task.summary?.durationMs !== undefined) return Number(task.summary.durationMs)
+  if (task.finishedAt) return task.finishedAt - task.startedAt
+  return 0
+}
+
 const BTN_SECONDARY =
   'border border-border rounded-[var(--radius-sm)] bg-surface-elevated text-text text-[13px] font-medium px-3 py-1.5 cursor-pointer transition-[border-color,background-color,color] duration-150 hover:enabled:border-accent hover:enabled:text-accent disabled:opacity-55 disabled:cursor-not-allowed'
 const BTN_DANGER =
@@ -118,19 +131,9 @@ export const TaskStatusCards: React.FC<TaskStatusCardsProps> = ({
     activeTotal > 0 ? Math.min(100, Math.max(0, Math.round((activeDone / activeTotal) * 100))) : 0
 
   const lastFinishedAt = lastTask?.finishedAt ?? null
-  const lastDurationMs = lastTask
-    ? Number(
-        lastTask.summary?.durationMs ??
-          (lastTask.finishedAt ? lastTask.finishedAt - lastTask.startedAt : 0)
-      )
-    : 0
+  const lastDurationMs = getTaskDurationMs(lastTask)
   const lastMetrics = lastTask ? getTaskMetrics(lastTask) : []
-  const lastStateClass =
-    lastTask?.state === 'failed'
-      ? 'text-danger bg-danger-soft'
-      : lastTask?.state === 'aborted'
-        ? 'text-warning bg-warning-soft'
-        : 'text-success bg-success-soft'
+  const lastStateClass = getTaskStateBadgeClass(lastTask?.state)
 
   return (
     <>

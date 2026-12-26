@@ -114,6 +114,196 @@ const StatsReport: React.FC = () => {
         }
     }
 
+    const renderReportContent = () => {
+        if (loading) {
+            return <div className={EMPTY_TEXT}>加载报告...</div>
+        }
+        if (!report || report.effectivePlays === 0) {
+            return <div className={EMPTY_TEXT}>{selectedPeriod} 暂无足够听歌记录</div>
+        }
+        const periodUnit = periodType === 'month' ? '月' : '年'
+        const savePlaylistLabel = saving
+            ? '正在生成歌单...'
+            : `把本${periodUnit} Top ${playableTopSongs.length} 存为歌单`
+
+        return (
+            <>
+                <div className={CARD}>
+                    <div className="text-[13px] font-semibold text-accent">
+                        {periodType === 'month'
+                            ? `${report.periodKey} 月度听歌报告`
+                            : `${report.periodKey} 年度听歌报告`}
+                    </div>
+                    <div className="text-[28px] font-extrabold my-1.5 text-text">
+                        {formatDurationZh(report.totalPlayedMs)}
+                    </div>
+                    <div className="text-[12px] text-text-secondary whitespace-normal leading-[1.6]">
+                        有效播放 {report.effectivePlays} 次 · 听过 {report.uniqueSongs} 首歌 ·{' '}
+                        {report.uniqueArtists} 位歌手
+                    </div>
+                    <div className="text-[12px] text-text-secondary whitespace-normal leading-[1.6]">
+                        活跃 {report.activeDays} 天 · 最长连续 {report.longestStreakDays} 天
+                        {report.peakHour !== null
+                            ? ` · 高峰 ${String(report.peakHour).padStart(2, '0')}:00`
+                            : ''}
+                    </div>
+                    {report.peakDay ? (
+                        <div className="text-[12px] text-text-muted mt-1">
+                            听歌最多的一天：{report.peakDay.localDate}（
+                            {formatDurationZh(report.peakDay.playedMs)}）
+                        </div>
+                    ) : null}
+                    {report.personaTags.length > 0 ? (
+                        <div className="flex flex-wrap gap-2 mt-2">
+                            {report.personaTags.map((tag) => (
+                                <span
+                                    key={tag}
+                                    className="px-[10px] py-1 rounded-[var(--radius-sm)] bg-accent-soft text-accent text-[12px] font-semibold"
+                                >
+                                    #{tag}
+                                </span>
+                            ))}
+                        </div>
+                    ) : null}
+                </div>
+
+                {playableTopSongs.length > 0 ? (
+                    <button
+                        type="button"
+                        className="border-0 bg-accent text-white rounded-[var(--radius-sm)] px-[14px] py-2 text-[13px] font-semibold cursor-pointer transition-opacity duration-150 hover:opacity-90"
+                        disabled={saving}
+                        onClick={() => void handleSaveTopPlaylist()}
+                    >
+                        {savePlaylistLabel}
+                    </button>
+                ) : null}
+
+                {report.topSongs.length > 0 && (
+                    <div className={CARD}>
+                        <div className="text-[15px] font-bold text-text mb-1">
+                            最爱歌曲 Top {Math.min(5, report.topSongs.length)}
+                        </div>
+                        {report.topSongs.slice(0, 5).map((item, idx) => (
+                            <div
+                                key={item.musicId}
+                                className={RANK_ROW}
+                                onClick={() => {
+                                    if (!item.music) return
+                                    const pos = playableTopSongs.findIndex((m) => m.id === item.music?.id)
+                                    if (pos >= 0) {
+                                        setPlaying({ list: playableTopSongs, curIndex: pos })
+                                        if (!isWideScreen) navi(ROUTES.PLAYING)
+                                    }
+                                }}
+                            >
+                                <span
+                                    className={cls(
+                                        'w-[22px] text-center text-[13px] shrink-0',
+                                        idx < 3 ? 'text-accent font-bold' : 'font-semibold text-text-muted'
+                                    )}
+                                >
+                                    {idx + 1}
+                                </span>
+                                {item.music?.albumId ? (
+                                    <img
+                                        src={`/file/album_cover/${encodeURIComponent(item.music.albumId)}`}
+                                        alt={item.music.title}
+                                        className={RANK_COVER}
+                                    />
+                                ) : (
+                                    <div className={RANK_COVER} />
+                                )}
+                                <div className="flex-1 min-w-0">
+                                    <div className={RANK_TITLE}>{item.music?.title || '未知歌曲'}</div>
+                                    <div className={RANK_SUB}>
+                                        {item.music?.artist || '未知歌手'} · {formatDurationZh(item.playedMs)}
+                                    </div>
+                                </div>
+                                <span className={RANK_COUNT}>{item.playCount} 次</span>
+                            </div>
+                        ))}
+                    </div>
+                )}
+
+                {report.topArtists.length > 0 && (
+                    <div className={CARD}>
+                        <div className="text-[15px] font-bold text-text mb-1">最爱歌手</div>
+                        {report.topArtists.map((item, idx) => (
+                            <div key={item.artist} className={cls(RANK_ROW, 'cursor-default')}>
+                                <span
+                                    className={cls(
+                                        'w-[22px] text-center text-[13px] shrink-0',
+                                        idx < 3 ? 'text-accent font-bold' : 'font-semibold text-text-muted'
+                                    )}
+                                >
+                                    {idx + 1}
+                                </span>
+                                {item.coverAlbumId ? (
+                                    <img
+                                        src={`/file/album_cover/${encodeURIComponent(item.coverAlbumId)}`}
+                                        alt={item.artist}
+                                        className={RANK_COVER_ROUND}
+                                    />
+                                ) : (
+                                    <div className={RANK_COVER_ROUND} />
+                                )}
+                                <div className="flex-1 min-w-0">
+                                    <div className={RANK_TITLE}>{item.artist}</div>
+                                    <div className={RANK_SUB}>
+                                        {item.uniqueSongs} 首歌曲 · {formatDurationZh(item.playedMs)}
+                                    </div>
+                                </div>
+                                <span className={RANK_COUNT}>{item.playCount} 次</span>
+                            </div>
+                        ))}
+                    </div>
+                )}
+
+                {report.topAlbums.length > 0 && (
+                    <div className={CARD}>
+                        <div className="text-[15px] font-bold text-text mb-1">常听专辑</div>
+                        {report.topAlbums.slice(0, 3).map((item, idx) => (
+                            <div
+                                key={item.albumId || item.album}
+                                className={RANK_ROW}
+                                onClick={() => {
+                                    if (item.albumId) {
+                                        navi(ROUTES.ALBUM_DETAIL.replace(':albumId', item.albumId))
+                                    }
+                                }}
+                            >
+                                <span
+                                    className={cls(
+                                        'w-[22px] text-center text-[13px] shrink-0',
+                                        idx < 3 ? 'text-accent font-bold' : 'font-semibold text-text-muted'
+                                    )}
+                                >
+                                    {idx + 1}
+                                </span>
+                                {item.albumId ? (
+                                    <img
+                                        src={`/file/album_cover/${encodeURIComponent(item.albumId)}`}
+                                        alt={item.album}
+                                        className={RANK_COVER}
+                                    />
+                                ) : (
+                                    <div className={RANK_COVER} />
+                                )}
+                                <div className="flex-1 min-w-0">
+                                    <div className={RANK_TITLE}>{item.album}</div>
+                                    <div className={RANK_SUB}>
+                                        {item.artist} · {formatDurationZh(item.playedMs)}
+                                    </div>
+                                </div>
+                                <span className={RANK_COUNT}>{item.playCount} 次</span>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </>
+        )
+    }
+
     return (
         <div className="flex flex-col flex-1 min-h-0 overflow-y-auto [-webkit-overflow-scrolling:touch] pb-8 bg-bg">
             <Navibar title="听歌报告" />
@@ -148,188 +338,7 @@ const StatsReport: React.FC = () => {
                     ))}
                 </div>
 
-                {loading ? (
-                    <div className={EMPTY_TEXT}>加载报告...</div>
-                ) : !report || report.effectivePlays === 0 ? (
-                    <div className={EMPTY_TEXT}>{selectedPeriod} 暂无足够听歌记录</div>
-                ) : (
-                    <>
-                        <div className={CARD}>
-                            <div className="text-[13px] font-semibold text-accent">
-                                {periodType === 'month'
-                                    ? `${report.periodKey} 月度听歌报告`
-                                    : `${report.periodKey} 年度听歌报告`}
-                            </div>
-                            <div className="text-[28px] font-extrabold my-1.5 text-text">
-                                {formatDurationZh(report.totalPlayedMs)}
-                            </div>
-                            <div className="text-[12px] text-text-secondary whitespace-normal leading-[1.6]">
-                                有效播放 {report.effectivePlays} 次 · 听过 {report.uniqueSongs} 首歌 ·{' '}
-                                {report.uniqueArtists} 位歌手
-                            </div>
-                            <div className="text-[12px] text-text-secondary whitespace-normal leading-[1.6]">
-                                活跃 {report.activeDays} 天 · 最长连续 {report.longestStreakDays} 天
-                                {report.peakHour !== null
-                                    ? ` · 高峰 ${String(report.peakHour).padStart(2, '0')}:00`
-                                    : ''}
-                            </div>
-                            {report.peakDay ? (
-                                <div className="text-[12px] text-text-muted mt-1">
-                                    听歌最多的一天：{report.peakDay.localDate}（
-                                    {formatDurationZh(report.peakDay.playedMs)}）
-                                </div>
-                            ) : null}
-                            {report.personaTags.length > 0 ? (
-                                <div className="flex flex-wrap gap-2 mt-2">
-                                    {report.personaTags.map((tag) => (
-                                        <span
-                                            key={tag}
-                                            className="px-[10px] py-1 rounded-[var(--radius-sm)] bg-accent-soft text-accent text-[12px] font-semibold"
-                                        >
-                                            #{tag}
-                                        </span>
-                                    ))}
-                                </div>
-                            ) : null}
-                        </div>
-
-                        {playableTopSongs.length > 0 ? (
-                            <button
-                                type="button"
-                                className="border-0 bg-accent text-white rounded-[var(--radius-sm)] px-[14px] py-2 text-[13px] font-semibold cursor-pointer transition-opacity duration-150 hover:opacity-90"
-                                disabled={saving}
-                                onClick={() => void handleSaveTopPlaylist()}
-                            >
-                                {saving
-                                    ? '正在生成歌单...'
-                                    : `把本${periodType === 'month' ? '月' : '年'} Top ${playableTopSongs.length} 存为歌单`}
-                            </button>
-                        ) : null}
-
-                        {report.topSongs.length > 0 ? (
-                            <div className={CARD}>
-                                <div className="text-[15px] font-bold text-text mb-1">
-                                    最爱歌曲 Top {Math.min(5, report.topSongs.length)}
-                                </div>
-                                {report.topSongs.slice(0, 5).map((item, idx) => (
-                                    <div
-                                        key={item.musicId}
-                                        className={RANK_ROW}
-                                        onClick={() => {
-                                            if (!item.music) return
-                                            const pos = playableTopSongs.findIndex((m) => m.id === item.music?.id)
-                                            if (pos >= 0) {
-                                                setPlaying({ list: playableTopSongs, curIndex: pos })
-                                                if (!isWideScreen) navi(ROUTES.PLAYING)
-                                            }
-                                        }}
-                                    >
-                                        <span
-                                            className={cls(
-                                                'w-[22px] text-center text-[13px] shrink-0',
-                                                idx < 3 ? 'text-accent font-bold' : 'font-semibold text-text-muted'
-                                            )}
-                                        >
-                                            {idx + 1}
-                                        </span>
-                                        {item.music?.albumId ? (
-                                            <img
-                                                src={`/file/album_cover/${encodeURIComponent(item.music.albumId)}`}
-                                                alt={item.music.title}
-                                                className={RANK_COVER}
-                                            />
-                                        ) : (
-                                            <div className={RANK_COVER} />
-                                        )}
-                                        <div className="flex-1 min-w-0">
-                                            <div className={RANK_TITLE}>{item.music?.title || '未知歌曲'}</div>
-                                            <div className={RANK_SUB}>
-                                                {item.music?.artist || '未知歌手'} · {formatDurationZh(item.playedMs)}
-                                            </div>
-                                        </div>
-                                        <span className={RANK_COUNT}>{item.playCount} 次</span>
-                                    </div>
-                                ))}
-                            </div>
-                        ) : null}
-
-                        {report.topArtists.length > 0 ? (
-                            <div className={CARD}>
-                                <div className="text-[15px] font-bold text-text mb-1">最爱歌手</div>
-                                {report.topArtists.map((item, idx) => (
-                                    <div key={item.artist} className={cls(RANK_ROW, 'cursor-default')}>
-                                        <span
-                                            className={cls(
-                                                'w-[22px] text-center text-[13px] shrink-0',
-                                                idx < 3 ? 'text-accent font-bold' : 'font-semibold text-text-muted'
-                                            )}
-                                        >
-                                            {idx + 1}
-                                        </span>
-                                        {item.coverAlbumId ? (
-                                            <img
-                                                src={`/file/album_cover/${encodeURIComponent(item.coverAlbumId)}`}
-                                                alt={item.artist}
-                                                className={RANK_COVER_ROUND}
-                                            />
-                                        ) : (
-                                            <div className={RANK_COVER_ROUND} />
-                                        )}
-                                        <div className="flex-1 min-w-0">
-                                            <div className={RANK_TITLE}>{item.artist}</div>
-                                            <div className={RANK_SUB}>
-                                                {item.uniqueSongs} 首歌曲 · {formatDurationZh(item.playedMs)}
-                                            </div>
-                                        </div>
-                                        <span className={RANK_COUNT}>{item.playCount} 次</span>
-                                    </div>
-                                ))}
-                            </div>
-                        ) : null}
-
-                        {report.topAlbums.length > 0 ? (
-                            <div className={CARD}>
-                                <div className="text-[15px] font-bold text-text mb-1">常听专辑</div>
-                                {report.topAlbums.slice(0, 3).map((item, idx) => (
-                                    <div
-                                        key={item.albumId || item.album}
-                                        className={RANK_ROW}
-                                        onClick={() => {
-                                            if (item.albumId) {
-                                                navi(ROUTES.ALBUM_DETAIL.replace(':albumId', item.albumId))
-                                            }
-                                        }}
-                                    >
-                                        <span
-                                            className={cls(
-                                                'w-[22px] text-center text-[13px] shrink-0',
-                                                idx < 3 ? 'text-accent font-bold' : 'font-semibold text-text-muted'
-                                            )}
-                                        >
-                                            {idx + 1}
-                                        </span>
-                                        {item.albumId ? (
-                                            <img
-                                                src={`/file/album_cover/${encodeURIComponent(item.albumId)}`}
-                                                alt={item.album}
-                                                className={RANK_COVER}
-                                            />
-                                        ) : (
-                                            <div className={RANK_COVER} />
-                                        )}
-                                        <div className="flex-1 min-w-0">
-                                            <div className={RANK_TITLE}>{item.album}</div>
-                                            <div className={RANK_SUB}>
-                                                {item.artist} · {formatDurationZh(item.playedMs)}
-                                            </div>
-                                        </div>
-                                        <span className={RANK_COUNT}>{item.playCount} 次</span>
-                                    </div>
-                                ))}
-                            </div>
-                        ) : null}
-                    </>
-                )}
+                {renderReportContent()}
             </div>
         </div>
     )

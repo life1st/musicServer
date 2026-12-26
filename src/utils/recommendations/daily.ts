@@ -15,6 +15,17 @@ import {
 } from './shared'
 import type { RecommendationContext, ScoredCandidate, TopPlayedRange } from './types'
 
+const DAILY_CORE_RATIO = 0.4
+const DAILY_REDISCOVER_RATIO = 0.2
+const HIDDEN_GEM_MAX_PER_ARTIST = 1
+const HIDDEN_GEM_MAX_PER_ALBUM = 1
+
+const computeHiddenGemColdnessScore = (plays: number): number => {
+    if (plays === 0) return 2.4
+    if (plays === 1) return 1.4
+    return Math.max(0, 0.8 - plays * 0.2)
+}
+
 export function generateDailyRecommendations(ctx: RecommendationContext): ScoredCandidate[] {
     const limit = ctx.limit ?? 20
     if (ctx.allMusics.length === 0) return []
@@ -42,7 +53,6 @@ export function generateDailyRecommendations(ctx: RecommendationContext): Scored
             const ageMs = Math.max(0, ctx.now - lastEff)
             const dormantDays = Math.floor(ageMs / dayMs)
 
-            // 久未重温桶（20%）
             if (dormantDays >= 14 && (s.totalPlayCount >= 2 || s.avgCompletionRate >= 0.75)) {
                 const score =
                     (s.totalPlayCount * (0.6 + s.avgCompletionRate * 0.4) - s.quickSkipCount * 0.5) *
@@ -57,7 +67,6 @@ export function generateDailyRecommendations(ctx: RecommendationContext): Scored
                 }
             }
 
-            // 核心偏好桶（40%），排除 24h 内刚听过的歌
             if (ageMs >= dayMs) {
                 const decay = Math.pow(0.5, ageMs / halfLifeMs)
                 const score =
@@ -75,7 +84,6 @@ export function generateDailyRecommendations(ctx: RecommendationContext): Scored
                 }
             }
         } else if (!s || s.quickSkipCount < 2) {
-            // 关联探索桶（40%）：融合语义标签画像与歌手/专辑/年代信号
             const aScore = prefs.artistAffinity.get(normKey(music.artist)) ?? 0
             const albScore = prefs.albumAffinity.get(normKey(music.albumId || music.album)) ?? 0
             const gScore = prefs.genreAffinity.get(normKey(music.genre)) ?? 0
@@ -116,8 +124,8 @@ export function generateDailyRecommendations(ctx: RecommendationContext): Scored
     rediscoverPool.sort((a, b) => b.score - a.score)
     explorePool.sort((a, b) => b.score - a.score)
 
-    const targetCore = Math.round(limit * 0.4)
-    const targetRediscover = Math.round(limit * 0.2)
+    const targetCore = Math.round(limit * DAILY_CORE_RATIO)
+    const targetRediscover = Math.round(limit * DAILY_REDISCOVER_RATIO)
     const targetExplore = limit - targetCore - targetRediscover
 
     const pickedIds = new Set<string>()
@@ -136,7 +144,6 @@ export function generateDailyRecommendations(ctx: RecommendationContext): Scored
     takeFrom(corePool, targetCore)
     takeFrom(rediscoverPool, targetRediscover)
     takeFrom(explorePool, targetExplore)
-    // 补齐不足数量
     takeFrom(corePool, limit)
     takeFrom(explorePool, limit)
     takeFrom(rediscoverPool, limit)
@@ -265,7 +272,6 @@ export function generateHiddenGemsRecommendations(ctx: RecommendationContext): S
     const prefs = buildPreferenceMaps(ctx.allMusics, ctx.trackStats)
     const rng = createSeededRng(ctx.seed)
 
-    // Count library frequency per artist and per primary genre to detect true long-tail tracks
     const artistTrackCounts = new Map<string, number>()
     const genreTrackCounts = new Map<PrimaryGenre, number>()
     for (const m of ctx.allMusics) {
@@ -289,11 +295,9 @@ export function generateHiddenGemsRecommendations(ctx: RecommendationContext): S
             const sem = ctx.semanticsMap?.get(music.id)
             const effGenre = getEffectivePrimaryGenre(music, ctx.semanticsMap)
 
-            // Coldness / long-tail score
-            let score = plays === 0 ? 2.4 : plays === 1 ? 1.4 : Math.max(0, 0.8 - plays * 0.2)
+            let score = computeHiddenGemColdnessScore(plays)
             let reason = '盲盒漫游 · 曲库遗珠'
 
-            // Niche / long-tail artist boost (rare in library or never played)
             if (artistCount <= 3) {
                 score += 0.9
             }
@@ -302,7 +306,6 @@ export function generateHiddenGemsRecommendations(ctx: RecommendationContext): S
             }
 
             if (!sem || sem.confidence < 0.5) {
-                // Guarantee untagged / low-confidence tracks a fair chance in blind-box roam
                 score += 1.2
                 reason = plays === 0 ? '盲盒漫游 · 未听冷门' : '盲盒漫游 · 曲库遗珠'
             } else {
@@ -329,6 +332,5 @@ export function generateHiddenGemsRecommendations(ctx: RecommendationContext): S
         pool = collect(Number.POSITIVE_INFINITY)
     }
 
-    // Strict diversity: max 1 per artist, max 1 per album for true blind-box discovery
-    return diversifyCandidates(pool, limit, 1, 1)
+    return diversifyCandidates(pool, limit, HIDDEN_GEM_MAX_PER_ARTIST, HIDDEN_GEM_MAX_PER_ALBUM)
 }

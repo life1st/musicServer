@@ -153,19 +153,17 @@ describe('lrcParser', () => {
         expect(resolveLyricCachePath(path.join(musicDir, 'root-song.mp3'), opts))
             .toBe(path.join(lrcDir, 'root-song.lrc'))
 
-        // Prefix collision: /.../music2/song.mp3 must NOT be treated as inside /.../music
-        const siblingPath = path.join(tmpRoot, 'music2', 'song.mp3')
-        const siblingCache = resolveLyricCachePath(siblingPath, opts)
-        expect(siblingCache.startsWith(lrcDir + path.sep)).toBe(true)
-        const expectedSiblingRel = path.relative(path.parse(siblingPath).root, siblingPath)
+        const prefixCollisionPath = path.join(tmpRoot, 'music2', 'song.mp3')
+        const prefixCollisionCache = resolveLyricCachePath(prefixCollisionPath, opts)
+        expect(prefixCollisionCache.startsWith(lrcDir + path.sep)).toBe(true)
+        const expectedSiblingRel = path.relative(path.parse(prefixCollisionPath).root, prefixCollisionPath)
         const expectedSiblingLrc = path.join(
             lrcDir,
             path.parse(expectedSiblingRel).dir,
             `${path.parse(expectedSiblingRel).name}.lrc`,
         )
-        expect(siblingCache).toBe(expectedSiblingLrc)
+        expect(prefixCollisionCache).toBe(expectedSiblingLrc)
 
-        // Outside MUSIC_DIR path stays safely under lrcDir
         const outsidePath = '/var/external/audio/demo.mp3'
         const outsideCache = resolveLyricCachePath(outsidePath, opts)
         expect(outsideCache.startsWith(lrcDir + path.sep)).toBe(true)

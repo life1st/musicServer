@@ -136,7 +136,6 @@ describe('LibraryTaskExecutor & prune core integration', () => {
     })
 
     it('aborts scan and rebuild tasks and sets state=aborted', async () => {
-        // 1. Abort scan kind
         const scanGate = makeDeferred<void>()
         const scanStub = createStubDeps()
         scanStub.deps.library.runScan = async () => {
@@ -163,7 +162,6 @@ describe('LibraryTaskExecutor & prune core integration', () => {
         expect(staleAbort.ok).toBe(false)
         if (staleAbort.ok === false) expect(staleAbort.status).toBe(409)
 
-        // 2. Abort rebuild_albums via AbortSignal
         const albStub = createStubDeps()
         let albSignalAborted = false
         albStub.deps.album.createAlbumFromLibrary = async (opts?: { signal?: AbortSignal }) => {
@@ -184,7 +182,6 @@ describe('LibraryTaskExecutor & prune core integration', () => {
         expect(albSignalAborted).toBe(true)
         expect(albDone.state).toBe('aborted')
 
-        // 3. Abort rebuild_artists skips enqueueMissing
         const artStub = createStubDeps()
         artStub.deps.artistUtil.rebuildFromLibrary = async (opts?: { signal?: AbortSignal }) => {
             await new Promise<void>((resolve) => {

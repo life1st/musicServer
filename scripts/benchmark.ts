@@ -8,8 +8,7 @@ const REPO_ROOT = path.resolve(__dirname, '..')
 const WORKER_SCRIPT = path.join(REPO_ROOT, 'scripts/benchmarkWorker.ts')
 const TS_NODE_BIN = path.join(REPO_ROOT, 'node_modules/.bin/ts-node')
 
-// Recorded historical baselines from docs/benchmark-report.md (same machine & fixtures)
-const HISTORICAL = {
+const HISTORICAL_BENCHMARK_BASELINES = {
     baseline5def149: {
         commit: '5def149',
         metaAndCoverTotalMs: 3227.02,
@@ -199,7 +198,7 @@ const main = async () => {
                 currentCommit: commit,
                 timestamp: new Date().toISOString(),
             },
-            historical: HISTORICAL,
+            historical: HISTORICAL_BENCHMARK_BASELINES,
             current,
             engineering: {
                 tscErrors: countTscErrors(tscRes.stdout + tscRes.stderr),
@@ -215,8 +214,8 @@ const main = async () => {
             await fs.writeFile(outPath, JSON.stringify(report, null, 2), 'utf-8')
         }
 
-        const b = HISTORICAL.baseline5def149
-        const n = HISTORICAL.nedbIndexed8d3fba1
+        const b = HISTORICAL_BENCHMARK_BASELINES.baseline5def149
+        const n = HISTORICAL_BENCHMARK_BASELINES.nedbIndexed8d3fba1
 
         console.log('\n=== 3-Stage Benchmark Summary ===')
         console.log(`Environment: ${report.environment.platform}, Node ${report.environment.nodeVersion}, ${report.environment.cpuCount} cores (${report.environment.cpuModel})`)

@@ -16,6 +16,7 @@
     "build-fe": "rm -rf ./dist/static && parcel build ./src/static/index.html --dist-dir=dist/static --no-source-maps",
     "analyzer": "rm -rf ./dist/static && parcel build ./src/static/index.html --dist-dir=dist/static --reporter @parcel/reporter-bundle-analyzer && npx anywhere",
     "typecheck": "tsc --noEmit",
+    "lint": "node scripts/checkLint.mjs",
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",

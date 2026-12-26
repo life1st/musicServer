@@ -43,13 +43,27 @@ export interface ArtistRebuildContext {
     persistNow: () => Promise<void>;
 }
 
-/**
- * Rebuilds the derived artist index from libraryModel + albumModel.
- * - Splits multi-artist credits & cleans mojibake/compilation noise
- * - Preserves manual/online/local covers & aliases
- * - Assigns representative album cover fallback when no artist portrait exists
- * - Removes orphan/ghost artists with 0 songs
- */
+const selectFallbackAlbumId = (
+    agg: AggArtist,
+    albumHasCover: Map<string, boolean>,
+    albumById: Map<string, { year?: string | number }>,
+): string | undefined => {
+    const candidateAlbums = Array.from(agg.allAlbumIds)
+        .filter(id => albumHasCover.get(id))
+        .sort((a, b) => {
+            const aPrimary = agg.primaryAlbumIds.has(a) ? 1 : 0
+            const bPrimary = agg.primaryAlbumIds.has(b) ? 1 : 0
+            if (aPrimary !== bPrimary) return bPrimary - aPrimary
+            const aCount = agg.albumTrackCounts.get(a) || 0
+            const bCount = agg.albumTrackCounts.get(b) || 0
+            if (aCount !== bCount) return bCount - aCount
+            const aYear = Number(albumById.get(a)?.year || 0)
+            const bYear = Number(albumById.get(b)?.year || 0)
+            return bYear - aYear
+        })
+    return candidateAlbums[0]
+}
+
 export const rebuildArtistsFromLibrary = async (
     ctx: ArtistRebuildContext,
     options?: RebuildArtistsOptions,
@@ -158,7 +172,6 @@ export const rebuildArtistsFromLibrary = async (
         }
     }
 
-    // Link album-artist ownership
     for (const alb of allAlbums) {
         if (signal?.aborted) {
             return { total: prevCount, pruned: 0, aborted: true }
@@ -190,7 +203,6 @@ export const rebuildArtistsFromLibrary = async (
         let coverFetchedAt = override?.coverFetchedAt
         const coverMissAt = override?.coverMissAt
 
-        // P1 & P3: Preserve existing manual / online / local cover if file still exists
         if (override?.cover && override.coverSource) {
             const coverBaseName = path.basename(override.cover)
             const candidatePath = path.resolve(ctx.artistsDir, coverBaseName)
@@ -200,7 +212,6 @@ export const rebuildArtistsFromLibrary = async (
             }
         }
 
-        // P2: Local artist directory cover (artist.jpg / artist.png)
         if (!cover && dirArtistCovers && dirArtistCovers.size > 0 && agg.parentDirs.size > 0) {
             const sortedDirs = Array.from(agg.parentDirs.entries()).sort((a, b) => b[1] - a[1])
             for (const [dir] of sortedDirs) {
@@ -230,29 +241,12 @@ export const rebuildArtistsFromLibrary = async (
                             break
                         }
                     }
-                } catch {
-                    // ignore unreadable local artist cover
-                }
+                } catch {}
             }
         }
 
-        // Pick best fallback album with cover (prefer primary album with cover, then most tracks)
-        const candidateAlbums = Array.from(agg.allAlbumIds)
-            .filter(id => albumHasCover.get(id))
-            .sort((a, b) => {
-                const aPrimary = agg.primaryAlbumIds.has(a) ? 1 : 0
-                const bPrimary = agg.primaryAlbumIds.has(b) ? 1 : 0
-                if (aPrimary !== bPrimary) return bPrimary - aPrimary
-                const aCount = agg.albumTrackCounts.get(a) || 0
-                const bCount = agg.albumTrackCounts.get(b) || 0
-                if (aCount !== bCount) return bCount - aCount
-                const aYear = Number(albumById.get(a)?.year || 0)
-                const bYear = Number(albumById.get(b)?.year || 0)
-                return bYear - aYear
-            })
-        const fallbackAlbumId = candidateAlbums[0]
+        const fallbackAlbumId = selectFallbackAlbumId(agg, albumHasCover, albumById)
 
-        // P4: Album cover fallback when no artist portrait exists
         if (!cover && fallbackAlbumId) {
             cover = makeAlbumFallbackCoverName(fallbackAlbumId)
             coverSource = 'album_fallback'

@@ -23,11 +23,9 @@ function jaccardSimilarity(a: readonly string[], b: readonly string[]): number {
     return union > 0 ? inter / union : 0
 }
 
-/**
- * Calibrated track-to-track semantic similarity in [0, 1].
- * Includes an energy-gap penalty (-0.15 when |Δenergy| >= 3) to prevent
- * high-energy dance/rock tracks from matching slow ballads solely on shared pop/language tags.
- */
+const ENERGY_GAP_PENALTY_THRESHOLD = 3
+const ENERGY_GAP_PENALTY = 0.15
+
 export function computeTrackSemanticSimilarity(
     a: TrackSemanticsCore,
     b: TrackSemanticsCore
@@ -48,8 +46,8 @@ export function computeTrackSemanticSimilarity(
         0.15 * moodMatch +
         0.1 * langVocalMatch
 
-    if (energyDiff >= 3) {
-        raw -= 0.15
+    if (energyDiff >= ENERGY_GAP_PENALTY_THRESHOLD) {
+        raw -= ENERGY_GAP_PENALTY
     }
     return Math.max(0, Math.min(1, raw))
 }
@@ -181,7 +179,6 @@ export function computeProfileMatchScore(
         3
     const vecMatch = Math.max(0, 1 - dist3D / 4)
 
-    // Scale into ~0..3.5 range to blend cleanly with existing artist/album affinity scores
     const rawScore =
         (pNorm * 1.1 + subNorm * 1.4 + moodNorm * 0.65 + vecMatch * 0.45 + langNorm * 0.25) *
         Math.max(0.3, sem.confidence)
@@ -198,10 +195,6 @@ export function computeProfileMatchScore(
     return { score: rawScore, reason }
 }
 
-/**
- * Returns a semantic suitability multiplier/bonus in [-1.0, +1.5] for a given time slot.
- * Prevents high-energy dance/rock tracks from leaking into late-night playlists and vice versa.
- */
 export function getTimeSlotSemanticFit(
     sem: TrackSemanticsCore,
     slot: 'morning' | 'afternoon' | 'evening' | 'late_night'
@@ -240,9 +233,6 @@ export function getTimeSlotSemanticFit(
 
 export type SemanticFitProfile = 'morning' | 'afternoon' | 'evening' | 'late_night' | 'energy_boost'
 
-/**
- * Unified semantic suitability score across time slots and explicit complementary scenes.
- */
 export function getSceneSemanticFit(
     sem: TrackSemanticsCore,
     profile: SemanticFitProfile

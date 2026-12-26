@@ -19,13 +19,13 @@ describe('PlayEventsModel integration', () => {
     })
 
     it('deduplicates batches idempotently, isolates users, rebuilds stats on delete, and prevents context pollution', async () => {
-        const utcTs = Date.UTC(2026, 11, 20, 15, 30, 0) // 2026-12-20 15:30 UTC -> 23:30 UTC+8
+        const utc2330AtUtcPlus8 = Date.UTC(2026, 11, 20, 15, 30, 0)
         const baseEvent = {
             clientEventId: 'evt-dup-1',
             musicId: 'song-a',
             albumId: 'alb-1',
-            startedAt: utcTs,
-            endedAt: utcTs + 120_000,
+            startedAt: utc2330AtUtcPlus8,
+            endedAt: utc2330AtUtcPlus8 + 120_000,
             timezoneOffsetMin: 480,
             playedMs: 120_000,
             trackDurationMs: 200_000,
@@ -63,25 +63,22 @@ describe('PlayEventsModel integration', () => {
         expect(aliceStats[0].completeCount).toBe(1)
         expect(aliceStats[0].hourBuckets[23]).toBe(1)
 
-        // Bob cannot delete Alice's event
-        const crossDelete = await model.deleteEvent('bob', aliceList.list[0].id)
-        expect(crossDelete).toBe(false)
+        const bobDeleteAliceEventResult = await model.deleteEvent('bob', aliceList.list[0].id)
+        expect(bobDeleteAliceEventResult).toBe(false)
 
-        // Alice deletes her own event -> stats cleanly removed
-        const selfDelete = await model.deleteEvent('alice', aliceList.list[0].id)
-        expect(selfDelete).toBe(true)
-        const afterStats = await model.getUserTrackStats('alice')
-        expect(afterStats).toHaveLength(0)
+        const aliceDeleteOwnEventResult = await model.deleteEvent('alice', aliceList.list[0].id)
+        expect(aliceDeleteOwnEventResult).toBe(true)
+        const statsAfterSelfDelete = await model.getUserTrackStats('alice')
+        expect(statsAfterSelfDelete).toHaveLength(0)
 
-        // Non-normal context (rec:energy_boost) at 03:30 UTC+8 must NOT pollute hourBuckets[3]
-        const lateNightTs = Date.UTC(2026, 11, 20, 19, 30, 0) // 03:30 UTC+8 (localHour = 3)
+        const lateNight0330AtUtcPlus8 = Date.UTC(2026, 11, 20, 19, 30, 0)
         await model.ingestBatch('alice', [
             {
                 ...baseEvent,
                 clientEventId: 'evt-energy-1',
                 musicId: 'song-energy',
-                startedAt: lateNightTs,
-                endedAt: lateNightTs + 180_000,
+                startedAt: lateNight0330AtUtcPlus8,
+                endedAt: lateNight0330AtUtcPlus8 + 180_000,
                 playedMs: 180_000,
                 sourceType: 'recommendation' as const,
                 sourceId: 'rec:energy_boost',
@@ -90,21 +87,21 @@ describe('PlayEventsModel integration', () => {
                 ...baseEvent,
                 clientEventId: 'evt-normal-1',
                 musicId: 'song-calm',
-                startedAt: lateNightTs + 200_000,
-                endedAt: lateNightTs + 380_000,
+                startedAt: lateNight0330AtUtcPlus8 + 200_000,
+                endedAt: lateNight0330AtUtcPlus8 + 380_000,
                 playedMs: 180_000,
                 sourceType: 'recommendation' as const,
                 sourceId: 'rec:time_slot',
             },
         ])
-        const pollutionStats = await model.getUserTrackStats('alice')
-        const energyStat = pollutionStats.find((s) => s.musicId === 'song-energy')
-        const calmStat = pollutionStats.find((s) => s.musicId === 'song-calm')
-        expect(energyStat).toBeTruthy()
-        expect(energyStat!.totalPlayCount).toBe(1)
-        expect(energyStat!.hourBuckets[3]).toBe(0)
-        expect(calmStat).toBeTruthy()
-        expect(calmStat!.totalPlayCount).toBe(1)
-        expect(calmStat!.hourBuckets[3]).toBe(1)
+        const statsAfterContextEvents = await model.getUserTrackStats('alice')
+        const energyBoostStat = statsAfterContextEvents.find((s) => s.musicId === 'song-energy')
+        const timeSlotStat = statsAfterContextEvents.find((s) => s.musicId === 'song-calm')
+        expect(energyBoostStat).toBeTruthy()
+        expect(energyBoostStat!.totalPlayCount).toBe(1)
+        expect(energyBoostStat!.hourBuckets[3]).toBe(0)
+        expect(timeSlotStat).toBeTruthy()
+        expect(timeSlotStat!.totalPlayCount).toBe(1)
+        expect(timeSlotStat!.hourBuckets[3]).toBe(1)
     })
 })

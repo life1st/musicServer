@@ -16,8 +16,6 @@ if (!process.env.MUSIC_SERVER_CONFIG_DIR || !process.env.MUSIC_SERVER_MUSIC_DIR)
     process.once('exit', () => {
         try {
             fs.rmSync(workerTmpRoot, { recursive: true, force: true })
-        } catch {
-            // ignore cleanup errors on exit
-        }
+        } catch {}
     })
 }

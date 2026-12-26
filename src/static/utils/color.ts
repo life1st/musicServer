@@ -85,8 +85,9 @@ export const getImgThemeColors = (imgNode: HTMLImageElement | null): number[][] 
     const a = data[i + 3]
 
     if (a < 16) continue
-    if ([r, g, b].every(c => c > 240 || c < 15)) {
-      continue // filter near-white / near-black edge colors
+    const isNearWhiteOrBlack = [r, g, b].every(c => c > 240 || c < 15)
+    if (isNearWhiteOrBlack) {
+      continue
     }
 
     let matchedIdx = -1

@@ -60,13 +60,13 @@ describe('RecommendationsService integration', () => {
     })
 
     it('supports cold start, 5 scenes, snapshot consistency, refresh, and pin multi-user isolation', async () => {
-        const now = Date.UTC(2026, 11, 20, 14, 0, 0) // 22:00 UTC+8 (late_night)
+        const lateNightNow = Date.UTC(2026, 11, 20, 14, 0, 0)
         const dayMs = 24 * 60 * 60 * 1000
 
         const coldDaily = await service.getRecommendationPlaylist('alice', 'daily', {
             localDate: '2026-12-20',
             localHour: 22,
-            now,
+            now: lateNightNow,
         })
         expect(coldDaily.kind).toBe('recommended')
         expect(coldDaily.id).toBe('rec:daily')
@@ -78,8 +78,8 @@ describe('RecommendationsService integration', () => {
                 clientEventId: `old-t1-${i}`,
                 musicId: 't1',
                 albumId: 'a1',
-                startedAt: now - 30 * dayMs + i * 300_000,
-                endedAt: now - 30 * dayMs + i * 300_000 + 180_000,
+                startedAt: lateNightNow - 30 * dayMs + i * 300_000,
+                endedAt: lateNightNow - 30 * dayMs + i * 300_000 + 180_000,
                 timezoneOffsetMin: 480,
                 playedMs: 180_000,
                 trackDurationMs: 200_000,
@@ -92,8 +92,8 @@ describe('RecommendationsService integration', () => {
                 clientEventId: `recent-t5-${i}`,
                 musicId: 't5',
                 albumId: 'a3',
-                startedAt: now - 2 * dayMs - i * 300_000,
-                endedAt: now - 2 * dayMs - i * 300_000 + 190_000,
+                startedAt: lateNightNow - 2 * dayMs - i * 300_000,
+                endedAt: lateNightNow - 2 * dayMs - i * 300_000 + 190_000,
                 timezoneOffsetMin: 480,
                 playedMs: 190_000,
                 trackDurationMs: 200_000,
@@ -106,8 +106,8 @@ describe('RecommendationsService integration', () => {
                 clientEventId: `skip-t6-${i}`,
                 musicId: 't6',
                 albumId: 'a4',
-                startedAt: now - 1 * dayMs - i * 60_000,
-                endedAt: now - 1 * dayMs - i * 60_000 + 5_000,
+                startedAt: lateNightNow - 1 * dayMs - i * 60_000,
+                endedAt: lateNightNow - 1 * dayMs - i * 60_000 + 5_000,
                 timezoneOffsetMin: 480,
                 playedMs: 5_000,
                 trackDurationMs: 200_000,
@@ -118,8 +118,8 @@ describe('RecommendationsService integration', () => {
         await eventsModel.ingestBatch('alice', events)
 
         const stats = await eventsModel.getUserTrackStats('alice')
-        const recent = await eventsModel.getUserEvents('alice', { since: now - 31 * dayMs })
-        const ctx = { allMusics: tracks, trackStats: stats, recentEvents: recent, now, seed: 42, localHour: 22 }
+        const recent = await eventsModel.getUserEvents('alice', { since: lateNightNow - 31 * dayMs })
+        const ctx = { allMusics: tracks, trackStats: stats, recentEvents: recent, now: lateNightNow, seed: 42, localHour: 22 }
 
         const top7d = generateTopPlayedRecommendations(ctx, '7d')
         expect(top7d[0].music.id).toBe('t5')
@@ -138,25 +138,25 @@ describe('RecommendationsService integration', () => {
         const slot = generateTimeSlotRecommendations(ctx)
         expect(slot.length).toBeGreaterThan(0)
 
-        const overview1 = await service.getOverview('alice', { localDate: '2026-12-20', localHour: 22, now })
+        const overview1 = await service.getOverview('alice', { localDate: '2026-12-20', localHour: 22, now: lateNightNow })
         expect(overview1).toHaveLength(7)
         expect(overview1[1].scene).toBe('time_slot')
         expect(overview1[2].scene).toBe('energy_boost')
         expect(overview1.every((p) => p.pinned === false)).toBe(true)
 
-        const overviewMorning = await service.getOverview('alice', { localDate: '2026-12-20', localHour: 9, now })
+        const overviewMorning = await service.getOverview('alice', { localDate: '2026-12-20', localHour: 9, now: lateNightNow })
         expect(overviewMorning[overviewMorning.length - 1].scene).toBe('energy_boost')
 
         await service.pinScene('alice', 'daily')
         await service.pinScene('alice', 'rediscover')
-        const alicePins = await service.getPinnedPlaylists('alice', { localDate: '2026-12-20', localHour: 22, now })
-        const bobPins = await service.getPinnedPlaylists('bob', { localDate: '2026-12-20', localHour: 22, now })
+        const alicePins = await service.getPinnedPlaylists('alice', { localDate: '2026-12-20', localHour: 22, now: lateNightNow })
+        const bobPins = await service.getPinnedPlaylists('bob', { localDate: '2026-12-20', localHour: 22, now: lateNightNow })
         expect(alicePins.map((p) => p.id)).toEqual(['rec:daily', 'rec:rediscover'])
         expect(alicePins[0].pinned).toBe(true)
         expect(bobPins).toHaveLength(0)
 
         await service.unpinScene('alice', 'daily')
-        const alicePinsAfter = await service.getPinnedPlaylists('alice', { localDate: '2026-12-20', localHour: 22, now })
+        const alicePinsAfter = await service.getPinnedPlaylists('alice', { localDate: '2026-12-20', localHour: 22, now: lateNightNow })
         expect(alicePinsAfter.map((p) => p.id)).toEqual(['rec:rediscover'])
     })
 })

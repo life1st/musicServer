@@ -236,6 +236,32 @@ export class Album {
         return deleted
     }
 
+    private async snapshotAllTrackIdsBeforeDeletion(
+        batchLimit: number,
+        signal?: AbortSignal,
+        onProgress?: RebuildAlbumsOptions['onProgress'],
+    ): Promise<{ allIds: string[]; aborted: boolean }> {
+        const allIds: string[] = []
+        const seenIds = new Set<string>()
+        let page = 0
+        while (true) {
+            if (signal?.aborted) {
+                return { allIds, aborted: true }
+            }
+            const musicList = await libraryModel.getMusicList(page++, batchLimit)
+            for (const music of musicList) {
+                if (music?.id && !seenIds.has(music.id)) {
+                    seenIds.add(music.id)
+                    allIds.push(music.id)
+                }
+            }
+            onProgress?.({ phase: 'collecting', done: allIds.length, total: 0 })
+            if (musicList.length < batchLimit) {
+                return { allIds, aborted: false }
+            }
+        }
+    }
+
     async createAlbumFromLibrary(options?: RebuildAlbumsOptions): Promise<RebuildAlbumsResult> {
         if (this.isRebuilding) {
             return { skipped: true, reason: 'already running' }
@@ -256,27 +282,9 @@ export class Album {
             }
         }
         try {
-            // Snapshot all track IDs before deleting any missing rows so pagination never skips records.
-            const allIds: string[] = []
-            const seenIds = new Set<string>()
-            let page = 0
-            while (true) {
-                if (signal?.aborted) {
-                    aborted = true
-                    break
-                }
-                const musicList = await libraryModel.getMusicList(page++, LIMIT)
-                for (const music of musicList) {
-                    if (music?.id && !seenIds.has(music.id)) {
-                        seenIds.add(music.id)
-                        allIds.push(music.id)
-                    }
-                }
-                onProgress?.({ phase: 'collecting', done: allIds.length, total: 0 })
-                if (musicList.length < LIMIT) {
-                    break
-                }
-            }
+            const snapshot = await this.snapshotAllTrackIdsBeforeDeletion(LIMIT, signal, onProgress)
+            const allIds = snapshot.allIds
+            aborted = snapshot.aborted
 
             const total = allIds.length
             if (!aborted) {

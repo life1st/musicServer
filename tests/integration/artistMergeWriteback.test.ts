@@ -4,9 +4,10 @@ import path from 'path'
 import ID3 from 'node-id3'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-// Minimal valid MP3 frame (MPEG1 Layer3 128kbps 44.1kHz stereo, 417 bytes)
+const MPEG1_LAYER3_128KBPS_FRAME_BYTES = 417
+
 const makeMinimalMp3Buffer = (seed: number): Buffer => {
-    const frame = Buffer.alloc(417, 0)
+    const frame = Buffer.alloc(MPEG1_LAYER3_128KBPS_FRAME_BYTES, 0)
     frame[0] = 0xff
     frame[1] = 0xfb
     frame[2] = 0x90
@@ -100,7 +101,6 @@ describe('artist merge file metadata writeback integration', () => {
             failed: 0,
         })
 
-        // 1. Verify audio files on disk are actually rewritten (no aliases needed on clean re-parse)
         const rawSoloTags = ID3.read(sourceSoloPath)
         const rawCollabTags = ID3.read(sourceCollabPath)
         expect(rawSoloTags.artist).toBe('周杰伦')
@@ -115,12 +115,10 @@ describe('artist merge file metadata writeback integration', () => {
         expect(reparsedCollab.artists).toEqual(['周杰伦', '费玉清'])
         expect(reparsedCollab.albumArtist).toBe('周杰伦')
 
-        // 2. Verify playlist cascaded to the new file MD5 ID
-        const updatedPlaylist = await playlistModel.getPlaylist(playlist.id)
-        expect(updatedPlaylist?.musicIds).toContain(reparsedSolo.id)
-        expect(updatedPlaylist?.musicIds).not.toContain(t2.id)
+        const cascadedPlaylist = await playlistModel.getPlaylist(playlist.id)
+        expect(cascadedPlaylist?.musicIds).toContain(reparsedSolo.id)
+        expect(cascadedPlaylist?.musicIds).not.toContain(t2.id)
 
-        // 3. Simulate clean rebuild from fresh ArtistsUtil with zero overrides
         const freshArtistsDir = path.join(tmpRoot, 'artists_clean')
         await fs.mkdir(freshArtistsDir, { recursive: true })
         const freshUtil = new ArtistsUtil({ artistsDir: freshArtistsDir, uploadTmpDir: uploadDir })

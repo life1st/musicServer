@@ -93,9 +93,7 @@ const readCgroupMemoryLimitBytes = (): number | null => {
             if (Number.isFinite(val) && val > 0 && val < 1e15) {
                 return val
             }
-        } catch {
-            // ignore unavailable cgroup path
-        }
+        } catch {}
     }
     return null
 }

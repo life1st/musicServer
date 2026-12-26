@@ -235,7 +235,7 @@ class AudioWave {
       this.audioSource?.disconnect()
       this.audioAnalyser?.disconnect()
     } catch {
-      // ignore disconnect errors
+      void 0
     }
     if (this.ctx.audio && this.ctx.audio.state !== 'closed') {
       this.ctx.audio.close().catch(() => {})

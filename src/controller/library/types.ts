@@ -148,7 +148,7 @@ export const loadKnownAlbumCovers = async (): Promise<Set<string>> => {
             }
         }
     } catch {
-        // cover dir may not exist yet or be empty
+        return covers
     }
     return covers
 }

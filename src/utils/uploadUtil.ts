@@ -20,9 +20,7 @@ const unlinkQuietly = async (filePath?: string | null) => {
     if (!filePath) return
     try {
         await fs.unlink(filePath)
-    } catch {
-        // ignore cleanup failure
-    }
+    } catch {}
 }
 
 export const uploader = async (conf: {
@@ -117,9 +115,7 @@ export const uploader = async (conf: {
             })
         })
 
-        bb.on('filesLimit', () => {
-            // Only the first file is accepted; remaining files are ignored by busboy.
-        })
+        bb.on('filesLimit', () => {})
 
         bb.on('file', (_name, file, info) => {
             hasFile = true

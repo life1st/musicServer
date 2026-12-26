@@ -14,6 +14,19 @@ const ROW_INFO_CLS = 'flex-1 min-w-0 flex flex-col gap-0.5'
 const ROW_LABEL_CLS = 'text-[14px] font-medium text-text'
 const ROW_DESC_CLS = 'text-[12px] text-text-secondary leading-[1.4]'
 
+const getDestructiveActionLabel = (
+  kind: 'sync' | 'prune',
+  previewingKind: 'sync' | 'prune' | null,
+  currentTaskKind: TaskKind | undefined,
+  submittingKind: TaskKind | null,
+  runningLabel: string,
+  idleLabel: string,
+): string => {
+  if (previewingKind === kind) return '预检中...'
+  if (currentTaskKind === kind || submittingKind === kind) return runningLabel
+  return idleLabel
+}
+
 interface LibraryMaintenanceSectionProps {
   currentTask: LibraryTask | null
   lastTask: LibraryTask | null
@@ -113,11 +126,7 @@ export const LibraryMaintenanceSection: React.FC<LibraryMaintenanceSectionProps>
             disabled={isMaintenanceBusy}
             onClick={onFullSync}
           >
-            {previewingKind === 'sync'
-              ? '预检中...'
-              : currentTask?.kind === 'sync' || submittingKind === 'sync'
-                ? '同步中...'
-                : '完整同步'}
+            {getDestructiveActionLabel('sync', previewingKind, currentTask?.kind, submittingKind, '同步中...', '完整同步')}
           </button>
           <button type="button" className={BTN_SECONDARY} onClick={onToggleLogs}>
             {logsOpen ? '收起日志' : `实时日志 (${logs.length})`}
@@ -159,11 +168,7 @@ export const LibraryMaintenanceSection: React.FC<LibraryMaintenanceSectionProps>
               disabled={isMaintenanceBusy}
               onClick={onPruneLibrary}
             >
-              {previewingKind === 'prune'
-                ? '预检中...'
-                : currentTask?.kind === 'prune' || submittingKind === 'prune'
-                  ? '清理中...'
-                  : '仅清理失效记录'}
+              {getDestructiveActionLabel('prune', previewingKind, currentTask?.kind, submittingKind, '清理中...', '仅清理失效记录')}
             </button>
           </div>
 

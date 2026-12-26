@@ -159,8 +159,8 @@ export const SettingModal: React.FC = () => {
     try {
       const resp = await startLibraryTask(kind)
       const task = resp?.data?.task
-      // Guard against fast tasks whose SSE task.done arrived before this HTTP 202 response
-      if (task && store.get(lastTaskAtom)?.taskId !== task.taskId) {
+      const alreadyFinishedViaStream = task && store.get(lastTaskAtom)?.taskId === task.taskId
+      if (task && !alreadyFinishedViaStream) {
         setCurrentTask(task)
       }
     } catch (err) {

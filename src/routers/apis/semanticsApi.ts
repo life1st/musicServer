@@ -197,8 +197,7 @@ semanticsApiRoute.get('/tracks', async (ctx) => {
         }
     }
 
-    // Prioritize untagged -> low_confidence -> stale -> manual -> ok
-    const priority: Record<SemanticTrackItemStatus, number> = {
+    const trackStatusSortPriority: Record<SemanticTrackItemStatus, number> = {
         untagged: 0,
         low_confidence: 1,
         stale: 2,
@@ -206,8 +205,8 @@ semanticsApiRoute.get('/tracks', async (ctx) => {
         ok: 4,
     }
     matched.sort((a, b) => {
-        if (priority[a.status] !== priority[b.status]) {
-            return priority[a.status] - priority[b.status]
+        if (trackStatusSortPriority[a.status] !== trackStatusSortPriority[b.status]) {
+            return trackStatusSortPriority[a.status] - trackStatusSortPriority[b.status]
         }
         return (a.music.artist || '').localeCompare(b.music.artist || '')
     })

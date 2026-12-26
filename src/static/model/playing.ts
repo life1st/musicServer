@@ -22,7 +22,7 @@ export const infinitePlayAtom = atom(
         window.localStorage?.setItem(INFINITE_PLAY_STORAGE_KEY, next ? '1' : '0')
       }
     } catch {
-      // ignore storage errors
+      return
     }
   }
 )

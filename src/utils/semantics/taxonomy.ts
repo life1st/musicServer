@@ -135,19 +135,21 @@ export function computeTrackMetaHash(
     return crypto.createHash('sha1').update(canonical).digest('hex').slice(0, 16)
 }
 
+const LRC_METADATA_HEADER_RE = /^\[(ti|ar|al|by|offset|re|ve):/i
+const LRC_TIMESTAMP_RE = /\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/g
+const LRC_CREDIT_LINE_RE = /^(作词|作曲|编曲|制作人|混音|词|曲)\s*[:：]/
+
 export function extractLyricSnippet(rawLrc: string, maxLines = 4, maxChars = 160): string {
     if (!rawLrc || typeof rawLrc !== 'string') return ''
     const lines = rawLrc.split(/\r?\n/)
     const cleaned: string[] = []
     for (const line of lines) {
-        // Strip LRC timestamps [00:12.34] and skip metadata headers [ti:...], [ar:...]
         const trimmed = line.trim()
         if (!trimmed) continue
-        if (/^\[(ti|ar|al|by|offset|re|ve):/i.test(trimmed)) continue
-        const text = trimmed.replace(/\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/g, '').trim()
+        if (LRC_METADATA_HEADER_RE.test(trimmed)) continue
+        const text = trimmed.replace(LRC_TIMESTAMP_RE, '').trim()
         if (!text) continue
-        // Skip common credit lines like "作词：xxx" / "作曲：xxx"
-        if (/^(作词|作曲|编曲|制作人|混音|词|曲)\s*[:：]/.test(text)) continue
+        if (LRC_CREDIT_LINE_RE.test(text)) continue
         cleaned.push(text)
         if (cleaned.length >= maxLines) break
     }

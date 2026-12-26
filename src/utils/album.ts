@@ -32,7 +32,20 @@ export const getAlbumId = (music: Music, musicDir: string = MUSIC_DIR) => {
     const dirs = getPathList(musicPath, musicDir)
     const rawKey = dirs.reduce((acc, dir) => acc + dir, '') || 'root'
     return crypto.createHash('md5').update(rawKey).digest('hex')
-    // TODO: use config.json decide use path gen id || use mediatag
+}
+
+const COMPILATION_MIN_DISTINCT_PRIMARY_ARTISTS = 3
+const COMPILATION_DOMINANT_ARTIST_RATIO = 0.5
+
+const resolveAlbumArtistIds = (music: Music, isCompilation: boolean): string[] => {
+    if (isCompilation) return []
+    if (Array.isArray(music.albumArtistIds) && music.albumArtistIds.length > 0) {
+        return music.albumArtistIds
+    }
+    if (Array.isArray(music.artistIds)) {
+        return music.artistIds
+    }
+    return []
 }
 
 export const genAlbumInfo = (music: Music, musicDir: string = MUSIC_DIR): Album => {
@@ -44,13 +57,7 @@ export const genAlbumInfo = (music: Music, musicDir: string = MUSIC_DIR): Album 
         : (albumArtist || artist || '')
     const albumName = album || ('未知专辑-' + (resolvedArtist || getPathList(music.path, musicDir).shift() || 'root'))
 
-    const artistIds = isCompilation
-        ? []
-        : (
-            Array.isArray(music.albumArtistIds) && music.albumArtistIds.length > 0
-                ? music.albumArtistIds
-                : (Array.isArray(music.artistIds) ? music.artistIds : [])
-        )
+    const artistIds = resolveAlbumArtistIds(music, isCompilation)
 
     const info: Album = {
         albumId,
@@ -66,9 +73,6 @@ export const genAlbumInfo = (music: Music, musicDir: string = MUSIC_DIR): Album 
     return info
 }
 
-/**
- * Resolves the canonical album artist & compilation status across all tracks in an album.
- */
 export const resolveAlbumArtistSummary = (
     tracks: Music[],
 ): {
@@ -132,7 +136,6 @@ export const resolveAlbumArtistSummary = (
         }
     }
 
-    // 1. Explicit compilation tag on majority of tracks
     if (explicitCompilationCount > 0 && explicitCompilationCount >= Math.ceil(tracks.length / 2)) {
         return {
             artist: COMPILATION_DISPLAY_NAME,
@@ -142,7 +145,6 @@ export const resolveAlbumArtistSummary = (
         }
     }
 
-    // 2. Explicit albumArtist tag present
     if (albumArtistCounts.size > 0) {
         const sorted = Array.from(albumArtistCounts.values()).sort((a, b) => b.count - a.count)
         const top = sorted[0]
@@ -154,11 +156,10 @@ export const resolveAlbumArtistSummary = (
         }
     }
 
-    // 3. Heuristic compilation detection: >= 3 distinct primary artists and no single artist >= 50%
-    if (primaryArtistCounts.size >= 3) {
+    if (primaryArtistCounts.size >= COMPILATION_MIN_DISTINCT_PRIMARY_ARTISTS) {
         const sorted = Array.from(primaryArtistCounts.values()).sort((a, b) => b.count - a.count)
         const top = sorted[0]
-        if (top.count / tracks.length < 0.5) {
+        if (top.count / tracks.length < COMPILATION_DOMINANT_ARTIST_RATIO) {
             return {
                 artist: COMPILATION_DISPLAY_NAME,
                 albumArtist: COMPILATION_DISPLAY_NAME,
@@ -173,7 +174,6 @@ export const resolveAlbumArtistSummary = (
         }
     }
 
-    // 4. Pick most frequent primary artist
     if (primaryArtistCounts.size > 0) {
         const sorted = Array.from(primaryArtistCounts.values()).sort((a, b) => b.count - a.count)
         const top = sorted[0]

@@ -91,7 +91,6 @@ describe('LibraryTasks HTTP API & SSE integration', () => {
         const base = `http://127.0.0.1:${addr.port}`
 
         try {
-            // Invalid kind -> 400
             const badKindRes = await fetch(`${base}/api/library/tasks`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -99,7 +98,6 @@ describe('LibraryTasks HTTP API & SSE integration', () => {
             })
             expect(badKindRes.status).toBe(400)
 
-            // Start scan -> 202
             const startRes = await fetch(`${base}/api/library/tasks`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -110,7 +108,6 @@ describe('LibraryTasks HTTP API & SSE integration', () => {
             expect(startedJson.task.kind).toBe('scan')
             expect(startedJson.task.state).toBe('running')
 
-            // Busy conflict -> 409
             const busyRes = await fetch(`${base}/api/library/tasks`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -121,7 +118,6 @@ describe('LibraryTasks HTTP API & SSE integration', () => {
             expect(busyJson.error).toBe('busy')
             expect(busyJson.current.taskId).toBe(startedJson.task.taskId)
 
-            // Legacy /api/scan while busy returns 200 with legacy shape
             const legacyScanBusy = await fetch(`${base}/api/scan`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -132,28 +128,23 @@ describe('LibraryTasks HTTP API & SSE integration', () => {
             expect(legacyScanBody.isScan).toBe(true)
             expect('status' in legacyScanBody).toBe(true)
 
-            // Legacy /api/album_scan while busy -> 409
             const legacyAlbBusy = await fetch(`${base}/api/album_scan`, { method: 'POST' })
             expect(legacyAlbBusy.status).toBe(409)
 
-            // Legacy /api/artists/scan while busy -> 409
             const legacyArtBusy = await fetch(`${base}/api/artists/scan`, { method: 'POST' })
             expect(legacyArtBusy.status).toBe(409)
 
-            // GET current
             const curRes = await fetch(`${base}/api/library/tasks/current`)
             expect(curRes.status).toBe(200)
             const curJson = await curRes.json() as { current: { taskId: string } | null }
             expect(curJson.current?.taskId).toBe(startedJson.task.taskId)
 
-            // GET prune-preview while busy -> 409 {error:'busy', current}
             const previewBusyRes = await fetch(`${base}/api/library/prune-preview`)
             expect(previewBusyRes.status).toBe(409)
             const previewBusyJson = await previewBusyRes.json() as { error: string; current: { taskId: string } }
             expect(previewBusyJson.error).toBe('busy')
             expect(previewBusyJson.current.taskId).toBe(startedJson.task.taskId)
 
-            // SSE snapshot + abort + task.done
             const ac = new AbortController()
             const sseRes = await fetch(`${base}/api/library/tasks/events`, { signal: ac.signal })
             expect(sseRes.status).toBe(200)
@@ -200,7 +191,6 @@ describe('LibraryTasks HTTP API & SSE integration', () => {
             expect(doneEv).toBeTruthy()
             expect(doneEv!.data.task.state).toBe('aborted')
 
-            // GET prune-preview when idle -> 200
             const previewIdleRes = await fetch(`${base}/api/library/prune-preview`)
             expect(previewIdleRes.status).toBe(200)
             const previewIdleJson = await previewIdleRes.json() as {
@@ -218,13 +208,11 @@ describe('LibraryTasks HTTP API & SSE integration', () => {
             expect(typeof previewIdleJson.discovered).toBe('number')
             expect(Array.isArray(previewIdleJson.samples)).toBe(true)
 
-            // Legacy /api/album_scan when idle -> 200 {status:'ok'}
             const legacyAlbOk = await fetch(`${base}/api/album_scan`, { method: 'POST' })
             expect(legacyAlbOk.status).toBe(200)
             expect(await legacyAlbOk.json()).toEqual({ status: 'ok' })
             await libraryTasks.waitForCurrent()
 
-            // Legacy /api/artists/scan blocks until done and returns {status,total,pruned,queuedCovers}
             const legacyArtOk = await fetch(`${base}/api/artists/scan`, { method: 'POST' })
             expect(legacyArtOk.status).toBe(200)
             expect(await legacyArtOk.json()).toEqual({

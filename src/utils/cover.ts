@@ -22,9 +22,7 @@ export const genCoverInfo = async (params: {
         try {
             const parsed = await parseAudioMetadata(music.path, { skipCovers: false })
             coverBuf = parsed.coverBuf
-        } catch {
-            // ignore unreadable cover
-        }
+        } catch {}
     }
     if (coverBuf) {
         const targetAlbumId = albumId || genAlbumInfo(music).albumId
@@ -53,9 +51,7 @@ export const saveCoverFile = async (cover: Buffer, coverName: string, config: {
             if (stat.isFile()) {
                 return coverPath
             }
-        } catch {
-            // file does not exist yet
-        }
+        } catch {}
     }
 
     const tmpPath = `${coverPath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
@@ -66,9 +62,7 @@ export const saveCoverFile = async (cover: Buffer, coverName: string, config: {
     } catch (e) {
         try {
             await fs.unlink(tmpPath)
-        } catch {
-            // ignore cleanup failure
-        }
+        } catch {}
         console.log('saveCoverFile error:', e)
         return null
     }

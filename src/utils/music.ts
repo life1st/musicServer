@@ -120,9 +120,7 @@ const applyCover = async (params: {
         meta.coverUrl = coverUrl
         knownAlbumCovers?.add(albumId)
       }
-    } catch {
-      // ignore unreadable fallback cover file
-    }
+    } catch {}
   }
 }
 
@@ -203,8 +201,6 @@ export const getMusicData = async (
 
   const mtimeMs = Math.floor(stat.mtimeMs)
 
-  // Always stream-hash (64KB chunks) + music-metadata header read to avoid
-  // loading entire audio files into heap across worker threads.
   const [id, parsed] = await Promise.all([
     getFileIdFromStream(musicPath),
     parseAudioMetadata(musicPath, { skipCovers: !shouldExtractCover })

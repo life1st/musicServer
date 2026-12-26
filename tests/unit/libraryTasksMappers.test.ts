@@ -141,43 +141,38 @@ describe('libraryTasks mappers', () => {
         })
     })
 
-    it('estimateTaskRemainingMs computes rate-based and heuristic ETAs', () => {
-        // Rate-based: 4 of 10 done in 4000ms -> 6 remaining * 1000ms + 2000ms merge rebuild buffer = 8000ms
-        expect(
-            estimateTaskRemainingMs(
-                {
-                    kind: 'merge_artists',
-                    phase: 'writeback',
-                    progress: { done: 4, total: 10 },
-                    startedAt: 1000,
-                },
-                5000,
-            ),
-        ).toEqual({
+    it('estimateTaskRemainingMs computes rate-based, heuristic, and fallback ETAs', () => {
+        const rateBasedMergeEta = estimateTaskRemainingMs(
+            {
+                kind: 'merge_artists',
+                phase: 'writeback',
+                progress: { done: 4, total: 10 },
+                startedAt: 1000,
+            },
+            5000,
+        )
+        expect(rateBasedMergeEta).toEqual({
             elapsedMs: 4000,
             estimatedRemainingMs: 8000,
             estimatedRemainingSeconds: 8,
         })
 
-        // Heuristic when total known but done === 0
-        expect(
-            estimateTaskRemainingMs(
-                {
-                    kind: 'merge_artists',
-                    phase: 'writeback',
-                    progress: { done: 0, total: 5 },
-                    startedAt: 1000,
-                },
-                1200,
-            ),
-        ).toEqual({
+        const heuristicMergeEta = estimateTaskRemainingMs(
+            {
+                kind: 'merge_artists',
+                phase: 'writeback',
+                progress: { done: 0, total: 5 },
+                startedAt: 1000,
+            },
+            1200,
+        )
+        expect(heuristicMergeEta).toEqual({
             elapsedMs: 200,
             estimatedRemainingMs: 5000,
             estimatedRemainingSeconds: 5,
         })
 
-        // Fallback when total === 0
-        const scanEta = estimateTaskRemainingMs(
+        const fallbackScanEta = estimateTaskRemainingMs(
             {
                 kind: 'scan',
                 phase: 'discovering',
@@ -186,7 +181,7 @@ describe('libraryTasks mappers', () => {
             },
             2000,
         )
-        expect(scanEta.estimatedRemainingMs).toBe(15000)
-        expect(scanEta.estimatedRemainingSeconds).toBe(15)
+        expect(fallbackScanEta.estimatedRemainingMs).toBe(15000)
+        expect(fallbackScanEta.estimatedRemainingSeconds).toBe(15)
     })
 })

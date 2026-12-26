@@ -92,7 +92,6 @@ export function computeTopStats(
         return items
     }
 
-    // albums
     const map = new Map<
         string,
         { albumId: string; album: string; artist: string; playCount: number; playedMs: number; songs: Set<string> }

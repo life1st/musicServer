@@ -139,7 +139,7 @@ describe('transcode pure utils', () => {
 
             pool.remove(j1)
             expect(pool.size).toBe(1)
-            pool.remove(j2) // no-op for already evicted entry
+            pool.remove(j2)
             expect(pool.size).toBe(1)
         })
 

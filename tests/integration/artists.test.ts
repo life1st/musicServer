@@ -175,7 +175,7 @@ describe('ArtistsUtil integration', () => {
 
         const dirArtistCovers = new Map<string, string>([[jjParentDir, jjLocalArtistCover]])
         const stats = await util.rebuildFromLibrary({ dirArtistCovers })
-        expect(stats.total).toBe(3) // 周杰伦, 费玉清, 林俊杰 (群星 excluded, GhostArtist pruned)
+        expect(stats.total).toBe(3)
 
         const allArtists = await util.getArtists()
         expect(allArtists.map(a => a.name).sort()).toEqual(['周杰伦', '林俊杰', '费玉清'])
@@ -202,7 +202,6 @@ describe('ArtistsUtil integration', () => {
         expect(jj.coverSource).toBe('local')
         expect(jj.cover && !jj.cover.startsWith('album_')).toBe(true)
 
-        // Phase 2: getArtistDetail separates owned albums vs appearedSongs
         const jayDetail = await util.getArtistDetail(jay.artistId)
         expect(jayDetail).toBeTruthy()
         expect(jayDetail!.albums).toHaveLength(1)
@@ -216,7 +215,6 @@ describe('ArtistsUtil integration', () => {
         expect(feiDetail!.appearedSongs).toHaveLength(1)
         expect(feiDetail!.appearedSongs[0].title).toBe('千里之外')
 
-        // Phase 3: mergeArtists persists alias and collapses songs under target
         await libraryModel.bulkUpsert([
             {
                 id: 'm4',

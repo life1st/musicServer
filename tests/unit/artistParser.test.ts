@@ -11,16 +11,14 @@ import type { Music } from '../../src/types/Music'
 
 describe('artistParser & cover rules', () => {
     it('repairs GBK/GB18030 Latin-1 mojibake and strips control chars', () => {
-        // GBK bytes for "周杰伦" = D6 DC BD DC C2 D7 -> interpreted as Latin-1
-        const gbkMojibake = Buffer.from([0xD6, 0xDC, 0xBD, 0xDC, 0xC2, 0xD7]).toString('latin1')
-        const repaired = sanitizeTagText(`${gbkMojibake}\u0000  `)
+        const jayChouGbkAsLatin1 = Buffer.from([0xD6, 0xDC, 0xBD, 0xDC, 0xC2, 0xD7]).toString('latin1')
+        const repaired = sanitizeTagText(`${jayChouGbkAsLatin1}\u0000  `)
         expect(repaired.value).toBe('周杰伦')
         expect(repaired.repaired).toBe(true)
         expect(repaired.suspicious).toBe(false)
 
-        // GBK bytes for "林俊杰" = C1 D6 BF A1 BD DC
-        const jjMojibake = Buffer.from([0xC1, 0xD6, 0xBF, 0xA1, 0xBD, 0xDC]).toString('latin1')
-        const jjRepaired = sanitizeTagText(jjMojibake)
+        const jjLinGbkAsLatin1 = Buffer.from([0xC1, 0xD6, 0xBF, 0xA1, 0xBD, 0xDC]).toString('latin1')
+        const jjRepaired = sanitizeTagText(jjLinGbkAsLatin1)
         expect(jjRepaired.value).toBe('林俊杰')
         expect(jjRepaired.repaired).toBe(true)
     })
@@ -44,7 +42,6 @@ describe('artistParser & cover rules', () => {
         expect(splitArtistNames('陈奕迅、王菲')).toEqual(['陈奕迅', '王菲'])
         expect(splitArtistNames('Daft Punk & Pharrell Williams')).toEqual(['Daft Punk', 'Pharrell Williams'])
 
-        // Whitelist protection
         expect(splitArtistNames('AC/DC')).toEqual(['AC/DC'])
         expect(splitArtistNames('Simon & Garfunkel')).toEqual(['Simon & Garfunkel'])
         expect(splitArtistNames('AC/DC feat. Slash')).toEqual(['AC/DC', 'Slash'])

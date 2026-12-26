@@ -63,18 +63,18 @@ describe('genMusicKeyword', () => {
     })
 
     it('omits basename when title already includes it and includes basename otherwise', () => {
-        const included = genMusicKeyword(makeMusic({
+        const titleContainingBasename = genMusicKeyword(makeMusic({
             title: '01 - Hello World (Remix)',
             path: '/music/a/b/Hello World.mp3',
         }))
-        expect(included.split('Hello World').length - 1).toBe(1) // original casing inside title only
-        expect(included.split('hello world').length - 1).toBe(1) // lowercased copy inside title only
+        expect(titleContainingBasename.split('Hello World').length - 1).toBe(1)
+        expect(titleContainingBasename.split('hello world').length - 1).toBe(1)
 
-        const different = genMusicKeyword(makeMusic({
+        const titleWithoutBasename = genMusicKeyword(makeMusic({
             title: 'My Track',
             path: '/music/a/b/file-basename.mp3',
         }))
-        expect(different).toContain('file-basename')
+        expect(titleWithoutBasename).toContain('file-basename')
     })
 
     it('includes artists array and albumArtist when present', () => {

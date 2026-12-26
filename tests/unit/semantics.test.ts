@@ -195,7 +195,6 @@ describe('semantics pure utils', () => {
             })),
         ]
         const batches = buildAlbumGroupedBatches(exportInputs, 5)
-        // Album A (4) -> batch 1, Album B (3) -> batch 2 (4+3>5 so separate), Big Album C (7) -> split 5 + 2
         expect(batches).toHaveLength(4)
         expect(batches.reduce((s, b) => s + b.tracks.length, 0)).toBe(14)
 

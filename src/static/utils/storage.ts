@@ -17,6 +17,6 @@ export const writeStorage = (key: string, value: string): void => {
       window.localStorage?.removeItem(key)
     }
   } catch {
-    // ignore storage errors
+    return
   }
 }

@@ -117,9 +117,7 @@ class WebPlayTracker {
             headers,
             body,
             keepalive,
-        }).catch(() => {
-            // Silently ignore network errors on telemetry flush
-        })
+        }).catch(() => undefined)
     }
 }
 

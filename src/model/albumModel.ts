@@ -6,6 +6,16 @@ import { NeDbRepo } from './baseRepo'
 
 export type AlbumDoc = Album & { _id?: string }
 
+const resolveInitialMusicIds = (musicId?: string, incomingMusicIds?: string[]): string[] => {
+    if (musicId) {
+        return [musicId]
+    }
+    if (Array.isArray(incomingMusicIds)) {
+        return Array.from(new Set(incomingMusicIds))
+    }
+    return []
+}
+
 export class AlbumModel {
     private db: NeDbRepo<AlbumDoc>
     private albumLocks = new Map<string, Promise<unknown>>()
@@ -155,9 +165,7 @@ export class AlbumModel {
                 ...(incoming.year ? { year: incoming.year } : {}),
                 ...(incoming.coverId ? { coverId: incoming.coverId } : {}),
                 ...(incoming.coverUrl ? { coverUrl: incoming.coverUrl } : {}),
-                musicIds: musicId
-                    ? [musicId]
-                    : (Array.isArray(incoming.musicIds) ? Array.from(new Set(incoming.musicIds)) : []),
+                musicIds: resolveInitialMusicIds(musicId, incoming.musicIds),
             }
             return (await this.db.insert(newDoc)) !== null
         })

@@ -25,7 +25,6 @@ export function buildAlbumGroupedBatches(
         else albumGroups.set(key, [track])
     }
 
-    // Sort groups deterministically: larger albums first, then alphabetical
     const sortedGroups = Array.from(albumGroups.entries()).sort((a, b) => {
         if (a[0] === '__single__') return 1
         if (b[0] === '__single__') return -1
@@ -55,7 +54,6 @@ export function buildAlbumGroupedBatches(
     }
 
     for (const [, groupTracks] of sortedGroups) {
-        // If a single album exceeds safeBatchSize, flush pending and chunk the album cleanly
         if (groupTracks.length >= safeBatchSize) {
             flushPending()
             for (let i = 0; i < groupTracks.length; i += safeBatchSize) {
@@ -72,7 +70,6 @@ export function buildAlbumGroupedBatches(
             continue
         }
 
-        // Pack smaller albums together without splitting an album across batches when possible
         if (pending.length + groupTracks.length > safeBatchSize) {
             flushPending()
         }

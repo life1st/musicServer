@@ -91,11 +91,85 @@ const StatsHistory: React.FC = () => {
 
     const hasMore = events.length < total
 
+    const renderHistoryContent = () => {
+        if (loading) {
+            return <div className="text-center text-text-muted text-[14px] py-10 px-3">加载中...</div>
+        }
+        if (events.length === 0) {
+            return <div className="text-center text-text-muted text-[14px] py-10 px-3">暂无播放记录</div>
+        }
+        return (
+            <div>
+                {events.map((item, idx) => {
+                    const prevDate = idx > 0 ? events[idx - 1].localDate : null
+                    const showDate = item.localDate !== prevDate
+                    const music = item.music
+                    return (
+                        <React.Fragment key={item.id}>
+                            {showDate ? (
+                                <div className="text-[12px] font-bold text-text-secondary pt-3 pb-1.5">
+                                    {item.localDate}
+                                </div>
+                            ) : null}
+                            <div className="flex items-center gap-[10px] py-[10px] border-t border-border cursor-pointer">
+                                {music?.albumId || item.albumId ? (
+                                    <img
+                                        src={`/file/album_cover/${encodeURIComponent(music?.albumId || item.albumId || '')}`}
+                                        alt={music?.title || ''}
+                                        className={RANK_COVER}
+                                    />
+                                ) : (
+                                    <div className={RANK_COVER} />
+                                )}
+                                <div
+                                    className="flex-1 min-w-0"
+                                    onClick={() => {
+                                        if (!music) return
+                                        setPlaying({ list: [music], curIndex: 0 })
+                                        if (!isWideScreen) navi(ROUTES.PLAYING)
+                                    }}
+                                >
+                                    <div className="text-[14px] font-semibold text-text truncate">
+                                        {music?.title || '已删除或未知歌曲'}
+                                    </div>
+                                    <div className="text-[12px] text-text-secondary truncate">
+                                        {music?.artist || '未知歌手'} · {formatClock(item.startedAt)} · 听{' '}
+                                        {formatPlayedSec(item.playedMs)}
+                                        {item.isOfflinePlay ? ' · 离线' : ''}
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    className={GHOST_BTN}
+                                    onClick={() => void handleDelete(item)}
+                                >
+                                    删除
+                                </button>
+                            </div>
+                        </React.Fragment>
+                    )
+                })}
+                {hasMore && (
+                    <div className="text-center mt-[14px]">
+                        <button
+                            type="button"
+                            className={GHOST_BTN}
+                            disabled={loadingMore}
+                            onClick={() => void fetchPage(page + 1, true)}
+                        >
+                            {loadingMore ? '加载中...' : '加载更多'}
+                        </button>
+                    </div>
+                )}
+            </div>
+        )
+    }
+
     return (
         <div className="flex flex-col flex-1 min-h-0 overflow-y-auto [-webkit-overflow-scrolling:touch] pb-8 bg-bg">
             <Navibar title="播放历史" />
             <div className="px-4 pt-[14px] pb-7 flex flex-col gap-[14px]">
-                {total > 0 ? (
+                {total > 0 && (
                     <div className="flex items-center justify-between">
                         <span className="text-[12px] text-text-muted">共 {total} 条播放记录</span>
                         <button
@@ -107,77 +181,9 @@ const StatsHistory: React.FC = () => {
                             {clearing ? '清空中...' : '清空记录'}
                         </button>
                     </div>
-                ) : null}
-
-                {loading ? (
-                    <div className="text-center text-text-muted text-[14px] py-10 px-3">加载中...</div>
-                ) : events.length === 0 ? (
-                    <div className="text-center text-text-muted text-[14px] py-10 px-3">暂无播放记录</div>
-                ) : (
-                    <div>
-                        {events.map((item, idx) => {
-                            const prevDate = idx > 0 ? events[idx - 1].localDate : null
-                            const showDate = item.localDate !== prevDate
-                            const music = item.music
-                            return (
-                                <React.Fragment key={item.id}>
-                                    {showDate ? (
-                                        <div className="text-[12px] font-bold text-text-secondary pt-3 pb-1.5">
-                                            {item.localDate}
-                                        </div>
-                                    ) : null}
-                                    <div className="flex items-center gap-[10px] py-[10px] border-t border-border cursor-pointer">
-                                        {music?.albumId || item.albumId ? (
-                                            <img
-                                                src={`/file/album_cover/${encodeURIComponent(music?.albumId || item.albumId || '')}`}
-                                                alt={music?.title || ''}
-                                                className={RANK_COVER}
-                                            />
-                                        ) : (
-                                            <div className={RANK_COVER} />
-                                        )}
-                                        <div
-                                            className="flex-1 min-w-0"
-                                            onClick={() => {
-                                                if (!music) return
-                                                setPlaying({ list: [music], curIndex: 0 })
-                                                if (!isWideScreen) navi(ROUTES.PLAYING)
-                                            }}
-                                        >
-                                            <div className="text-[14px] font-semibold text-text truncate">
-                                                {music?.title || '已删除或未知歌曲'}
-                                            </div>
-                                            <div className="text-[12px] text-text-secondary truncate">
-                                                {music?.artist || '未知歌手'} · {formatClock(item.startedAt)} · 听{' '}
-                                                {formatPlayedSec(item.playedMs)}
-                                                {item.isOfflinePlay ? ' · 离线' : ''}
-                                            </div>
-                                        </div>
-                                        <button
-                                            type="button"
-                                            className={GHOST_BTN}
-                                            onClick={() => void handleDelete(item)}
-                                        >
-                                            删除
-                                        </button>
-                                    </div>
-                                </React.Fragment>
-                            )
-                        })}
-                        {hasMore ? (
-                            <div className="text-center mt-[14px]">
-                                <button
-                                    type="button"
-                                    className={GHOST_BTN}
-                                    disabled={loadingMore}
-                                    onClick={() => void fetchPage(page + 1, true)}
-                                >
-                                    {loadingMore ? '加载中...' : '加载更多'}
-                                </button>
-                            </div>
-                        ) : null}
-                    </div>
                 )}
+
+                {renderHistoryContent()}
             </div>
         </div>
     )

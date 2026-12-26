@@ -124,7 +124,6 @@ describe('security, file, album, scanner, and transcode pure utils', () => {
         expect(shouldTranscodeToMp3('/music/a.flac', TRANSCODE_SIZE_THRESHOLD_BYTES, true)).toBe(false)
         expect(shouldTranscodeToMp3('/music/a.flac', TRANSCODE_SIZE_THRESHOLD_BYTES + 1, false)).toBe(false)
         expect(shouldTranscodeToMp3('/music/a.mp3', TRANSCODE_SIZE_THRESHOLD_BYTES + 1, true)).toBe(false)
-        // Video containers transcode to audio-only MP3 regardless of 20MB threshold when transcode=1
         expect(shouldTranscodeToMp3('/music/mv.mp4', 5 * 1024 * 1024, true)).toBe(true)
         expect(shouldTranscodeToMp3('/music/mv.mkv', 1024, true)).toBe(true)
         expect(shouldTranscodeToMp3('/music/mv.mp4', 5 * 1024 * 1024, false)).toBe(false)
@@ -154,7 +153,6 @@ describe('security, file, album, scanner, and transcode pure utils', () => {
         expect(args).toContain('-vn')
         expect(args[args.length - 1]).toBe('pipe:1')
 
-        // FILO slot pool: job 1 & 2 stay running, job 3 evicts job 2 while keeping job 1
         const cancelled: string[] = []
         const pool = new FiloSlotPool<{ id: string; cancel: () => void }>(2)
         const j1 = { id: 'j1', cancel: () => cancelled.push('j1') }

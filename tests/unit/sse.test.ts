@@ -81,38 +81,32 @@ describe('sse & sseHub utils', () => {
             for (let i = 1; i <= 5; i++) {
                 hub.emitLog({ msg: `m${i}` })
             }
-            // Buffer holds IDs [3, 4, 5], latestLogId = 5
 
-            // Normal replay with no gap
-            const replay = hub.getSnapshot(3, 's1', 's1')
-            expect(replay).toEqual({
+            const replayWithoutGap = hub.getSnapshot(3, 's1', 's1')
+            expect(replayWithoutGap).toEqual({
                 logs: [{ id: 4, msg: 'm4' }, { id: 5, msg: 'm5' }],
                 reset: false,
                 truncated: false,
                 latestLogId: 5,
             })
 
-            // Replay with exact oldest boundary (afterId=2 -> next is 3, no gap)
-            const exact = hub.getSnapshot(2, 's1', 's1')
-            expect(exact.reset).toBe(false)
-            expect(exact.truncated).toBe(false)
-            expect(exact.logs.map(l => l.id)).toEqual([3, 4, 5])
+            const exactOldestBoundaryReplay = hub.getSnapshot(2, 's1', 's1')
+            expect(exactOldestBoundaryReplay.reset).toBe(false)
+            expect(exactOldestBoundaryReplay.truncated).toBe(false)
+            expect(exactOldestBoundaryReplay.logs.map(l => l.id)).toEqual([3, 4, 5])
 
-            // Replay where log #2 was evicted (afterId=1 -> oldest is 3 > 2 -> truncated)
-            const truncated = hub.getSnapshot(1, 's1', 's1')
-            expect(truncated.reset).toBe(false)
-            expect(truncated.truncated).toBe(true)
-            expect(truncated.logs.map(l => l.id)).toEqual([3, 4, 5])
+            const evictedGapReplay = hub.getSnapshot(1, 's1', 's1')
+            expect(evictedGapReplay.reset).toBe(false)
+            expect(evictedGapReplay.truncated).toBe(true)
+            expect(evictedGapReplay.logs.map(l => l.id)).toEqual([3, 4, 5])
 
-            // Future afterId triggers reset
-            const future = hub.getSnapshot(99, 's1', 's1')
-            expect(future.reset).toBe(true)
-            expect(future.truncated).toBe(false)
+            const futureAfterIdSnapshot = hub.getSnapshot(99, 's1', 's1')
+            expect(futureAfterIdSnapshot.reset).toBe(true)
+            expect(futureAfterIdSnapshot.truncated).toBe(false)
 
-            // Changed sessionId triggers reset
-            const sessionReset = hub.getSnapshot(4, 'old-session', 'new-session')
-            expect(sessionReset.reset).toBe(true)
-            expect(sessionReset.logs.map(l => l.id)).toEqual([3, 4, 5])
+            const changedSessionSnapshot = hub.getSnapshot(4, 'old-session', 'new-session')
+            expect(changedSessionSnapshot.reset).toBe(true)
+            expect(changedSessionSnapshot.logs.map(l => l.id)).toEqual([3, 4, 5])
         })
 
         it('throttles non-forced emitStatus and allows forced emits', () => {
@@ -127,8 +121,8 @@ describe('sse & sseHub utils', () => {
             })
 
             hub.emitStatus({ phase: 'run', done: 1 })
-            hub.emitStatus({ phase: 'run', done: 2 }) // throttled
-            hub.emitStatus({ phase: 'run', done: 3 }, true) // forced
+            hub.emitStatus({ phase: 'run', done: 2 })
+            hub.emitStatus({ phase: 'run', done: 3 }, true)
 
             expect(received).toHaveLength(2)
             expect(received[0].data).toEqual({ phase: 'run', done: 1 })
@@ -172,7 +166,6 @@ describe('sse & sseHub utils', () => {
             expect(onCloseA).not.toHaveBeenCalled()
             expect(onCloseB).toHaveBeenCalledTimes(1)
 
-            // After closeAll, further emits go nowhere
             hub.emitLog({ msg: 'after-close' })
             expect(eventsB).toHaveLength(3)
 

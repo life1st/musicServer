@@ -8,31 +8,27 @@ import { useMatch as TuseMatch } from 'react-router-dom'
 
 const defaultFavicon = require('../imgs/favicon.png')
 
-export const useFavicon = (href) =>  {
+const FAVICON_LINK_RELS = ['icon', 'shortcut icon', 'apple-touch-icon-precomposed']
+
+export const useFavicon = (href) => {
   const els = useRef<Element[]>([])
   useEffect(() => {
     if (!href) return
-    /* 
-      <link rel="apple-touch-icon-precomposed" href="./imgs/favicon.png">
-      <link rel="shortcut icon" href="./imgs/favicon.png" />
-      <link rel="icon" href="./imgs/favicon.png"> 
-    */
-  let elRels = ['icon', 'shortcut icon', 'apple-touch-icon-precomposed']
-  if (!els.current?.length) {
-    const eles = elRels.map(r => document.querySelector(`link[rel="${r}"]`)).map((el, i) => {
-      if (!el) {
-        const _el = document.createElement('link')
-        _el.setAttribute('rel', elRels[i])
-        document.head.appendChild(_el)
-        return _el
-      }
-      return el
+    if (!els.current?.length) {
+      const eles = FAVICON_LINK_RELS.map(rel => document.querySelector(`link[rel="${rel}"]`)).map((el, i) => {
+        if (!el) {
+          const _el = document.createElement('link')
+          _el.setAttribute('rel', FAVICON_LINK_RELS[i])
+          document.head.appendChild(_el)
+          return _el
+        }
+        return el
+      })
+      els.current = eles
+    }
+    els.current.map(el => {
+      el.setAttribute('href', href)
     })
-    els.current = eles
-  }
-  els.current.map(el => {
-    el.setAttribute('href', href)
-  })
   }, [href])
 }
 

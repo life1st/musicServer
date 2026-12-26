@@ -97,6 +97,62 @@ const ArtistMergeModal = ({
     }
   }
 
+  const renderCandidateList = () => {
+    if (loading) {
+      return <div className="py-10 text-center text-xs text-text-muted">加载歌手列表中...</div>
+    }
+    if (candidates.length === 0) {
+      const emptyMessage = query.trim() ? '未找到匹配的目标歌手' : '暂无其他可合并的目标歌手'
+      return <div className="py-10 text-center text-xs text-text-muted">{emptyMessage}</div>
+    }
+    return candidates.map(({ artist, similar }) => {
+      const isSelected = Boolean(selected && isSameWebArtist(selected, artist))
+      return (
+        <div
+          key={artist.artistId || artist.name}
+          onClick={() => {
+            if (submitting) return
+            setSelected(prev => (prev && isSameWebArtist(prev, artist) ? null : artist))
+          }}
+          className={cls(
+            'flex items-center gap-3 px-4 py-2.5 cursor-pointer transition-colors duration-120',
+            isSelected ? 'bg-surface-elevated' : 'hover:bg-surface-elevated/60',
+          )}
+        >
+          <ArtistAvatar
+            artist={artist}
+            className="w-10 h-10"
+            monogramTextClass="text-sm"
+          />
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm font-medium text-text truncate">{artist.name}</span>
+              {similar ? (
+                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-accent-soft text-accent shrink-0">
+                  相似
+                </span>
+              ) : null}
+            </div>
+            <p className="text-xs text-text-muted truncate mt-0.5">
+              {artist.songCount ?? 0} 首歌曲
+              {(artist.albumCount ?? 0) > 0 ? ` · ${artist.albumCount} 张专辑` : ''}
+              {artist.aliases && artist.aliases.length > 0
+                ? ` · 别名：${artist.aliases.join(' / ')}`
+                : ''}
+            </p>
+          </div>
+          <div className="w-6 flex items-center justify-center shrink-0">
+            {isSelected ? (
+              <svg className="w-5 h-5 text-success" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" />
+              </svg>
+            ) : null}
+          </div>
+        </div>
+      )
+    })
+  }
+
   return (
     <div
       className="fixed inset-0 z-[1100] bg-overlay backdrop-blur-[3px] flex items-end sm:items-center justify-center p-0 sm:p-4 box-border"
@@ -108,7 +164,6 @@ const ArtistMergeModal = ({
         className="w-full sm:max-w-[460px] max-h-[82vh] flex flex-col rounded-t-[var(--radius-lg)] sm:rounded-[var(--radius-lg)] bg-surface border border-border shadow-[var(--shadow-lg)] overflow-hidden"
         onClick={e => e.stopPropagation()}
       >
-        {/* Header */}
         <div className="flex items-center justify-between gap-3 px-4 py-3.5 border-b border-border shrink-0">
           <div className="min-w-0 flex-1">
             <p className="text-[15px] font-semibold text-text leading-tight">合并歌手</p>
@@ -157,7 +212,6 @@ const ArtistMergeModal = ({
           </div>
         </div>
 
-        {/* Search */}
         <div className="px-4 py-2.5 border-b border-border shrink-0">
           <input
             type="text"
@@ -170,62 +224,8 @@ const ArtistMergeModal = ({
           />
         </div>
 
-        {/* Candidate List */}
         <div className="flex-1 min-h-[220px] max-h-[420px] overflow-y-auto py-1">
-          {loading ? (
-            <div className="py-10 text-center text-xs text-text-muted">加载歌手列表中...</div>
-          ) : candidates.length === 0 ? (
-            <div className="py-10 text-center text-xs text-text-muted">
-              {query.trim() ? '未找到匹配的目标歌手' : '暂无其他可合并的目标歌手'}
-            </div>
-          ) : (
-            candidates.map(({ artist, similar }) => {
-              const isSelected = Boolean(selected && isSameWebArtist(selected, artist))
-              return (
-                <div
-                  key={artist.artistId || artist.name}
-                  onClick={() => {
-                    if (submitting) return
-                    setSelected(prev => (prev && isSameWebArtist(prev, artist) ? null : artist))
-                  }}
-                  className={cls(
-                    'flex items-center gap-3 px-4 py-2.5 cursor-pointer transition-colors duration-120',
-                    isSelected ? 'bg-surface-elevated' : 'hover:bg-surface-elevated/60',
-                  )}
-                >
-                  <ArtistAvatar
-                    artist={artist}
-                    className="w-10 h-10"
-                    monogramTextClass="text-sm"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-sm font-medium text-text truncate">{artist.name}</span>
-                      {similar ? (
-                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-accent-soft text-accent shrink-0">
-                          相似
-                        </span>
-                      ) : null}
-                    </div>
-                    <p className="text-xs text-text-muted truncate mt-0.5">
-                      {artist.songCount ?? 0} 首歌曲
-                      {(artist.albumCount ?? 0) > 0 ? ` · ${artist.albumCount} 张专辑` : ''}
-                      {artist.aliases && artist.aliases.length > 0
-                        ? ` · 别名：${artist.aliases.join(' / ')}`
-                        : ''}
-                    </p>
-                  </div>
-                  <div className="w-6 flex items-center justify-center shrink-0">
-                    {isSelected ? (
-                      <svg className="w-5 h-5 text-success" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" />
-                      </svg>
-                    ) : null}
-                  </div>
-                </div>
-              )
-            })
-          )}
+          {renderCandidateList()}
         </div>
       </div>
     </div>

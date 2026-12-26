@@ -67,7 +67,6 @@ const ArtistDetail = () => {
     void fetchDetail(false)
   }, [fetchDetail])
 
-  // Silently refresh when background merge/rebuild finishes
   useEffect(() => {
     if (artistRefreshKey > 0) {
       void fetchDetail(true)
@@ -149,63 +148,68 @@ const ArtistDetail = () => {
     setPlaying({ list, curIndex: idx })
   }
 
-  const menuNode = artist ? (
-    <div className="relative" ref={menuRef}>
-      <button
-        type="button"
-        onClick={() => setMenuOpen(v => !v)}
-        aria-label="更多操作"
-        title="更多操作"
-        className="w-9 h-9 rounded-full border-none bg-transparent text-text-secondary inline-flex items-center justify-center cursor-pointer transition-colors hover:bg-surface-elevated hover:text-text"
-      >
-        {refreshingCover ? (
-          <svg className="w-4 h-4 animate-spin text-accent" viewBox="0 0 24 24" fill="none">
-            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" />
-            <path className="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z" />
-          </svg>
-        ) : (
-          <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
-            <circle cx="5" cy="12" r="2" />
-            <circle cx="12" cy="12" r="2" />
-            <circle cx="19" cy="12" r="2" />
-          </svg>
+  const renderMenuNode = () => {
+    if (!artist) return null
+    return (
+      <div className="relative" ref={menuRef}>
+        <button
+          type="button"
+          onClick={() => setMenuOpen(v => !v)}
+          aria-label="更多操作"
+          title="更多操作"
+          className="w-9 h-9 rounded-full border-none bg-transparent text-text-secondary inline-flex items-center justify-center cursor-pointer transition-colors hover:bg-surface-elevated hover:text-text"
+        >
+          {refreshingCover ? (
+            <svg className="w-4 h-4 animate-spin text-accent" viewBox="0 0 24 24" fill="none">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" />
+              <path className="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z" />
+            </svg>
+          ) : (
+            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
+              <circle cx="5" cy="12" r="2" />
+              <circle cx="12" cy="12" r="2" />
+              <circle cx="19" cy="12" r="2" />
+            </svg>
+          )}
+        </button>
+        {menuOpen && (
+          <div className="absolute right-0 top-10 min-w-[160px] rounded-[var(--radius-md)] bg-surface border border-border shadow-[var(--shadow-md)] overflow-hidden z-30">
+            <button
+              type="button"
+              disabled={refreshingCover}
+              onClick={() => {
+                setMenuOpen(false)
+                void handleRefreshCover()
+              }}
+              className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] font-medium text-text bg-transparent border-none border-b border-border cursor-pointer transition-colors hover:bg-surface-elevated disabled:opacity-50"
+            >
+              <svg className="w-4 h-4 text-text-secondary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z" />
+              </svg>
+              <span>{refreshingCover ? '正在刷新头像...' : '刷新在线头像'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false)
+                setMergeOpen(true)
+              }}
+              className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] font-medium text-text bg-transparent border-none cursor-pointer transition-colors hover:bg-surface-elevated"
+            >
+              <svg className="w-4 h-4 text-text-secondary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="18" cy="18" r="3" />
+                <circle cx="6" cy="6" r="3" />
+                <path d="M6 21V9a9 9 0 0 0 9 9" />
+              </svg>
+              <span>合并歌手</span>
+            </button>
+          </div>
         )}
-      </button>
-      {menuOpen ? (
-        <div className="absolute right-0 top-10 min-w-[160px] rounded-[var(--radius-md)] bg-surface border border-border shadow-[var(--shadow-md)] overflow-hidden z-30">
-          <button
-            type="button"
-            disabled={refreshingCover}
-            onClick={() => {
-              setMenuOpen(false)
-              void handleRefreshCover()
-            }}
-            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] font-medium text-text bg-transparent border-none border-b border-border cursor-pointer transition-colors hover:bg-surface-elevated disabled:opacity-50"
-          >
-            <svg className="w-4 h-4 text-text-secondary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z" />
-            </svg>
-            <span>{refreshingCover ? '正在刷新头像...' : '刷新在线头像'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMenuOpen(false)
-              setMergeOpen(true)
-            }}
-            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] font-medium text-text bg-transparent border-none cursor-pointer transition-colors hover:bg-surface-elevated"
-          >
-            <svg className="w-4 h-4 text-text-secondary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="18" cy="18" r="3" />
-              <circle cx="6" cy="6" r="3" />
-              <path d="M6 21V9a9 9 0 0 0 9 9" />
-            </svg>
-            <span>合并歌手</span>
-          </button>
-        </div>
-      ) : null}
-    </div>
-  ) : null
+      </div>
+    )
+  }
+
+  const menuNode = renderMenuNode()
 
   if (loading && !artist) {
     return (
@@ -234,6 +238,50 @@ const ArtistDetail = () => {
         ? 'text-accent font-semibold border-accent'
         : 'font-medium text-text-secondary border-transparent hover:text-text'
     }`
+
+  const renderTabContent = () => {
+    if (loading && !detail) {
+      return <EndFix showLoading={true} hasMore={true} />
+    }
+    if (tab === 'albums') {
+      if (albums.length === 0) {
+        return (
+          <div className="text-center py-12 px-4 text-text-muted text-sm">
+            暂无主唱专辑（可查看全部歌曲或参与合唱）
+          </div>
+        )
+      }
+      return (
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-[14px] content-start items-start auto-rows-max pt-4 px-5 pb-10 overflow-auto flex-1">
+          {albums.map(alb => (
+            <div
+              key={alb.albumId}
+              className="cursor-pointer p-2 rounded-[var(--radius-md)] bg-surface border border-border transition-[transform,border-color] duration-160 ease-[ease] hover:-translate-y-0.5 hover:border-accent"
+              onClick={() => naviTo(ROUTES.ALBUM_DETAIL.replace(':albumId', alb.albumId))}
+            >
+              <Cover
+                src={`/file/album_cover/${alb.albumId}`}
+                disablePreview={true}
+                className="w-full aspect-square rounded-[var(--radius-sm)] object-cover bg-surface-elevated mb-2"
+              />
+              <p className="text-[13px] font-medium text-text overflow-hidden text-ellipsis whitespace-nowrap">{alb.name}</p>
+              {alb.year ? <p className="text-xs text-text-muted mt-0.5">{alb.year}</p> : null}
+            </div>
+          ))}
+        </div>
+      )
+    }
+    return (
+      <Songlist
+        list={activeSongs}
+        hasMore={false}
+        showLoading={false}
+        onItemClick={(_music, i) => handleItemClick(activeSongs, i)}
+        showAlbum={true}
+        showTrackNumber={false}
+      />
+    )
+  }
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-bg">
@@ -299,40 +347,7 @@ const ArtistDetail = () => {
         ) : null}
       </div>
 
-      {loading && !detail ? (
-        <EndFix showLoading={true} hasMore={true} />
-      ) : tab === 'albums' ? (
-        albums.length > 0 ? (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-[14px] content-start items-start auto-rows-max pt-4 px-5 pb-10 overflow-auto flex-1">
-            {albums.map(alb => (
-              <div
-                key={alb.albumId}
-                className="cursor-pointer p-2 rounded-[var(--radius-md)] bg-surface border border-border transition-[transform,border-color] duration-160 ease-[ease] hover:-translate-y-0.5 hover:border-accent"
-                onClick={() => naviTo(ROUTES.ALBUM_DETAIL.replace(':albumId', alb.albumId))}
-              >
-                <Cover
-                  src={`/file/album_cover/${alb.albumId}`}
-                  disablePreview={true}
-                  className="w-full aspect-square rounded-[var(--radius-sm)] object-cover bg-surface-elevated mb-2"
-                />
-                <p className="text-[13px] font-medium text-text overflow-hidden text-ellipsis whitespace-nowrap">{alb.name}</p>
-                {alb.year ? <p className="text-xs text-text-muted mt-0.5">{alb.year}</p> : null}
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="text-center py-12 px-4 text-text-muted text-sm">暂无主唱专辑（可查看全部歌曲或参与合唱）</div>
-        )
-      ) : (
-        <Songlist
-          list={activeSongs}
-          hasMore={false}
-          showLoading={false}
-          onItemClick={(_music, i) => handleItemClick(activeSongs, i)}
-          showAlbum={true}
-          showTrackNumber={false}
-        />
-      )}
+      {renderTabContent()}
 
       <ArtistMergeModal
         visible={mergeOpen}

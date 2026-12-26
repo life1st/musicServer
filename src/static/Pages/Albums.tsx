@@ -28,16 +28,20 @@ const Album = (props: IAlbum & {
     naviTo(ROUTES.ALBUM_DETAIL.replace(':albumId', albumId))
   }
   const styles = useMemo(() => {
-    const mpw = 12 * 2 + 4 * 2 // margin + padding
-    return width ? {
+    const cardMarginAndPaddingWidth = 12 * 2 + 4 * 2
+    if (!width) {
+      return { container: {}, cover: {} }
+    }
+    const contentWidth = width - cardMarginAndPaddingWidth
+    return {
       container: {
-        width: width - mpw,
+        width: contentWidth,
       },
-      cover:  {
-        width: width - mpw,
-        height: width - mpw
-      }
-    } : { container: {}, cover: {} }
+      cover: {
+        width: contentWidth,
+        height: contentWidth,
+      },
+    }
   }, [width])
  
   return (

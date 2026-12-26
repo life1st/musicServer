@@ -36,6 +36,8 @@ const HIGH_LATIN_RE = /[\u0080-\u00FF]/g
 const ADJACENT_HIGH_LATIN_RE = /[\u0080-\u00FF]{2,}/
 const REPLACEMENT_CHAR_RE = /\uFFFD/
 const EUROPEAN_DIACRITIC_SINGLE_RE = /[A-Za-z][\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF][A-Za-z]/
+const PARENTHESIZED_FEAT_RE = /[\(\[（【]\s*(?:feat\.?|ft\.?|featuring|with)\s+([^\)\]）】]+)[\)\]）】]/gi
+const MULTI_ARTIST_DELIMITER_RE = /\s*(?:;|；|、|／|\/|\s+(?:feat\.?|ft\.?|featuring|with|vs\.?|versus)\s+|\s+[&×+]\s+|(?<=[\u4e00-\u9fff\u3400-\u4dbf])&|&(?=[\u4e00-\u9fff\u3400-\u4dbf])|\s+[xX]\s+)\s*/i
 
 export const COMPILATION_DISPLAY_NAME = '群星'
 export const UNKNOWN_ARTIST_DISPLAY_NAME = '未知歌手'
@@ -199,10 +201,10 @@ const scoreDecodedCandidate = (decoded: string, encodingPriority: number): numbe
     return commonCjkCount * 3 + cjkCount * 2 - highLatinLeft * 4 + encodingPriority
 }
 
-/**
- * Attempts to repair legacy ID3v1/v2.3 tags where GBK/GB18030/Big5/Shift_JIS bytes
- * were mis-decoded as ISO-8859-1 (Latin-1).
- */
+const isLikelyEuropeanDiacriticName = (input: string): boolean => {
+    return !ADJACENT_HIGH_LATIN_RE.test(input) && EUROPEAN_DIACRITIC_SINGLE_RE.test(input)
+}
+
 export const tryRepairMojibake = (input: string): { value: string; repaired: boolean } => {
     if (!input || !isPureLatin1Range(input)) {
         return { value: input, repaired: false }
@@ -213,10 +215,7 @@ export const tryRepairMojibake = (input: string): { value: string; repaired: boo
         return { value: input, repaired: false }
     }
 
-    // Protect normal European diacritic names like "Céline Dion", "Björk", "Sigur Rós"
-    // where accented Latin letters appear singly inside ASCII words rather than in byte pairs.
-    const hasAdjacentHighBytes = ADJACENT_HIGH_LATIN_RE.test(input)
-    if (!hasAdjacentHighBytes && EUROPEAN_DIACRITIC_SINGLE_RE.test(input)) {
+    if (isLikelyEuropeanDiacriticName(input)) {
         return { value: input, repaired: false }
     }
 
@@ -317,6 +316,28 @@ const buildProtectedPatterns = (whitelist?: Set<string>): string[] => {
 
 const escapeRegex = (str: string): string => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+const maskProtectedArtists = (
+    input: string,
+    whitelist?: Set<string>,
+): { masked: string; placeholders: Map<string, string> } => {
+    const placeholders = new Map<string, string>()
+    let masked = input
+    const protectedList = buildProtectedPatterns(whitelist)
+    let placeholderIdx = 0
+
+    for (const entry of protectedList) {
+        if (!/[\/&×+x;、]/i.test(entry)) continue
+        const re = new RegExp(escapeRegex(entry), 'gi')
+        masked = masked.replace(re, (match) => {
+            const token = `__WL_${placeholderIdx++}__`
+            placeholders.set(token, match)
+            return token
+        })
+    }
+
+    return { masked, placeholders }
+}
+
 const splitSingleArtistString = (raw: string, whitelist?: Set<string>): string[] => {
     const trimmed = raw.trim()
     if (!trimmed) return []
@@ -329,32 +350,9 @@ const splitSingleArtistString = (raw: string, whitelist?: Set<string>): string[]
         return [trimmed]
     }
 
-    // Protect whitelisted group/band names containing "/", "&", "+", etc.
-    const placeholders = new Map<string, string>()
-    let working = trimmed
-    const protectedList = buildProtectedPatterns(whitelist)
-    let placeholderIdx = 0
-
-    for (const entry of protectedList) {
-        if (!/[\/&×+x;、]/i.test(entry)) continue
-        const re = new RegExp(escapeRegex(entry), 'gi')
-        working = working.replace(re, (match) => {
-            const token = `__WL_${placeholderIdx++}__`
-            placeholders.set(token, match)
-            return token
-        })
-    }
-
-    // Extract parenthesized feat./ft. credits: e.g. "周杰伦 (feat. 梁心颐)" -> "周杰伦 ; 梁心颐"
-    working = working.replace(
-        /[\(\[（【]\s*(?:feat\.?|ft\.?|featuring|with)\s+([^\)\]）】]+)[\)\]）】]/gi,
-        ' ; $1 ',
-    )
-
-    // Split on common multi-artist delimiters (also split CJK-adjacent '&' without spaces, e.g. "周杰伦&张惠妹")
-    const parts = working.split(
-        /\s*(?:;|；|、|／|\/|\s+(?:feat\.?|ft\.?|featuring|with|vs\.?|versus)\s+|\s+[&×+]\s+|(?<=[\u4e00-\u9fff\u3400-\u4dbf])&|&(?=[\u4e00-\u9fff\u3400-\u4dbf])|\s+[xX]\s+)\s*/i,
-    )
+    const { masked, placeholders } = maskProtectedArtists(trimmed, whitelist)
+    const normalizedFeat = masked.replace(PARENTHESIZED_FEAT_RE, ' ; $1 ')
+    const parts = normalizedFeat.split(MULTI_ARTIST_DELIMITER_RE)
 
     const result: string[] = []
     for (let part of parts) {

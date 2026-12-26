@@ -42,6 +42,28 @@ export interface RecommendationQueryOptions {
     now?: number
 }
 
+const TOP_PLAYED_RANGE_LABELS: Record<TopPlayedRange, string> = {
+    '7d': '近 7 天',
+    '30d': '近 30 天',
+    all: '全部历史',
+}
+
+function resolveSnapshotKey(
+    scene: RecommendationScene,
+    localDate: string,
+    slot: string,
+    range: TopPlayedRange
+): string {
+    switch (scene) {
+        case 'time_slot':
+            return `${localDate}_${slot}`
+        case 'top_played':
+            return `${localDate}_${range}`
+        default:
+            return localDate
+    }
+}
+
 function getDefaultLocalDate(now: number): string {
     const d = new Date(now)
     const y = d.getFullYear()
@@ -81,7 +103,7 @@ function getSceneMeta(scene: RecommendationScene, localHour: number, range: TopP
                 ttlMs: 12 * 60 * 60 * 1000,
             }
         case 'top_played': {
-            const rangeText = range === '7d' ? '近 7 天' : range === 'all' ? '全部历史' : '近 30 天'
+            const rangeText = TOP_PLAYED_RANGE_LABELS[range] ?? TOP_PLAYED_RANGE_LABELS['30d']
             return {
                 name: '最近常听',
                 description: `${rangeText}单曲循环与高完播热度榜`,
@@ -141,12 +163,7 @@ export class RecommendationsService {
 
         const meta = getSceneMeta(scene, localHour, range)
         const slotMeta = getTimeSlotMeta(localHour)
-        const snapshotKey =
-            scene === 'time_slot'
-                ? `${localDate}_${slotMeta.slot}`
-                : scene === 'top_played'
-                    ? `${localDate}_${range}`
-                    : localDate
+        const snapshotKey = resolveSnapshotKey(scene, localDate, slotMeta.slot, range)
 
         const [allMusics, pins] = await Promise.all([
             this.musicLoader(),

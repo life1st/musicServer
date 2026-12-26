@@ -46,6 +46,17 @@ export const safeDecode = (value: string): string => {
 
 export const makeAlbumFallbackCoverName = (albumId: string): string => `album_${albumId}.jpg`
 
+const resolveLoadedCoverSource = (
+    rawCoverSource: unknown,
+    cover?: string,
+): ArtistCoverSource => {
+    if (typeof rawCoverSource === 'string' && rawCoverSource) {
+        return rawCoverSource as ArtistCoverSource
+    }
+    if (!cover) return 'none'
+    return ALBUM_FALLBACK_COVER_RE.test(cover) ? 'album_fallback' : 'manual'
+}
+
 export const normalizeLoadedArtist = (item: unknown): Artist | null => {
     if (!item || typeof item !== 'object') return null
     const raw = item as Record<string, unknown>
@@ -61,11 +72,7 @@ export const normalizeLoadedArtist = (item: unknown): Artist | null => {
     const cover = typeof raw.cover === 'string' && raw.cover && raw.cover !== 'undefined' && raw.cover !== 'null'
         ? raw.cover
         : undefined
-    const coverSource: ArtistCoverSource = typeof raw.coverSource === 'string' && raw.coverSource
-        ? raw.coverSource as ArtistCoverSource
-        : cover
-            ? (ALBUM_FALLBACK_COVER_RE.test(cover) ? 'album_fallback' : 'manual')
-            : 'none'
+    const coverSource = resolveLoadedCoverSource(raw.coverSource, cover)
     const aliases: string[] | undefined = Array.isArray(raw.aliases)
         ? Array.from(new Set<string>(
             raw.aliases

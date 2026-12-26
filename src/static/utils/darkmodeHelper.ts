@@ -22,14 +22,13 @@ export const getStoredThemeMode = (): ThemeMode => {
     if (saved === 'system' || saved === 'light' || saved === 'dark') {
       return saved
     }
-    // 兼容旧版 darkreader 本地配置
     const legacyAuto = localStorage.getItem(LEGACY_AUTO_DARK_KEY)
     if (legacyAuto === '0') {
       const legacyDark = localStorage.getItem(LEGACY_IS_USING_DARK_KEY) === '1'
       return legacyDark ? 'dark' : 'light'
     }
   } catch {
-    // ignore storage errors
+    return 'system'
   }
   return 'system'
 }
@@ -38,7 +37,7 @@ export const saveThemeMode = (mode: ThemeMode): void => {
   try {
     localStorage.setItem(THEME_MODE_KEY, mode)
   } catch {
-    // ignore storage errors
+    return
   }
 }
 
@@ -48,7 +47,7 @@ export const getStoredDynamicCoverAccent = (): boolean => {
     if (saved === '0') return false
     if (saved === '1') return true
   } catch {
-    // ignore storage errors
+    return true
   }
   return true
 }
@@ -57,7 +56,7 @@ export const saveDynamicCoverAccent = (enabled: boolean): void => {
   try {
     localStorage.setItem(DYNAMIC_COVER_ACCENT_KEY, enabled ? '1' : '0')
   } catch {
-    // ignore storage errors
+    return
   }
 }
 
@@ -67,7 +66,7 @@ export const getStoredLosslessTranscode = (): boolean => {
     if (saved === '0') return false
     if (saved === '1') return true
   } catch {
-    // ignore storage errors
+    return true
   }
   return true
 }
@@ -76,14 +75,13 @@ export const saveLosslessTranscode = (enabled: boolean): void => {
   try {
     localStorage.setItem(LOSSLESS_TRANSCODE_KEY, enabled ? '1' : '0')
   } catch {
-    // ignore storage errors
+    return
   }
 }
 
 export const resolveTheme = (mode: ThemeMode): ResolvedTheme => {
   if (mode === 'dark') return 'dark'
   if (mode === 'light') return 'light'
-  // 默认跟随系统，无法检测时回退浅色
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
     if (mq && mq.matches) {

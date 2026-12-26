@@ -27,7 +27,6 @@ export const PRIMARY_GENRES = [
 export type PrimaryGenre = (typeof PRIMARY_GENRES)[number]
 
 export const SUB_GENRES = [
-    // Pop
     'mandopop',
     'cantopop',
     'mandopop_ballad',
@@ -40,7 +39,6 @@ export const SUB_GENRES = [
     'dance_pop',
     'art_pop',
     'guofeng',
-    // Rock & Metal
     'pop_rock',
     'indie_rock',
     'alt_rock',
@@ -52,7 +50,6 @@ export const SUB_GENRES = [
     'progressive_rock',
     'heavy_metal',
     'shoegaze',
-    // Folk, Country & Acoustic
     'chinese_folk',
     'indie_folk',
     'country_pop',
@@ -60,7 +57,6 @@ export const SUB_GENRES = [
     'acoustic_ballad',
     'singer_songwriter',
     'chamber_folk',
-    // R&B, Soul, Hip-Hop
     'contemporary_rnb',
     'neo_soul',
     'alt_rnb',
@@ -69,7 +65,6 @@ export const SUB_GENRES = [
     'melodic_rap',
     'jazz_rap',
     'funk',
-    // Electronic & Ambient
     'lofi',
     'house',
     'edm',
@@ -77,7 +72,6 @@ export const SUB_GENRES = [
     'downtempo',
     'ambient_electronic',
     'synthwave',
-    // Jazz, Classical, OST, ACG
     'smooth_jazz',
     'bossa_nova',
     'piano_solo',
@@ -165,16 +159,12 @@ export interface TrackSemanticsCore {
     subGenres: SubGenre[]
     moods: SemanticMood[]
     scenes: SemanticScene[]
-    /** 1 (very calm) to 5 (very intense) */
     energy: number
-    /** 1 (sad/dark) to 5 (bright/happy) */
     valence: number
-    /** 1 (very slow) to 5 (very fast) */
     tempo: number
     language: SemanticLanguage
     vocalType: VocalType
     era: SemanticEra
-    /** 0.0 to 1.0 self-assessed confidence from tagger */
     confidence: number
 }
 

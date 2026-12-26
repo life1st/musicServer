@@ -3,14 +3,11 @@ import path from 'path'
 import { performance } from 'perf_hooks'
 import { round, type BenchContext, type BenchResult } from './helpers'
 
-export async function runAudioBench(ctx: BenchContext): Promise<{
-    metaAndCover: BenchResult['metaAndCover'];
-    embeddedLyric: BenchResult['embeddedLyric'];
-    lyricStatSize: number;
-}> {
-    const { mode, musicFixtureDir, lyricFixturePath, reqTarget } = ctx
-
-    // 1. Audio Meta + MD5 + Cover Extraction
+async function benchMetaAndCoverExtraction(
+    ctx: BenchContext,
+    origReadFile: typeof fsPromises.readFile,
+): Promise<BenchResult['metaAndCover']> {
+    const { mode, musicFixtureDir, reqTarget } = ctx
     const { getMusicData } = reqTarget('src/utils/music')
     const { genCoverInfo } = reqTarget('src/utils/cover')
     const mp3Entries = (await fsPromises.readdir(musicFixtureDir))
@@ -18,11 +15,8 @@ export async function runAudioBench(ctx: BenchContext): Promise<{
         .sort()
         .map(f => path.join(musicFixtureDir, f))
 
-    const origReadFile = fsPromises.readFile.bind(fsPromises)
-    const origOpen = fsPromises.open.bind(fsPromises)
     let readFileCalls = 0
     let bytesRead = 0
-    let metaResult: BenchResult['metaAndCover']
 
     ;(fsPromises as any).readFile = async (...args: any[]) => {
         readFileCalls++
@@ -46,7 +40,7 @@ export async function runAudioBench(ctx: BenchContext): Promise<{
             }
         }
         const metaTotalMs = performance.now() - metaStart
-        metaResult = {
+        return {
             fileCount: mp3Entries.length,
             totalMs: round(metaTotalMs),
             avgMs: round(metaTotalMs / Math.max(1, mp3Entries.length)),
@@ -56,8 +50,14 @@ export async function runAudioBench(ctx: BenchContext): Promise<{
     } finally {
         ;(fsPromises as any).readFile = origReadFile
     }
+}
 
-    // 2. Embedded Lyric Extraction (10MB MP3 with ID3v2 USLT)
+async function benchEmbeddedLyricExtraction(
+    ctx: BenchContext,
+    origReadFile: typeof fsPromises.readFile,
+    origOpen: typeof fsPromises.open,
+): Promise<{ embeddedLyric: BenchResult['embeddedLyric']; lyricStatSize: number }> {
+    const { lyricFixturePath, reqTarget } = ctx
     const { extractEmbeddedLyric } = reqTarget('src/utils/lyrics/localSource')
     let lyricReadFileCalls = 0
     let lyricBytesRead = 0
@@ -91,28 +91,42 @@ export async function runAudioBench(ctx: BenchContext): Promise<{
         extraInfo: {},
     }
 
-    let lyricResult: BenchResult['embeddedLyric']
     try {
         const lyricStart = performance.now()
         for (let i = 0; i < lyricRuns; i++) {
             await extractEmbeddedLyric(lyricMusic)
         }
         const lyricTotalMs = performance.now() - lyricStart
-        lyricResult = {
-            runs: lyricRuns,
-            totalMs: round(lyricTotalMs),
-            avgMs: round(lyricTotalMs / lyricRuns),
-            bytesRead: lyricBytesRead,
-            readFileCalls: lyricReadFileCalls,
+        return {
+            embeddedLyric: {
+                runs: lyricRuns,
+                totalMs: round(lyricTotalMs),
+                avgMs: round(lyricTotalMs / lyricRuns),
+                bytesRead: lyricBytesRead,
+                readFileCalls: lyricReadFileCalls,
+            },
+            lyricStatSize: lyricStat.size,
         }
     } finally {
         ;(fsPromises as any).readFile = origReadFile
         ;(fsPromises as any).open = origOpen
     }
+}
+
+export async function runAudioBench(ctx: BenchContext): Promise<{
+    metaAndCover: BenchResult['metaAndCover'];
+    embeddedLyric: BenchResult['embeddedLyric'];
+    lyricStatSize: number;
+}> {
+    const origReadFile = fsPromises.readFile.bind(fsPromises)
+    const origOpen = fsPromises.open.bind(fsPromises)
+
+    const metaAndCover = await benchMetaAndCoverExtraction(ctx, origReadFile)
+    const { embeddedLyric, lyricStatSize } = await benchEmbeddedLyricExtraction(ctx, origReadFile, origOpen)
 
     return {
-        metaAndCover: metaResult,
-        embeddedLyric: lyricResult,
-        lyricStatSize: lyricStat.size,
+        metaAndCover,
+        embeddedLyric,
+        lyricStatSize,
     }
 }

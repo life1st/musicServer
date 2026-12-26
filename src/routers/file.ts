@@ -18,6 +18,7 @@ import {
 } from '../utils/transcode'
 
 const fileRoute = new Router()
+const COVER_CACHE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
 
 const MIME_BY_EXT: Record<string, string> = {
     '.mp3': 'audio/mpeg',
@@ -65,13 +66,13 @@ const parseByteRange = (rangeHeader: string, totalSize: number): { start: number
     return { start, end }
 }
 
-const bindStreamCleanup = (ctx: any, stream: ReturnType<typeof createReadStream>) => {
+const bindResponseStreamCleanup = (ctx: any, stream: ReturnType<typeof createReadStream>) => {
     const cleanup = () => {
         if (!stream.destroyed) stream.destroy()
     }
-    // Use ctx.res 'close' (not ctx.req 'close', which fires immediately after GET headers in Node 16+)
-    ctx.res.once('close', cleanup)
-    ctx.res.once('error', cleanup)
+    const response = ctx.res
+    response.once('close', cleanup)
+    response.once('error', cleanup)
     stream.once('error', cleanup)
 }
 
@@ -188,7 +189,7 @@ const musicFileHandler = async ctx => {
         }
 
         const stream = createReadStream(targetPath, { start, end })
-        bindStreamCleanup(ctx, stream)
+        bindResponseStreamCleanup(ctx, stream)
         ctx.body = stream
         return
     }
@@ -200,7 +201,7 @@ const musicFileHandler = async ctx => {
     }
 
     const stream = createReadStream(targetPath)
-    bindStreamCleanup(ctx, stream)
+    bindResponseStreamCleanup(ctx, stream)
     ctx.body = stream
 }
 
@@ -211,9 +212,9 @@ const albumCoverFileHandler = async ctx => {
         ctx.status = 404
         return
     }
-    bindStreamCleanup(ctx, stream)
+    bindResponseStreamCleanup(ctx, stream)
     ctx.set('content-type', 'image/jpeg')
-    ctx.set('Cache-Control', `max-age=${7 * 24 * 60 * 60}`) // sec
+    ctx.set('Cache-Control', `max-age=${COVER_CACHE_MAX_AGE_SECONDS}`)
     ctx.body = stream
 }
 
@@ -228,9 +229,9 @@ fileRoute
         ctx.status = 404
         return
     }
-    bindStreamCleanup(ctx, stream)
+    bindResponseStreamCleanup(ctx, stream)
     ctx.set('content-type', 'image/jpeg')
-    ctx.set('Cache-Control', `max-age=${7 * 24 * 60 * 60}`) // sec
+    ctx.set('Cache-Control', `max-age=${COVER_CACHE_MAX_AGE_SECONDS}`)
     ctx.body = stream
 })
 .post('/cover', async ctx => {

@@ -15,7 +15,7 @@ describe('coverColor utils', () => {
         expect(clamp(42, 0, 10)).toBe(10)
     })
 
-    it('rgbToHsl and hslToRgb round-trip accurately across primary and neutral colors', () => {
+    it('rgbToHsl and hslToRgb round-trip accurately and wrap out-of-range hue modulo 360', () => {
         const samples = [
             { r: 255, g: 0, b: 0 },
             { r: 0, g: 255, b: 0 },
@@ -33,7 +33,6 @@ describe('coverColor utils', () => {
             expect(Math.abs(back.g - rgb.g)).toBeLessThanOrEqual(1)
             expect(Math.abs(back.b - rgb.b)).toBeLessThanOrEqual(1)
         }
-        // Negative / overflow hue wraps modulo 360
         expect(hslToRgb(-120, 1, 0.5)).toEqual(hslToRgb(240, 1, 0.5))
         expect(hslToRgb(480, 1, 0.5)).toEqual(hslToRgb(120, 1, 0.5))
     })
@@ -52,7 +51,6 @@ describe('coverColor utils', () => {
         expect(vibrant.darkAccentSoft).toMatch(/^rgba\(\d+, \d+, \d+, 0\.16\)$/)
         expect(vibrant.lightAccentSoft).toMatch(/^rgba\(\d+, \d+, \d+, 0\.12\)$/)
 
-        // Neutral gray keeps low saturation within [0.08, 0.18]
         const gray = deriveDynamicAccentTokens({ r: 120, g: 120, b: 120 })
         const darkGrayRgb = {
             r: parseInt(gray.darkAccent.slice(1, 3), 16),
@@ -64,7 +62,6 @@ describe('coverColor utils', () => {
         expect(graySat).toBeLessThanOrEqual(0.19)
         expect(grayLight).toBeCloseTo(0.6, 1)
 
-        // Pure black / pure white extremes still produce valid readable hex tokens
         const black = deriveDynamicAccentTokens({ r: 0, g: 0, b: 0 })
         const white = deriveDynamicAccentTokens({ r: 255, g: 255, b: 255 })
         expect(black.darkAccent).toMatch(/^#[0-9a-f]{6}$/)

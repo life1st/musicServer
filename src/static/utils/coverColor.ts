@@ -85,9 +85,6 @@ const setCache = (key: string, value: RGB | null) => {
   colorCache.set(key, value)
 }
 
-/**
- * 24-hue 分桶 + 邻域聚类主色提取（对齐 music-app 封面取色思路）
- */
 export const extractCoverDominantRgb = (imgNode: HTMLImageElement | null): RGB | null => {
   if (!imgNode) return null
   const src = imgNode.currentSrc || imgNode.src || ''
@@ -155,26 +152,25 @@ export const extractCoverDominantRgb = (imgNode: HTMLImageElement | null): RGB |
       bucket.bSum += b * weight
     }
 
-    // 邻域 3 桶加权聚合选主色相簇
-    let bestIdx = -1
-    let bestScore = 0
+    let bestClusterIdx = -1
+    let bestClusterScore = 0
     for (let i = 0; i < BUCKET_COUNT; i++) {
       const prev = buckets[(i - 1 + BUCKET_COUNT) % BUCKET_COUNT].weight
       const curr = buckets[i].weight
       const next = buckets[(i + 1) % BUCKET_COUNT].weight
       const score = curr + 0.5 * (prev + next)
-      if (score > bestScore) {
-        bestScore = score
-        bestIdx = i
+      if (score > bestClusterScore) {
+        bestClusterScore = score
+        bestClusterIdx = i
       }
     }
 
     let result: RGB | null = null
-    if (bestIdx >= 0 && bestScore > 0) {
+    if (bestClusterIdx >= 0 && bestClusterScore > 0) {
       const indices = [
-        (bestIdx - 1 + BUCKET_COUNT) % BUCKET_COUNT,
-        bestIdx,
-        (bestIdx + 1) % BUCKET_COUNT,
+        (bestClusterIdx - 1 + BUCKET_COUNT) % BUCKET_COUNT,
+        bestClusterIdx,
+        (bestClusterIdx + 1) % BUCKET_COUNT,
       ]
       let totalW = 0
       let rSum = 0
@@ -182,7 +178,7 @@ export const extractCoverDominantRgb = (imgNode: HTMLImageElement | null): RGB |
       let bSum = 0
       for (const idx of indices) {
         const b = buckets[idx]
-        const factor = idx === bestIdx ? 1 : 0.45
+        const factor = idx === bestClusterIdx ? 1 : 0.45
         totalW += b.weight * factor
         rSum += b.rSum * factor
         gSum += b.gSum * factor

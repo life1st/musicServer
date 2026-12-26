@@ -80,9 +80,7 @@ export const writeCachedLyric = async (
     } catch (err) {
         try {
             await fs.unlink(tmpPath)
-        } catch {
-            // ignore cleanup failure
-        }
+        } catch {}
         throw err
     }
 }

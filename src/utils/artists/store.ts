@@ -50,7 +50,6 @@ export const loadArtistStore = async (params: {
                     .map(item => normalizeLoadedArtist(item))
                     .filter((item): item is Artist => item !== null)
 
-                // Seed overrides from existing manual/online/local covers if overrides file wasn't created yet
                 for (const artist of artists) {
                     const hasCustomCover = Boolean(
                         artist.cover &&
@@ -138,8 +137,8 @@ export const writeArtistStoreAtomic = async (params: {
         await fs.writeFile(tmpOverridesPath, overridesPayload, { encoding: 'utf-8' })
         await fs.rename(tmpOverridesPath, overridesPath)
     } catch (err) {
-        try { await fs.unlink(tmpStorePath) } catch { /* ignore */ }
-        try { await fs.unlink(tmpOverridesPath) } catch { /* ignore */ }
+        try { await fs.unlink(tmpStorePath) } catch {}
+        try { await fs.unlink(tmpOverridesPath) } catch {}
         console.warn('[artists] failed to save artist store:', err)
     }
 }

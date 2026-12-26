@@ -28,10 +28,14 @@ export const formatSseFrame = (ev: SseFrame): string => {
     return `${lines.join('\n')}\n\n`
 }
 
+const pickNonEmptyString = (primary: unknown, fallback: unknown): string => {
+    if (typeof primary === 'string' && primary.trim()) return primary.trim()
+    if (typeof fallback === 'string') return fallback.trim()
+    return ''
+}
+
 export const parseAfterId = (rawHeader: unknown, rawQuery: unknown): number => {
-    const candidate = typeof rawHeader === 'string' && rawHeader.trim()
-        ? rawHeader.trim()
-        : (typeof rawQuery === 'string' ? rawQuery.trim() : '')
+    const candidate = pickNonEmptyString(rawHeader, rawQuery)
     if (!candidate) return 0
     const parsed = Number.parseInt(candidate, 10)
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 0

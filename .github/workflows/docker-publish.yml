@@ -37,7 +37,7 @@ jobs:
         run: pnpm i --frozen-lockfile
 
       - name: Typecheck and test
-        run: pnpm run typecheck && pnpm run test
+        run: pnpm run lint && pnpm run typecheck && pnpm run test
 
       - name: Install cosign
         if: github.event_name != 'pull_request'

@@ -46,11 +46,13 @@ const server = app.listen(PORT, () => {
     console.log(`app run@http://localhost:${PORT}`)
 })
 
-// Avoid premature 5s keep-alive resets behind reverse proxies (e.g. Nginx 60s)
-// and prevent Node 18+/20 default requestTimeout from cutting off long audio streams.
-server.keepAliveTimeout = 65_000
-server.headersTimeout = 66_000
-server.requestTimeout = 0
+const REVERSE_PROXY_KEEP_ALIVE_TIMEOUT_MS = 65_000
+const REVERSE_PROXY_HEADERS_TIMEOUT_MS = 66_000
+const DISABLE_LONG_STREAM_REQUEST_TIMEOUT_MS = 0
+
+server.keepAliveTimeout = REVERSE_PROXY_KEEP_ALIVE_TIMEOUT_MS
+server.headersTimeout = REVERSE_PROXY_HEADERS_TIMEOUT_MS
+server.requestTimeout = DISABLE_LONG_STREAM_REQUEST_TIMEOUT_MS
 
 const rawScanIntervalMin = process.env.MUSIC_SERVER_SCAN_INTERVAL_MIN
 const scanIntervalMin = rawScanIntervalMin ? Number.parseInt(rawScanIntervalMin, 10) : 0

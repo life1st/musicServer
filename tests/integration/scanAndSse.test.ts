@@ -119,16 +119,15 @@ describe('scanDirectoryTree, library.runScan, and onEvent integration', () => {
 
         coverCalls.length = 0
 
-        // 1. Initial scan (serial in-process)
-        const s1 = await library.runScan({ musicDir: scanRoot, workerCount: 1, pruneMissing: true })
-        expect(s1.isScanning).toBe(false)
-        expect(s1.phase).toBe('idle')
-        expect(s1.discovered).toBe(2)
-        expect(s1.added).toBe(2)
-        expect(s1.updated).toBe(0)
-        expect(s1.skipped).toBe(0)
-        expect(s1.failed).toBe(0)
-        expect(s1.pruned).toBe(0)
+        const initialScan = await library.runScan({ musicDir: scanRoot, workerCount: 1, pruneMissing: true })
+        expect(initialScan.isScanning).toBe(false)
+        expect(initialScan.phase).toBe('idle')
+        expect(initialScan.discovered).toBe(2)
+        expect(initialScan.added).toBe(2)
+        expect(initialScan.updated).toBe(0)
+        expect(initialScan.skipped).toBe(0)
+        expect(initialScan.failed).toBe(0)
+        expect(initialScan.pruned).toBe(0)
 
         expect(coverCalls).toEqual([mp3Path])
         const [song1] = await libraryModel.getMusicBy({ path: mp3Path })
@@ -138,26 +137,23 @@ describe('scanDirectoryTree, library.runScan, and onEvent integration', () => {
         expect(song2?.title).toBe('Scan Two')
         expect(song2?.coverUrl).toBeUndefined()
 
-        // 2. Incremental rescan skips both unchanged tracks
-        const s2 = await library.runScan({ musicDir: scanRoot, workerCount: 1, pruneMissing: true })
-        expect(s2.discovered).toBe(2)
-        expect(s2.added).toBe(0)
-        expect(s2.updated).toBe(0)
-        expect(s2.skipped).toBe(2)
-        expect(s2.pruned).toBe(0)
+        const incrementalScan = await library.runScan({ musicDir: scanRoot, workerCount: 1, pruneMissing: true })
+        expect(incrementalScan.discovered).toBe(2)
+        expect(incrementalScan.added).toBe(0)
+        expect(incrementalScan.updated).toBe(0)
+        expect(incrementalScan.skipped).toBe(2)
+        expect(incrementalScan.pruned).toBe(0)
 
-        // 3. Modified track triggers update
         await fs.writeFile(flacPath, makeFlac('Scan Two Modified', 'ArtistB', 'AlbumB'))
         const future = new Date(Date.now() + 5000)
         await fs.utimes(flacPath, future, future)
-        const s3 = await library.runScan({ musicDir: scanRoot, workerCount: 1, pruneMissing: true })
-        expect(s3.updated).toBe(1)
-        expect(s3.skipped).toBe(1)
-        expect(s3.added).toBe(0)
+        const modifiedScan = await library.runScan({ musicDir: scanRoot, workerCount: 1, pruneMissing: true })
+        expect(modifiedScan.updated).toBe(1)
+        expect(modifiedScan.skipped).toBe(1)
+        expect(modifiedScan.added).toBe(0)
         const [song2Updated] = await libraryModel.getMusicBy({ path: flacPath })
         expect(song2Updated?.title).toBe('Scan Two Modified')
 
-        // 4. Auto-prune historical ignored records even when pruneMissing=false
         const hiddenPath = path.join(albumADir, '._hidden.mp3')
         const eaPath = path.join(scanRoot, '@eaDir', 'skip.mp3')
         const missingNormalPath = path.join(scanRoot, 'MissingNormal', 'gone.mp3')
@@ -166,25 +162,23 @@ describe('scanDirectoryTree, library.runScan, and onEvent integration', () => {
             { id: 'ea-1', path: eaPath, title: 'skip', artist: 'X', album: 'A', genre: '', size: 10, extraInfo: {} },
             { id: 'miss-1', path: missingNormalPath, title: 'Gone', artist: 'X', album: 'M', genre: '', size: 10, extraInfo: {} },
         ])
-        const sIgnore = await library.runScan({ musicDir: scanRoot, workerCount: 1, pruneMissing: false })
-        expect(sIgnore.pruned).toBe(2)
+        const ignorePruneScan = await library.runScan({ musicDir: scanRoot, workerCount: 1, pruneMissing: false })
+        expect(ignorePruneScan.pruned).toBe(2)
         expect(await libraryModel.getMusicBy({ path: hiddenPath })).toHaveLength(0)
         expect(await libraryModel.getMusicBy({ path: eaPath })).toHaveLength(0)
         expect(await libraryModel.getMusicBy({ path: missingNormalPath })).toHaveLength(1)
         await libraryModel.deleteMusic('miss-1', { saveToDel: false })
 
-        // 5. Prune missing track and empty album
         const albumBId = song2Updated?.albumId
         expect(albumBId).toBeTruthy()
         await fs.unlink(flacPath)
-        const s4 = await library.runScan({ musicDir: scanRoot, workerCount: 1, pruneMissing: true })
-        expect(s4.pruned).toBe(1)
-        expect(s4.skipped).toBe(1)
+        const missingPruneScan = await library.runScan({ musicDir: scanRoot, workerCount: 1, pruneMissing: true })
+        expect(missingPruneScan.pruned).toBe(1)
+        expect(missingPruneScan.skipped).toBe(1)
         expect(await libraryModel.getMusicBy({ path: flacPath })).toHaveLength(0)
         expect(await libraryModel.getDeletedMusic({ path: flacPath })).toBeNull()
         expect(await albumModel.getAlbum(albumBId!)).toBeNull()
 
-        // 6. Fast pruneOnly mode
         const newUnparsedPath = path.join(albumADir, 'new-unparsed.mp3')
         await fs.writeFile(newUnparsedPath, ID3.write({ title: 'Should Not Parse', artist: 'ArtistA', album: 'AlbumA' }, Buffer.alloc(512, 0x11)))
         const rawDbPath = path.join(scanRoot, 'ArtistA', 'raw', 'old-raw.flac')
@@ -193,17 +187,16 @@ describe('scanDirectoryTree, library.runScan, and onEvent integration', () => {
             { id: 'raw-1', path: rawDbPath, title: 'Raw Track', artist: 'ArtistA', album: 'A', genre: '', size: 10, extraInfo: {} },
             { id: 'miss-2', path: missingPruneOnlyPath, title: 'Gone 2', artist: 'ArtistA', album: 'A', genre: '', size: 10, extraInfo: {} },
         ])
-        const sPruneOnly = await library.runScan({ musicDir: scanRoot, pruneOnly: true })
-        expect(sPruneOnly.queued).toBe(0)
-        expect(sPruneOnly.added).toBe(0)
-        expect(sPruneOnly.updated).toBe(0)
-        expect(sPruneOnly.pruned).toBe(2)
+        const pruneOnlyScan = await library.runScan({ musicDir: scanRoot, pruneOnly: true })
+        expect(pruneOnlyScan.queued).toBe(0)
+        expect(pruneOnlyScan.added).toBe(0)
+        expect(pruneOnlyScan.updated).toBe(0)
+        expect(pruneOnlyScan.pruned).toBe(2)
         expect(await libraryModel.getMusicBy({ path: rawDbPath })).toHaveLength(0)
         expect(await libraryModel.getMusicBy({ path: missingPruneOnlyPath })).toHaveLength(0)
         expect(await libraryModel.getMusicBy({ path: newUnparsedPath })).toHaveLength(0)
         await fs.unlink(newUnparsedPath)
 
-        // 7. No-op removeMusicFromAlbum returns false, bulkRemoveMusicFromAlbums removes in one pass
         await albumModel.updateAlbum({
             albumInfo: { albumId: 'alb-bulk-rm', name: 'Bulk', artist: 'T', musicIds: ['x1', 'x2', 'x3'] },
         })

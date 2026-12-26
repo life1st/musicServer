@@ -164,9 +164,7 @@ export const lrclibProvider: LyricProvider = {
                 if (typeof data?.plainLyrics === 'string' && data.plainLyrics.trim()) {
                     fallbackPlain = data.plainLyrics
                 }
-            } catch {
-                // Fall through to search endpoint
-            }
+            } catch {}
         }
 
         const results = await lrclibProvider.search(normalized)
@@ -251,6 +249,12 @@ export const fetchNeteaseLyricById = async (id: string | number): Promise<string
     return result.lyric
 }
 
+const extractNeteaseErrorMessage = (data: { msg?: unknown; message?: unknown } | undefined): string => {
+    if (typeof data?.msg === 'string') return data.msg
+    if (typeof data?.message === 'string') return data.message
+    return ''
+}
+
 const searchNeteaseWithDiag = async (
     query: LyricQuery,
 ): Promise<{ items: LyricSearchResult[]; diagnostic: LyricProviderDiagnostic }> => {
@@ -286,11 +290,7 @@ const searchNeteaseWithDiag = async (
         })
         const providerCode = typeof data?.code === 'number' ? data.code : undefined
         if (providerCode !== undefined && providerCode !== 200) {
-            const msg = typeof data?.msg === 'string'
-                ? data.msg
-                : typeof data?.message === 'string'
-                    ? data.message
-                    : ''
+            const msg = extractNeteaseErrorMessage(data)
             const detail = `netease search code=${providerCode}${msg ? ` msg=${msg}` : ''}`
             console.warn('[lyrics][netease] search error code:', { keyword, detail })
             return {

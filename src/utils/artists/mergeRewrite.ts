@@ -6,10 +6,6 @@ export interface TrackArtistRewritePlan {
     nextAlbumArtist?: string;
 }
 
-/**
- * Builds normalized key set for all names that belong to the source artist
- * (its primary name plus any existing aliases).
- */
 export const buildSourceArtistKeySet = (
     sourceName: string,
     sourceAliases?: string[],
@@ -29,11 +25,6 @@ export const buildSourceArtistKeySet = (
     return keys
 }
 
-/**
- * Rewrites a raw artist / albumArtist tag string by replacing any artist credit
- * that matches `sourceKeys` with `targetName`, preserving collaborating artists
- * and deduplicating case/normalization equivalents.
- */
 export const rewriteArtistCreditString = (
     rawValue: string | undefined,
     sourceKeys: Set<string>,
@@ -79,12 +70,6 @@ export const rewriteArtistCreditString = (
     }
 }
 
-/**
- * Computes whether a track's artist / albumArtist tags need to be rewritten
- * when merging a source artist into a target artist.
- * Prefers `track.artists` when multiple artists are parsed (e.g. ID3v2.3 TPE1
- * where `common.artist` only keeps the first performer).
- */
 export const computeTrackArtistRewrite = (
     track: { artist?: string; artists?: string[]; albumArtist?: string },
     sourceKeys: Set<string>,

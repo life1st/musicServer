@@ -20,6 +20,29 @@ interface StatusHeaderProps {
   onCancelAutoTag: () => void
 }
 
+const getAutoTagStatusDescription = (status: AutoTagJobStatus): string => {
+  if (status.phase === 'running') {
+    return status.lastMessage || `正在处理 ${status.completedBatches} / ${status.totalBatches} 批...`
+  }
+  if (status.lastMessage) {
+    return status.lastMessage
+  }
+  if (status.configured) {
+    return '默认仅处理无标签与元数据变更曲目，不覆盖人工锁定标签'
+  }
+  return '服务端未配置 LLM_API_KEY，可通过 Agent 手动维护或配置环境变量后使用'
+}
+
+const getAutoTagButtonLabel = (
+  triggeringAutoTag: boolean,
+  statsData: SemanticStatsResponse['stats'] | null
+): string => {
+  if (triggeringAutoTag) return '启动中...'
+  const pendingCount = statsData ? statsData.untaggedTracks + statsData.staleTracks : 0
+  if (pendingCount > 0) return `AI 补齐标签 (${pendingCount})`
+  return 'AI 补齐标签'
+}
+
 export const StatusHeader: React.FC<StatusHeaderProps> = ({
   statsData,
   autoTagStatus,
@@ -72,14 +95,7 @@ export const StatusHeader: React.FC<StatusHeaderProps> = ({
               {autoTagStatus.model ? ` · ${autoTagStatus.model}` : ''}
             </div>
             <div className="text-[12px] text-text-secondary mt-0.5">
-              {autoTagStatus.phase === 'running'
-                ? autoTagStatus.lastMessage ||
-                  `正在处理 ${autoTagStatus.completedBatches} / ${autoTagStatus.totalBatches} 批...`
-                : autoTagStatus.lastMessage
-                  ? autoTagStatus.lastMessage
-                  : autoTagStatus.configured
-                    ? '默认仅处理无标签与元数据变更曲目，不覆盖人工锁定标签'
-                    : '服务端未配置 LLM_API_KEY，可通过 Agent 手动维护或配置环境变量后使用'}
+              {getAutoTagStatusDescription(autoTagStatus)}
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -98,11 +114,7 @@ export const StatusHeader: React.FC<StatusHeaderProps> = ({
                 disabled={triggeringAutoTag}
                 onClick={onStartAutoTag}
               >
-                {triggeringAutoTag
-                  ? '启动中...'
-                  : statsData && statsData.untaggedTracks + statsData.staleTracks > 0
-                    ? `AI 补齐标签 (${statsData.untaggedTracks + statsData.staleTracks})`
-                    : 'AI 补齐标签'}
+                {getAutoTagButtonLabel(triggeringAutoTag, statsData)}
               </button>
             )}
           </div>

@@ -21,7 +21,7 @@ export function mountModal<T = any>(
     try {
       root.unmount()
     } catch {
-      // ignore double unmount
+      void 0
     }
     if (container.parentNode) {
       container.parentNode.removeChild(container)

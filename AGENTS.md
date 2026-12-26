@@ -7,6 +7,7 @@
 ## 1. 文件体量与模块化红线
 
 - **硬上限：单文件 ≤ 500 行**：覆盖 `src/`、`scripts/`、`tests/`、`build/`、`app.ts` 下所有 `.ts` / `.tsx` 文件（> 400 行触发软警告），由 `pnpm run check:size`（[checkFileSize.mjs](scripts/checkFileSize.mjs)）强制校验。
+- **禁止连续/嵌套三元判断**：严禁在代码中出现连续或嵌套三元表达式（如 `a ? b : c ? d : e` 或 `a ? (b ? c : d) : e`），统一由 `pnpm run lint`（[checkLint.mjs](scripts/checkLint.mjs)）基于 TypeScript AST 强制拦截；多分支逻辑必须使用早返回辅助函数、查找表（`Record`）、`switch` 或局部 `render*` 函数表达。
 - **纯函数与副作用分离**：将纯计算逻辑（解析、归一化、格式化、打分、映射、清理候选计算等）抽离到无 IO 依赖的独立文件（`helpers.ts`、`formatters.ts`、`mappers.ts`、`prune.ts` 等），确保可在毫秒级运行单元测试。
 - **目录 Barrel 拆分规范**：模块接近 350–400 行时，拆分为同名目录 + 职责单一的子文件 + `index.ts` 统一 re-export 对外 API。拆分后**必须删除原 `foo.ts`**，防止 TypeScript / Node / Parcel 解析优先级遮蔽 `foo/index.ts`。
 - **公共工具单一来源（禁止重复造轮子）**：
@@ -70,9 +71,10 @@
 ### 提交前全量门禁
 每次 commit 前必须通过以下全部检查：
 ```bash
-pnpm run check:size && pnpm run typecheck && pnpm run test && pnpm run build && pnpm run build-fe
+pnpm run check:size && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build && pnpm run build-fe
 ```
 - `check:size`：0 个文件 > 500 行
+- `lint`：0 处连续/嵌套三元表达式
 - `typecheck`：0 个 TypeScript 错误
 - `test`：全部单元测试与集成测试通过
 - `pnpm audit --prod`：保持生产依赖 0 漏洞

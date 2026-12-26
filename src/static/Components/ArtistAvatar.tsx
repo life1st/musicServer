@@ -14,17 +14,25 @@ interface ArtistAvatarProps {
   previewable?: boolean;
 }
 
+const resolveArtistAvatarSrc = (
+  artist: Pick<WebArtistItem, 'cover' | 'fallbackAlbumId'>,
+): string => {
+  if (artist.cover) {
+    return `/file/artist_cover/${encodeURIComponent(artist.cover)}`
+  }
+  if (artist.fallbackAlbumId) {
+    return `/file/album_cover/${encodeURIComponent(artist.fallbackAlbumId)}`
+  }
+  return ''
+}
+
 const ArtistAvatar = ({
   artist,
   className = 'w-12 h-12',
   monogramTextClass = 'text-base',
   previewable = false,
 }: ArtistAvatarProps) => {
-  const src = artist.cover
-    ? `/file/artist_cover/${encodeURIComponent(artist.cover)}`
-    : artist.fallbackAlbumId
-      ? `/file/album_cover/${encodeURIComponent(artist.fallbackAlbumId)}`
-      : ''
+  const src = resolveArtistAvatarSrc(artist)
 
   if (src) {
     return (

@@ -84,12 +84,6 @@ export interface ParsedUserTokenEntry {
     token: string
 }
 
-/**
- * 解析 MUSIC_SERVER_USER_TOKENS 环境变量。
- * 支持两种格式：
- * 1) 逗号分隔: "alice:tok_a,bob:tok_b" 或 "alice|Alice:tok_a"
- * 2) JSON 对象: '{"alice":"tok_a","bob":"tok_b"}'
- */
 export function parseUserTokensEnv(raw?: string): ParsedUserTokenEntry[] {
     if (!raw || !raw.trim()) return []
     const trimmed = raw.trim()
@@ -178,7 +172,6 @@ export function normalizePlayEventInput(
         ? Math.max(0, Math.min(24 * 60 * 60 * 1000, Math.round(raw.trackDurationMs as number)))
         : 0
 
-    // 丢弃 < 3s 且非自然播完的误触/快速切歌噪音
     if (playedMs < MIN_RECORDABLE_PLAY_MS && endReason !== 'completed') {
         return { status: 'ignored', clientEventId, reason: 'below_min_play_ms' }
     }

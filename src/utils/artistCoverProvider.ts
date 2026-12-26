@@ -8,7 +8,6 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 export const COVER_MISS_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000
 const CJK_RE = /[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/
 
-// Known NetEase Cloud Music default placeholder avatar IDs
 const NETEASE_PLACEHOLDER_PATTERNS = [
     '5639395138885805',
     '109951165434255510',

@@ -4,13 +4,9 @@ import { getDir } from '../../src/utils/file'
 import { stripJsonFences } from '../../src/controller/semanticsTagger'
 import type { SemanticExportPayload } from '../../src/types/semantics'
 
-export function parseRawTaggedItems(fileContent: string): Array<Record<string, unknown>> {
-    const trimmed = stripJsonFences(fileContent)
-    if (!trimmed) return []
-
-    // Try full JSON first (supports { items: [...] }, [...], or single object)
+function tryParseFullJsonItems(content: string): Array<Record<string, unknown>> | null {
     try {
-        const parsed = JSON.parse(trimmed)
+        const parsed = JSON.parse(content)
         if (Array.isArray(parsed)) return parsed
         if (parsed && typeof parsed === 'object') {
             if (Array.isArray(parsed.items)) return parsed.items
@@ -18,11 +14,14 @@ export function parseRawTaggedItems(fileContent: string): Array<Record<string, u
             return [parsed]
         }
     } catch {
-        // Fallback to JSONL (one JSON object per line)
+        return null
     }
+    return null
+}
 
+function parseJsonlItems(content: string): Array<Record<string, unknown>> {
     const results: Array<Record<string, unknown>> = []
-    for (const line of trimmed.split(/\r?\n/)) {
+    for (const line of content.split(/\r?\n/)) {
         const s = line.trim()
         if (!s) continue
         try {
@@ -37,6 +36,12 @@ export function parseRawTaggedItems(fileContent: string): Array<Record<string, u
         }
     }
     return results
+}
+
+export function parseRawTaggedItems(fileContent: string): Array<Record<string, unknown>> {
+    const trimmed = stripJsonFences(fileContent)
+    if (!trimmed) return []
+    return tryParseFullJsonItems(trimmed) ?? parseJsonlItems(trimmed)
 }
 
 export function ensureParentDir(filePath: string): void {

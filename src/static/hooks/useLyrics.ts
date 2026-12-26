@@ -93,7 +93,6 @@ export const useLyrics = (
 
         const cached = lyricCache.get(musicId)
         if (cached) {
-            // refresh LRU order
             setCachedLyric(musicId, cached)
             setLyric(cached)
             setLoading(false)

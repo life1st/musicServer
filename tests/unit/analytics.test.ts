@@ -56,7 +56,6 @@ describe('analytics & auth pure utils', () => {
                 authMode: 'multi_user',
             })
 
-            // Unauthorized GET on personalized endpoint must be rejected with 401
             const ctxUnauth = createMockCtx({
                 path: '/api/stats/overview',
                 method: 'GET',
@@ -69,7 +68,6 @@ describe('analytics & auth pure utils', () => {
             expect(nextCalled).toBe(false)
             expect(ctxUnauth.status).toBe(401)
 
-            // Open mode with X-Music-User
             delete process.env.MUSIC_SERVER_USER_TOKENS
             const ctxOpen = createMockCtx({
                 path: '/api/auth/me',
@@ -89,8 +87,8 @@ describe('analytics & auth pure utils', () => {
     })
 
     it('computes local time parts using timezone offset', () => {
-        const utcTs = Date.UTC(2026, 11, 20, 15, 30, 0) // 2026-12-20 15:30 UTC -> 23:30 UTC+8
-        const parts = computeLocalTimeParts(utcTs, 480)
+        const utc2330AtUtcPlus8 = Date.UTC(2026, 11, 20, 15, 30, 0)
+        const parts = computeLocalTimeParts(utc2330AtUtcPlus8, 480)
         expect(parts.localDate).toBe('2026-12-20')
         expect(parts.localHour).toBe(23)
     })

@@ -177,10 +177,6 @@ const appendLogsDeduped = (prev: TaskLogEntry[], incoming: TaskLogEntry[]): Task
   return next
 }
 
-/**
- * 全局唯一 SSE 任务流 Hook，应仅在应用根组件挂载一次。
- * 负责连接、重连续传（afterId/taskId + Last-Event-ID）、日志去重、按 kind 失效缓存以及完成提示。
- */
 export const useLibraryTaskStream = () => {
   const store = useStore()
   const setCurrentTask = useSetAtom(currentTaskAtom)
@@ -256,7 +252,6 @@ export const useLibraryTaskStream = () => {
     [refreshByKind, setSettingModalFocusErrors, setSettingModalFocusLogs, setSettingModalOpen]
   )
 
-  // 当 HTTP 202 先于 SSE 写入 currentTaskAtom 时同步记录，避免快任务漏掉完成 toast
   useEffect(() => {
     const recordActiveTask = () => {
       const active = store.get(currentTaskAtom)
@@ -335,7 +330,7 @@ export const useLibraryTaskStream = () => {
             handleTaskDone(snapshot.last)
           }
         } catch {
-          // ignore malformed SSE payload
+          return
         }
       })
 
@@ -354,7 +349,7 @@ export const useLibraryTaskStream = () => {
           observedRunningTaskIdsRef.current.add(task.taskId)
           setCurrentTask(task)
         } catch {
-          // ignore
+          return
         }
       })
 
@@ -375,7 +370,7 @@ export const useLibraryTaskStream = () => {
             setLogs((prev) => appendLogsDeduped(prev, [entry]))
           }
         } catch {
-          // ignore
+          return
         }
       })
 
@@ -391,7 +386,7 @@ export const useLibraryTaskStream = () => {
           setLastTask(task)
           handleTaskDone(task)
         } catch {
-          // ignore
+          return
         }
       })
 

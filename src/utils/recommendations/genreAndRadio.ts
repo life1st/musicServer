@@ -123,6 +123,33 @@ export function generateGenreMixRecommendations(
     return diversifyCandidates(candidates, limit, 3, 2)
 }
 
+const blendAnchorSimilarity = (
+    seedSim: number,
+    hasSeeds: boolean,
+    recentSim: number,
+    hasRecent: boolean
+): number => {
+    if (hasSeeds && hasRecent) return seedSim * 0.6 + recentSim * 0.4
+    if (hasSeeds) return seedSim
+    return recentSim
+}
+
+const formatRadioSimilarityReason = (
+    anchorSim: number,
+    primaryLabel: string,
+    subLabel?: string
+): string => {
+    if (anchorSim >= 0.72) return `相似风格 · ${subLabel ?? primaryLabel}`
+    if (anchorSim >= 0.55) return `氛围相近 · ${primaryLabel}`
+    return '无限电台顺播'
+}
+
+const computeRadioLongTailBoost = (stats?: UserTrackStats): number => {
+    if (!stats || stats.totalPlayCount === 0) return 0.65
+    if (stats.totalPlayCount === 1) return 0.3
+    return 0
+}
+
 export function generateRadioNextRecommendations(
     ctx: RecommendationContext,
     options: RadioNextOptions
@@ -234,12 +261,12 @@ export function generateRadioNextRecommendations(
                         recentSemantics.reduce((acc, a) => acc + computeTrackSemanticSimilarity(sem, a), 0) /
                         recentSemantics.length
                 }
-                const anchorSim =
-                    seedSemantics.length > 0 && recentSemantics.length > 0
-                        ? seedSim * 0.6 + recentSim * 0.4
-                        : seedSemantics.length > 0
-                          ? seedSim
-                          : recentSim
+                const anchorSim = blendAnchorSimilarity(
+                    seedSim,
+                    seedSemantics.length > 0,
+                    recentSim,
+                    recentSemantics.length > 0
+                )
 
                 const profileBonus =
                     semanticProfile.totalWeight > 0
@@ -258,12 +285,7 @@ export function generateRadioNextRecommendations(
 
                 const primaryLabel = PRIMARY_GENRE_LABELS_ZH[sem.primaryGenre] ?? sem.primaryGenre
                 const subLabel = sem.subGenres[0] ? SUB_GENRE_LABELS_ZH[sem.subGenres[0]] : undefined
-                const reason =
-                    anchorSim >= 0.72
-                        ? `相似风格 · ${subLabel ?? primaryLabel}`
-                        : anchorSim >= 0.55
-                          ? `氛围相近 · ${primaryLabel}`
-                          : '无限电台顺播'
+                const reason = formatRadioSimilarityReason(anchorSim, primaryLabel, subLabel)
 
                 main.push({ music, score, reason })
 
@@ -273,7 +295,7 @@ export function generateRadioNextRecommendations(
                     Math.abs(sem.energy - anchorEnergy) <= 1 &&
                     skipPenalty === 0
                 ) {
-                    const longTailBoost = !s || s.totalPlayCount === 0 ? 0.65 : s.totalPlayCount === 1 ? 0.3 : 0
+                    const longTailBoost = computeRadioLongTailBoost(s)
                     explore.push({
                         music,
                         score: score + 0.3 + longTailBoost + rng() * 0.4,
@@ -286,7 +308,6 @@ export function generateRadioNextRecommendations(
                 continue
             }
 
-            // Fallback when semantics are unavailable on anchor or candidate
             let fallbackScore = rng() * 0.6
             let reason = '无限电台顺播'
             if (effGenre && anchorGenres.has(effGenre)) {
@@ -303,7 +324,6 @@ export function generateRadioNextRecommendations(
             fallbackScore -= skipPenalty
             main.push({ music, score: fallbackScore, reason })
 
-            // 无语义/低置信度冷门未听曲也允许进入探索槽位，避免永远被排除出无限电台
             if ((!sem || sem.confidence < 0.5) && (!s || (s.totalPlayCount <= 1 && s.quickSkipCount === 0))) {
                 explore.push({
                     music,

@@ -23,7 +23,16 @@ export const getInitialPhase = (kind: TaskKind): string => {
     }
 }
 
+const MIN_ESTIMATED_REMAINING_MS = 1000
 const MAX_ESTIMATED_REMAINING_MS = 30 * 60 * 1000
+const FINALIZING_REMAINING_MS = 2000
+const MERGE_ARTISTS_TAIL_BUFFER_MS = 2000
+const MERGE_ARTISTS_PER_ITEM_MS = 600
+const DEFAULT_PER_ITEM_MS = 100
+const SCAN_UNSTARTED_PER_ITEM_MS = 150
+const DEFAULT_UNSTARTED_PER_ITEM_MS = 20
+const SCAN_UNKNOWN_TOTAL_MS = 15_000
+const DEFAULT_UNKNOWN_TOTAL_MS = 5000
 
 export interface TaskEtaEstimate {
     elapsedMs: number;
@@ -31,11 +40,46 @@ export interface TaskEtaEstimate {
     estimatedRemainingSeconds: number;
 }
 
-/**
- * Estimates remaining duration for an in-flight library task based on elapsed time
- * and current progress, with conservative per-kind heuristics when progress has not
- * yet produced a reliable rate.
- */
+const getFallbackPerItemMs = (kind: TaskKind): number => {
+    if (kind === 'merge_artists') {
+        return MERGE_ARTISTS_PER_ITEM_MS
+    }
+    return DEFAULT_PER_ITEM_MS
+}
+
+const estimateRawRemainingMs = (
+    kind: TaskKind,
+    phase: string,
+    done: number,
+    total: number,
+    elapsedMs: number,
+): number => {
+    if (total > 0 && done > 0) {
+        const remaining = Math.max(0, total - done)
+        if (remaining === 0) {
+            return FINALIZING_REMAINING_MS
+        }
+        const perItemMs = elapsedMs > 0 ? elapsedMs / done : getFallbackPerItemMs(kind)
+        const tailBufferMs = kind === 'merge_artists' && phase === 'writeback'
+            ? MERGE_ARTISTS_TAIL_BUFFER_MS
+            : 0
+        return Math.max(MIN_ESTIMATED_REMAINING_MS, Math.round(perItemMs * remaining + tailBufferMs))
+    }
+    if (total > 0) {
+        if (kind === 'merge_artists') {
+            return total * MERGE_ARTISTS_PER_ITEM_MS + MERGE_ARTISTS_TAIL_BUFFER_MS
+        }
+        if (isScanKind(kind)) {
+            return total * SCAN_UNSTARTED_PER_ITEM_MS
+        }
+        return total * DEFAULT_UNSTARTED_PER_ITEM_MS + FINALIZING_REMAINING_MS
+    }
+    if (isScanKind(kind)) {
+        return SCAN_UNKNOWN_TOTAL_MS
+    }
+    return DEFAULT_UNKNOWN_TOTAL_MS
+}
+
 export const estimateTaskRemainingMs = (
     task: Pick<LibraryTask, 'kind' | 'phase' | 'progress' | 'startedAt'>,
     now = Date.now(),
@@ -43,34 +87,11 @@ export const estimateTaskRemainingMs = (
     const elapsedMs = Math.max(0, now - task.startedAt)
     const done = Math.max(0, Number(task.progress?.done ?? 0))
     const total = Math.max(0, Number(task.progress?.total ?? 0))
-
-    let rawMs: number
-    if (total > 0 && done > 0) {
-        const remaining = Math.max(0, total - done)
-        if (remaining === 0) {
-            rawMs = 2000
-        } else {
-            const perItemMs = elapsedMs > 0 ? elapsedMs / done : (task.kind === 'merge_artists' ? 600 : 100)
-            const tailBufferMs = task.kind === 'merge_artists' && task.phase === 'writeback' ? 2000 : 0
-            rawMs = Math.max(1000, Math.round(perItemMs * remaining + tailBufferMs))
-        }
-    } else if (total > 0) {
-        if (task.kind === 'merge_artists') {
-            rawMs = total * 600 + 2000
-        } else if (isScanKind(task.kind)) {
-            rawMs = total * 150
-        } else {
-            rawMs = total * 20 + 2000
-        }
-    } else if (task.kind === 'merge_artists') {
-        rawMs = 5000
-    } else if (isScanKind(task.kind)) {
-        rawMs = 15000
-    } else {
-        rawMs = 5000
-    }
-
-    const estimatedRemainingMs = Math.max(1000, Math.min(MAX_ESTIMATED_REMAINING_MS, Math.round(rawMs)))
+    const rawMs = estimateRawRemainingMs(task.kind, task.phase, done, total, elapsedMs)
+    const estimatedRemainingMs = Math.max(
+        MIN_ESTIMATED_REMAINING_MS,
+        Math.min(MAX_ESTIMATED_REMAINING_MS, Math.round(rawMs)),
+    )
     return {
         elapsedMs,
         estimatedRemainingMs,

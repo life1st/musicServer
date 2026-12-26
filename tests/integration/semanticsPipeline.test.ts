@@ -139,13 +139,13 @@ describe('semantics pipeline integration', () => {
                 makeTrack('b2', '旧伤口', '黄明志', '亚洲通话', '', '2019'),
                 makeTrack('d1', '唯舞独尊', '蔡依林', '唯舞独尊', 'Pop', '2006'),
             ]
-            const now = Date.UTC(2026, 11, 22, 15, 0, 0) // 23:00 UTC+8 (late_night)
+            const lateNightNow = Date.UTC(2026, 11, 22, 15, 0, 0)
             const baseRec = {
                 schemaVersion: SEMANTIC_SCHEMA_VERSION,
                 model: 'pilot',
                 source: 'llm' as const,
-                taggedAt: now,
-                updatedAt: now,
+                taggedAt: lateNightNow,
+                updatedAt: lateNightNow,
             }
             await p2Sem.bulkUpsert([
                 {
@@ -250,7 +250,7 @@ describe('semantics pipeline integration', () => {
             const lateNight = await service.getRecommendationPlaylist('u1', 'time_slot', {
                 localDate: '2026-12-22',
                 localHour: 23,
-                now,
+                now: lateNightNow,
                 limit: 5,
             })
             expect(lateNight.musicIds).toContain('b2')
@@ -259,7 +259,7 @@ describe('semantics pipeline integration', () => {
             const energyBoost = await service.getRecommendationPlaylist('u1', 'energy_boost', {
                 localDate: '2026-12-22',
                 localHour: 23,
-                now,
+                now: lateNightNow,
                 limit: 5,
             })
             expect(energyBoost.id).toBe('rec:energy_boost')
@@ -287,7 +287,7 @@ describe('semantics pipeline integration', () => {
             const lateNightAfterBoost = await service.getRecommendationPlaylist('u1', 'time_slot', {
                 localDate: '2026-12-22',
                 localHour: 23,
-                now,
+                now: lateNightNow,
                 refresh: true,
                 limit: 5,
             })
@@ -299,7 +299,7 @@ describe('semantics pipeline integration', () => {
 
             const rockMix = await service.getGenreMixPlaylist('u1', 'rock', {
                 localDate: '2026-12-22',
-                now,
+                now: lateNightNow,
             })
             expect(rockMix.id).toBe('rec:genre:rock')
             expect(rockMix.name).toBe('摇滚精选')
@@ -307,14 +307,13 @@ describe('semantics pipeline integration', () => {
             expect(rockMix.musicIds).toContain('r1')
             expect(rockMix.musicIds).toContain('r2')
 
-            // Phase 3 integration: getRadioNext infinite playlist engine
             const radioFromBallad = await service.getRadioNext('u1', {
                 seedMusicIds: ['b1'],
                 recentSkippedIds: ['d1'],
                 excludeIds: ['b1'],
                 limit: 2,
                 explorationRate: 0,
-                now,
+                now: lateNightNow,
             })
             expect(radioFromBallad.songs.length).toBeGreaterThanOrEqual(1)
             expect(radioFromBallad.songs[0].id).toBe('b2')
@@ -326,7 +325,7 @@ describe('semantics pipeline integration', () => {
                 excludeIds: ['r1'],
                 limit: 2,
                 explorationRate: 0,
-                now,
+                now: lateNightNow,
             })
             expect(radioFromRock.songs[0].id).toBe('r2')
 
@@ -335,14 +334,14 @@ describe('semantics pipeline integration', () => {
                 seedMusicIds: ['b1'],
                 excludeIds: ['b1', 'b2'],
                 limit: 2,
-                now,
+                now: lateNightNow,
             })
             expect(radioFallback.songs).toHaveLength(2)
             expect(radioFallback.songs.some((s) => s.id === 'b1' || s.id === 'b2')).toBe(false)
 
             const hiddenGems = await service.getRecommendationPlaylist('u1', 'hidden_gems', {
                 localDate: '2026-12-22',
-                now,
+                now: lateNightNow,
                 limit: 4,
             })
             expect(hiddenGems.id).toBe('rec:hidden_gems')

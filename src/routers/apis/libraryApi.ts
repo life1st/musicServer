@@ -7,6 +7,16 @@ import { parsePagination, sanitizeSearchQuery } from '../../utils/security'
 
 const libraryApiRoute = new Router()
 
+const resolveScanTaskKind = (body: { pruneOnly?: boolean; pruneMissing?: boolean }): TaskKind => {
+  if (body.pruneOnly) {
+    return 'prune'
+  }
+  if (body.pruneMissing) {
+    return 'sync'
+  }
+  return 'scan'
+}
+
 libraryApiRoute
 .get('/scan/status', async ctx => {
   ctx.body = library.getScanStatus()
@@ -22,11 +32,7 @@ libraryApiRoute
       dirConcurrency?: number;
       statConcurrency?: number;
     }
-    const kind: TaskKind = body.pruneOnly
-      ? 'prune'
-      : body.pruneMissing
-        ? 'sync'
-        : 'scan'
+    const kind = resolveScanTaskKind(body)
     const result = libraryTasks.start(kind, {
       trigger: 'user',
       scanConfig: {

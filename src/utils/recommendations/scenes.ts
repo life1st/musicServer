@@ -17,6 +17,23 @@ import {
 } from './shared'
 import type { RecommendationContext, ScoredCandidate } from './types'
 
+const formatTimeSlotColdStartReason = (
+    fit: number,
+    totalSlotPlays: number,
+    slotTitle: string,
+    fallbackReason: string
+): string => {
+    if (fit >= 0.8) return `${slotTitle}氛围契合`
+    if (totalSlotPlays === 0) return `正在学习你的${slotTitle}偏好`
+    return fallbackReason
+}
+
+const formatEnergyBoostReason = (sem: TrackSemanticsRecord, subLabel?: string): string => {
+    if (sem.energy >= 4 && subLabel) return `能量充电 · ${subLabel}`
+    if (sem.scenes.includes('driving')) return '公路律动 · 节奏提神'
+    return '高能节拍 · 提神充电'
+}
+
 export function generateTimeSlotRecommendations(ctx: RecommendationContext): ScoredCandidate[] {
     const limit = ctx.limit ?? 20
     if (ctx.allMusics.length === 0) return []
@@ -63,7 +80,6 @@ export function generateTimeSlotRecommendations(ctx: RecommendationContext): Sco
     }
 
     if (totalSlotPlays < 10) {
-        // 冷启动兜底：全局高完播 + 轻度随机探索（有语义标签时按时段氛围加权）
         const fallback = generateDailyRecommendations({ ...ctx, limit })
         if (ctx.semanticsMap && ctx.semanticsMap.size > 0) {
             const rescored = fallback
@@ -73,12 +89,12 @@ export function generateTimeSlotRecommendations(ctx: RecommendationContext): Sco
                     return {
                         ...c,
                         score: c.score + fit * 1.5,
-                        reason:
-                            fit >= 0.8
-                                ? `${slotMeta.title}氛围契合`
-                                : totalSlotPlays === 0
-                                    ? `正在学习你的${slotMeta.title}偏好`
-                                    : c.reason,
+                        reason: formatTimeSlotColdStartReason(
+                            fit,
+                            totalSlotPlays,
+                            slotMeta.title,
+                            c.reason
+                        ),
                     }
                 })
                 .sort((a, b) => b.score - a.score)
@@ -101,7 +117,6 @@ export function generateTimeSlotRecommendations(ctx: RecommendationContext): Sco
         merged.push(c)
     }
 
-    // 30% 扩展：优先跨歌手语义相似 + 时段氛围契合，回退至同歌手扩展
     const topSlotSeeds = slotSeedSemantics.sort((a, b) => b.weight - a.weight).slice(0, 8)
     const expandPool: ScoredCandidate[] = []
     for (const music of ctx.allMusics) {
@@ -113,7 +128,6 @@ export function generateTimeSlotRecommendations(ctx: RecommendationContext): Sco
         const sem = ctx.semanticsMap?.get(music.id)
         if (sem && topSlotSeeds.length > 0) {
             const slotFit = getTimeSlotSemanticFit(sem, slotMeta.slot)
-            // Skip clearly mismatched energy/scene tracks (e.g. E5 dance track at late_night)
             if (slotFit < -0.5) continue
             let bestSim = 0
             for (const seed of topSlotSeeds) {
@@ -206,12 +220,7 @@ export function generateEnergyBoostRecommendations(ctx: RecommendationContext): 
 
         const firstSub = sem.subGenres[0]
         const subLabel = firstSub ? SUB_GENRE_LABELS_ZH[firstSub] : undefined
-        const reason =
-            sem.energy >= 4 && subLabel
-                ? `能量充电 · ${subLabel}`
-                : sem.scenes.includes('driving')
-                    ? '公路律动 · 节奏提神'
-                    : '高能节拍 · 提神充电'
+        const reason = formatEnergyBoostReason(sem, subLabel)
 
         mainCandidates.push({ music, score, reason })
         if (fit >= 0.5) {

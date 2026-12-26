@@ -139,12 +139,24 @@ export const filterAndRankMergeTargets = (
   return ranked.map(({ artist, similar }) => ({ artist, similar }))
 }
 
+const resolveRemainingSeconds = (rawSec: number, rawMs: number): number => {
+  if (rawSec > 0) return Math.ceil(rawSec)
+  if (rawMs > 0) return Math.max(1, Math.ceil(rawMs / 1000))
+  return 0
+}
+
+const formatEtaDuration = (seconds: number): string => {
+  if (seconds >= 60) return `${Math.ceil(seconds / 60)}分钟`
+  if (seconds > 0) return `${seconds}秒`
+  return ''
+}
+
 export const formatWebMergeError = (status: number | undefined, respData: any): string => {
   if (status === 409) {
     const rawSec = Number(respData?.estimatedRemainingSeconds || 0)
     const rawMs = Number(respData?.estimatedRemainingMs || 0)
-    const sec = rawSec > 0 ? Math.ceil(rawSec) : rawMs > 0 ? Math.max(1, Math.ceil(rawMs / 1000)) : 0
-    const etaText = sec >= 60 ? `${Math.ceil(sec / 60)}分钟` : sec > 0 ? `${sec}秒` : ''
+    const sec = resolveRemainingSeconds(rawSec, rawMs)
+    const etaText = formatEtaDuration(sec)
     const mergingName =
       respData?.current?.kind === 'merge_artists'
         ? String(respData?.current?.summary?.sourceName || '').trim()

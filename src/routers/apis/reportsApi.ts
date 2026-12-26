@@ -12,6 +12,17 @@ import type { PeriodReportType } from '../../types/analytics'
 
 const reportsApiRoute = new Router()
 
+const resolvePeriodKey = (
+    periodType: PeriodReportType,
+    rawPeriod: string,
+    today: string
+): string => {
+    if (periodType === 'month') {
+        return /^\d{4}-\d{2}$/.test(rawPeriod) ? rawPeriod : today.slice(0, 7)
+    }
+    return /^\d{4}$/.test(rawPeriod) ? rawPeriod : today.slice(0, 4)
+}
+
 reportsApiRoute
     .get('/reports/periods', async (ctx) => {
         const userId = getRequestUserId(ctx)
@@ -28,14 +39,7 @@ reportsApiRoute
         const periodType: PeriodReportType = rawType === 'year' ? 'year' : 'month'
         const today = getTodayLocalDate()
         const rawPeriod = String(ctx.query.period || '').trim()
-        const periodKey =
-            periodType === 'month'
-                ? /^\d{4}-\d{2}$/.test(rawPeriod)
-                    ? rawPeriod
-                    : today.slice(0, 7)
-                : /^\d{4}$/.test(rawPeriod)
-                  ? rawPeriod
-                  : today.slice(0, 4)
+        const periodKey = resolvePeriodKey(periodType, rawPeriod, today)
 
         const [events, allMusic] = await Promise.all([
             playEventsModel.getUserEvents(userId),

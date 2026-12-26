@@ -32,7 +32,6 @@ export const getArtistCoverStream = async (
     const decoded = safeDecode(coverName)
     const baseName = path.basename(decoded)
 
-    // Support album fallback cover: album_<albumId>.jpg -> COVER_DIR/<albumId>.jpg
     const albumFallbackMatch = ALBUM_FALLBACK_COVER_RE.exec(baseName)
     if (albumFallbackMatch) {
         const albumId = albumFallbackMatch[1]
@@ -96,7 +95,7 @@ export const setArtistCoverFromBuffer = async (
         await fs.writeFile(tmpPath, params.buffer)
         await fs.rename(tmpPath, coverPath)
     } catch {
-        try { await fs.unlink(tmpPath) } catch { /* ignore */ }
+        try { await fs.unlink(tmpPath) } catch {}
         return false
     }
 
@@ -205,9 +204,7 @@ export const updateArtistCover = async (
         if (isPathInsideDir(ctx.artistsDir, prevPath)) {
             try {
                 await fs.unlink(prevPath)
-            } catch {
-                // ignore missing old cover
-            }
+            } catch {}
         }
     }
 

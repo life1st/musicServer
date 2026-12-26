@@ -56,8 +56,10 @@ export function resolveRequestAuth(ctx: Context): {
                 }
             }
         }
-        // 兼容同时配置了 MUSIC_SERVER_AUTH_TOKEN 的过渡期
-        if (singleToken && headerToken && timingSafeMatch(singleToken, headerToken)) {
+        const matchedLegacySingleToken = Boolean(
+            singleToken && headerToken && timingSafeMatch(singleToken, headerToken)
+        )
+        if (matchedLegacySingleToken) {
             return {
                 authorized: true,
                 user: {
@@ -93,18 +95,21 @@ export function resolveRequestAuth(ctx: Context): {
         }
     }
 
-    // 无鉴权模式：允许通过 X-Music-User 区分本地多成员，默认 default
+    return {
+        authorized: true,
+        user: resolveOpenModeUser(ctx),
+    }
+}
+
+function resolveOpenModeUser(ctx: Context): AuthUserInfo {
     const rawUserHeader = typeof ctx.headers['x-music-user'] === 'string'
         ? ctx.headers['x-music-user']
         : ''
     const userId = sanitizeUserId(rawUserHeader)
     return {
-        authorized: true,
-        user: {
-            userId,
-            displayName: rawUserHeader.trim() || userId,
-            authMode: 'open',
-        },
+        userId,
+        displayName: rawUserHeader.trim() || userId,
+        authMode: 'open',
     }
 }
 
@@ -146,19 +151,23 @@ export const authMiddleware = async (ctx: Context, next: Next) => {
         return
     }
 
-    const isPersonalized = PERSONALIZED_PREFIXES.some(
-        (prefix) => reqPath === prefix || reqPath.startsWith(`${prefix}/`)
-    )
-    const isProtectedPrefix = reqPath.startsWith('/api') || reqPath.startsWith('/file')
-    const isWriteMethod = !SAFE_METHODS.has(ctx.method.toUpperCase())
-
-    // 个性化接口读写均需鉴权；其余接口保持原有“写操作需鉴权、GET 兼容放行”策略
-    const requiresAuth = isPersonalized || (isProtectedPrefix && isWriteMethod)
-    if (requiresAuth && !authorized) {
+    if (isRequestAuthRequired(reqPath, ctx.method) && !authorized) {
         ctx.status = 401
         ctx.body = { error: 'Unauthorized' }
         return
     }
 
     await next()
+}
+
+function isRequestAuthRequired(reqPath: string, method: string): boolean {
+    const isPersonalizedEndpoint = PERSONALIZED_PREFIXES.some(
+        (prefix) => reqPath === prefix || reqPath.startsWith(`${prefix}/`)
+    )
+    if (isPersonalizedEndpoint) {
+        return true
+    }
+    const isProtectedPrefix = reqPath.startsWith('/api') || reqPath.startsWith('/file')
+    const isWriteMethod = !SAFE_METHODS.has(method.toUpperCase())
+    return isProtectedPrefix && isWriteMethod
 }

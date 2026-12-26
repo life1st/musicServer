@@ -1,6 +1,14 @@
 import { Context, Next } from 'koa'
 import { env } from '../utils/env'
 
+const resolveErrorMessage = (err: any, status: number): string => {
+    const expose = Boolean(err?.expose) || status < 500
+    if ((expose || env.isDev) && err?.message) {
+        return String(err.message)
+    }
+    return 'Internal Server Error'
+}
+
 export const errorHandler = async (ctx: Context, next: Next) => {
     try {
         await next()
@@ -19,11 +27,6 @@ export const errorHandler = async (ctx: Context, next: Next) => {
         }
 
         ctx.status = status
-        const expose = Boolean(err?.expose) || status < 500
-        const message = expose && err?.message
-            ? String(err.message)
-            : (env.isDev && err?.message ? String(err.message) : 'Internal Server Error')
-
-        ctx.body = { error: message }
+        ctx.body = { error: resolveErrorMessage(err, status) }
     }
 }

@@ -108,9 +108,7 @@ export const extractEmbeddedLyric = async (music: Music): Promise<string | null>
         if (parsed.unsynchronisedLyrics) {
             return parsed.unsynchronisedLyrics
         }
-    } catch {
-        // File missing or unreadable; fall back to cached DB text if any
-    }
+    } catch {}
 
     return dbPlainText
 }

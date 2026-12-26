@@ -65,8 +65,10 @@ describe('NeDB persistence and audio metadata integration', () => {
         streamInfoBody[12] = 0x42
         streamInfoBody[13] = 0xf0
 
+        const LAST_METADATA_BLOCK_FLAG = 0x80
+        const VORBIS_COMMENT_BLOCK_TYPE = 4
         const vorbisHeader = Buffer.alloc(4)
-        vorbisHeader[0] = 0x84 // last metadata block flag + VORBIS_COMMENT (4)
+        vorbisHeader[0] = LAST_METADATA_BLOCK_FLAG | VORBIS_COMMENT_BLOCK_TYPE
         vorbisHeader[1] = (vorbisBody.length >>> 16) & 0xff
         vorbisHeader[2] = (vorbisBody.length >>> 8) & 0xff
         vorbisHeader[3] = vorbisBody.length & 0xff

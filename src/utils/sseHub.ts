@@ -63,9 +63,7 @@ export class SseEventHub<
         for (const sub of Array.from(this.subscribers)) {
             try {
                 sub.onEvent(ev)
-            } catch {
-                // ignore broken client write
-            }
+            } catch {}
         }
     }
 
@@ -154,9 +152,7 @@ export class SseEventHub<
         for (const client of clients) {
             try {
                 client.onClose()
-            } catch {
-                // ignore close errors
-            }
+            } catch {}
         }
     }
 }

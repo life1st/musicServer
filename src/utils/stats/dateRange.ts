@@ -47,7 +47,6 @@ export function filterEventsByRange(
         const monthPrefix = todayLocalDate.slice(0, 7)
         return events.filter((e) => e.localDate.startsWith(monthPrefix))
     }
-    // year
     const yearPrefix = todayLocalDate.slice(0, 4)
     return events.filter((e) => e.localDate.startsWith(yearPrefix))
 }
@@ -63,6 +62,13 @@ export function filterEventsByPeriod(
     }
     const prefix = periodKey.slice(0, 4)
     return events.filter((e) => e.localDate.startsWith(prefix))
+}
+
+const resolveInitialStreakDate = (dateSet: Set<string>, todayLocalDate: string): string => {
+    if (dateSet.has(todayLocalDate)) return todayLocalDate
+    const yesterday = shiftDateKey(todayLocalDate, -1)
+    if (dateSet.has(yesterday)) return yesterday
+    return ''
 }
 
 export function computeStreaks(
@@ -88,11 +94,7 @@ export function computeStreaks(
 
     const dateSet = new Set(sorted)
     let current = 0
-    let cursor = dateSet.has(todayLocalDate)
-        ? todayLocalDate
-        : dateSet.has(shiftDateKey(todayLocalDate, -1))
-          ? shiftDateKey(todayLocalDate, -1)
-          : ''
+    let cursor = resolveInitialStreakDate(dateSet, todayLocalDate)
 
     while (cursor && dateSet.has(cursor)) {
         current += 1

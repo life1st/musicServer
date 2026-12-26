@@ -22,12 +22,13 @@ export const VIDEO_CONTAINER_EXTENSIONS = new Set([
     '.webm',
 ])
 
-export const TRANSCODE_SIZE_THRESHOLD_BYTES = 20 * 1024 * 1024 // 20 MB
+export const TRANSCODE_SIZE_THRESHOLD_BYTES = 20 * 1024 * 1024
 export const TRANSCODE_BITRATE = '320k'
 export const TRANSCODE_SAMPLE_RATE = '44100'
 export const DEFAULT_MAX_CONCURRENT_TRANSCODES = 2
 const TRANSCODE_TIMEOUT_MS = 180_000
 const KILL_GRACE_MS = 2_000
+const CACHE_MTIME_SKEW_TOLERANCE_MS = 1_000
 
 export const isTranscodeQueryEnabled = (queryValue: unknown): boolean => {
     const raw = Array.isArray(queryValue) ? queryValue[0] : queryValue
@@ -104,8 +105,7 @@ export const getValidCachedTranscodeStat = async (
     try {
         const stat = await fs.stat(cachePath)
         if (!stat.isFile() || stat.size <= 0) return null
-        // Source modified after cache was written -> invalidate stale cache
-        if (Number.isFinite(sourceMtimeMs) && stat.mtimeMs + 1000 < sourceMtimeMs) {
+        if (Number.isFinite(sourceMtimeMs) && stat.mtimeMs + CACHE_MTIME_SKEW_TOLERANCE_MS < sourceMtimeMs) {
             return null
         }
         return stat
@@ -114,12 +114,6 @@ export const getValidCachedTranscodeStat = async (
     }
 }
 
-/**
- * FILO slot pool (default max 2 for dual-core CPUs):
- * - Job 1 runs continuously.
- * - Job 2 runs alongside Job 1.
- * - When Job 3 arrives, pop & cancel Job 2 (the most recently added slot), then push Job 3.
- */
 export class FiloSlotPool<T extends { cancel: () => void }> {
     private slots: T[] = []
     private readonly maxSlots: number
@@ -165,9 +159,7 @@ const filoPool = new FiloSlotPool<ActiveJob>(DEFAULT_MAX_CONCURRENT_TRANSCODES)
 const safeUnlink = async (filePath: string): Promise<void> => {
     try {
         await fs.unlink(filePath)
-    } catch {
-        // ignore missing temp files
-    }
+    } catch {}
 }
 
 const killChildGracefully = (child: ChildProcess): void => {
@@ -181,9 +173,7 @@ const killChildGracefully = (child: ChildProcess): void => {
         if (!child.killed && child.exitCode === null) {
             try {
                 child.kill('SIGKILL')
-            } catch {
-                // ignore
-            }
+            } catch {}
         }
     }, KILL_GRACE_MS)
     if (typeof timer.unref === 'function') {
@@ -311,7 +301,6 @@ export const startStreamingTranscodeAndCache = async (
         resolveCompletion = resolve
         rejectCompletion = reject
     })
-    // Prevent unhandled rejection when caller streams directly or job is evicted
     completion.catch(() => {})
 
     const cancel = () => {
@@ -343,18 +332,12 @@ export const startStreamingTranscodeAndCache = async (
         timeoutTimer.unref()
     }
 
-    /**
-     * When the HTTP client disconnects early, only detach the response stream.
-     * ffmpeg keeps running in the background to finish writing the cache file,
-     * unless evicted by a newer job under the FILO pool policy or timed out.
-     */
     const detachClient = () => {
         if (clientDetached) return
         clientDetached = true
         if (!responseStream.destroyed) {
             responseStream.destroy()
         }
-        // Make sure stdout keeps flowing if it was paused for HTTP backpressure
         if (!finished && !cancelled && child.stdout && child.stdout.isPaused()) {
             child.stdout.resume()
         }
@@ -384,7 +367,6 @@ export const startStreamingTranscodeAndCache = async (
     })
 
     fileWriter.on('error', () => {
-        // Disk write failure shouldn't crash server; abort cleanly
         cancel()
     })
 
