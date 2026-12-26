@@ -18,6 +18,12 @@ const EndFix = ({showLoading, hasMore}) => {
   }
   return null
 }
+export interface ScrollerHandle {
+  clientWidth?: number;
+  getScrollTop?: () => number;
+  setScrollTop?: (top: number) => void;
+}
+
 interface Props {
   onReachEnd?: () => void;
   onScroll?: (scrollTop: number) => void;
@@ -26,7 +32,7 @@ interface Props {
   className?: string;
   initScrollTop?: number;
 }
-const Scroller = forwardRef((props: React.PropsWithChildren<Props>, ref) => {
+const Scroller = forwardRef<ScrollerHandle, React.PropsWithChildren<Props>>((props, ref) => {
   const {
     onReachEnd = () => {},
     onScroll = () => {},
@@ -50,7 +56,15 @@ const Scroller = forwardRef((props: React.PropsWithChildren<Props>, ref) => {
     }
   }, [listRef])
   useImperativeHandle(ref, () => ({
-    clientWidth: listRef.current?.clientWidth,
+    get clientWidth() {
+      return listRef.current?.clientWidth
+    },
+    getScrollTop: () => listRef.current?.scrollTop ?? 0,
+    setScrollTop: (top: number) => {
+      if (listRef.current) {
+        listRef.current.scrollTop = top
+      }
+    },
   }))
   const { run: handleScroll, cancel, flush} = useThrottleFn(() => {
     if (listRef.current) {

@@ -3,7 +3,7 @@ import axios from 'axios'
 import { useNavigate } from 'react-router-dom'
 import { useAtomValue, useSetAtom } from 'jotai'
 import ArtistAvatar from '../Components/ArtistAvatar'
-import { Scroller } from '../Components/Scroller'
+import { Scroller, type ScrollerHandle } from '../Components/Scroller'
 import { ROUTES } from '../consts'
 import Navibar from '../Components/Navibar'
 import { confirm } from '../Components/ModalBox/Confirm'
@@ -16,7 +16,6 @@ const { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } = R
 
 type SortMode = 'pinyin' | 'songCount' | 'albumCount'
 
-// Persist list view state & scroll position across detail navigation
 let savedScrollTop = 0
 let savedSortBy: SortMode = 'pinyin'
 let savedAlbumArtistsOnly = false
@@ -36,14 +35,14 @@ const Artists = () => {
   const [issues, setIssues] = useState<Array<{ id: string; title: string; artist?: string; album?: string; metaIssues?: string[] }>>([])
   const [issuesTotal, setIssuesTotal] = useState(0)
 
-  const containerRef = useRef<HTMLElement>(null)
+  const containerRef = useRef<ScrollerHandle>(null)
   const restoredScrollRef = useRef(false)
   const BASE_WIDTH = 140
   const MIN_COLUMN = 3
   const { columnWidth, isDomReady } = useCalColumn({
     baseWidth: BASE_WIDTH,
     minColumn: MIN_COLUMN,
-    containerRef,
+    containerRef: containerRef as unknown as React.RefObject<HTMLElement | null>,
   })
 
   useEffect(() => {
@@ -89,38 +88,28 @@ const Artists = () => {
     [artists, query],
   )
 
-  // Track scroll position continuously
-  useEffect(() => {
-    const el = containerRef.current
-    if (!el || showIssues) return
-    const onScroll = () => {
-      savedScrollTop = el.scrollTop
-    }
-    el.addEventListener('scroll', onScroll, { passive: true })
-    return () => el.removeEventListener('scroll', onScroll)
-  }, [showIssues])
+  const handleScrollerScroll = useCallback((top: number) => {
+    savedScrollTop = top
+  }, [])
 
-  // Restore scroll position once DOM & items are ready
   useLayoutEffect(() => {
     if (restoredScrollRef.current || showIssues || !isDomReady || visibleArtists.length === 0) {
       return
     }
-    const el = containerRef.current
-    if (!el) return
+    const scroller = containerRef.current
+    if (!scroller) return
     restoredScrollRef.current = true
     if (savedScrollTop > 0) {
-      el.scrollTop = savedScrollTop
+      scroller.setScrollTop?.(savedScrollTop)
       requestAnimationFrame(() => {
-        if (containerRef.current) {
-          containerRef.current.scrollTop = savedScrollTop
-        }
+        containerRef.current?.setScrollTop?.(savedScrollTop)
       })
     }
   }, [isDomReady, showIssues, visibleArtists.length])
 
   const handleOpenArtist = (artist: WebArtistItem) => {
-    if (containerRef.current) {
-      savedScrollTop = containerRef.current.scrollTop
+    if (containerRef.current?.getScrollTop) {
+      savedScrollTop = containerRef.current.getScrollTop()
     }
     const id = artist.artistId || encodeURIComponent(artist.name)
     naviTo(ROUTES.ARTIST_DETAIL.replace(':artistId', encodeURIComponent(id)), {
@@ -162,6 +151,115 @@ const Artists = () => {
         ? 'bg-accent text-white border-accent hover:text-white hover:border-accent hover:opacity-[0.92]'
         : 'border-border text-text-secondary bg-surface-elevated hover:text-text hover:border-text-muted'
     }`
+
+  const renderIssuesContent = () => {
+    if (issues.length === 0) {
+      return (
+        <p className="whitespace-nowrap pt-4 px-2 pb-0 overflow-hidden text-ellipsis w-full box-border text-center text-xs text-text-muted">
+          未发现疑似乱码或缺失歌手标签的曲目
+        </p>
+      )
+    }
+    return issues.map(track => {
+      const issueLabel = track.metaIssues && track.metaIssues.length > 0
+        ? track.metaIssues.join(', ')
+        : 'missing_artist'
+      return (
+        <div
+          key={track.id}
+          className="flex items-center justify-between gap-3 py-[11px] px-3 border-b border-border cursor-pointer transition-colors duration-150 ease-[ease] hover:bg-surface-elevated"
+          onClick={() => naviTo(ROUTES.MUSIC_EDITOR.replace(':id', track.id))}
+        >
+          <div>
+            <p className="text-sm font-medium text-text">{track.title}</p>
+            <p className="text-xs text-text-secondary mt-0.5">
+              歌手：{track.artist || '（空）'} · 专辑：{track.album || '（空）'}
+            </p>
+          </div>
+          <span className="text-[11px] font-semibold py-[3px] px-[9px] rounded-[var(--radius-pill)] bg-warning-soft text-warning whitespace-nowrap">
+            {issueLabel} · 去编辑
+          </span>
+        </div>
+      )
+    })
+  }
+
+  const renderArtistGridItems = () => {
+    if (!isDomReady) return null
+    if (visibleArtists.length === 0) {
+      const emptyMessage = query.trim() ? '没有匹配的歌手' : '暂无歌手数据'
+      return (
+        <div className="w-full py-12 text-center text-sm text-text-muted">
+          {emptyMessage}
+        </div>
+      )
+    }
+    return visibleArtists.map(artist => {
+      const hasCounts = typeof artist.songCount === 'number' || typeof artist.albumCount === 'number'
+      const albumSuffix = (artist.albumCount ?? 0) > 0 ? ` · ${artist.albumCount} 专` : ''
+      return (
+        <li
+          style={{ width: columnWidth }}
+          className="group mb-4 flex flex-col items-center transition-transform duration-[180ms] ease-[ease] box-border cursor-pointer"
+          onClick={() => handleOpenArtist(artist)}
+          title={artist.name}
+          key={artist.artistId || artist.name}
+        >
+          <div
+            className="relative mb-2 p-2.5 box-border"
+            style={{
+              width: columnWidth,
+              height: columnWidth,
+            }}
+          >
+            <ArtistAvatar
+              artist={artist}
+              className="w-full h-full border-2 border-border transition-[transform,border-color] duration-[180ms] ease-[ease] group-hover:scale-[1.03] group-hover:border-accent"
+              monogramTextClass="text-2xl"
+            />
+            <img
+              src={require('../imgs/ic-delete.svg')}
+              title="删除"
+              className="absolute bottom-1 right-9 w-7 h-7 p-1.5 box-border hidden group-hover:inline-flex items-center justify-center rounded-full bg-surface border border-border text-text-secondary shadow-[var(--shadow-sm)] hover:text-danger hover:border-danger"
+              onClick={e => handleDelete(e, artist.name)}
+            />
+            <img
+              src={require('../imgs/ic-edit.svg')}
+              title="编辑"
+              className="absolute bottom-1 right-1 w-7 h-7 p-1.5 box-border hidden group-hover:inline-flex items-center justify-center rounded-full bg-surface border border-border text-text-secondary shadow-[var(--shadow-sm)] hover:text-accent hover:border-accent"
+              onClick={e => handleEdit(e, artist.name)}
+            />
+          </div>
+          <p className="whitespace-nowrap px-2 overflow-hidden text-ellipsis w-full box-border text-center text-sm font-medium text-text leading-[1.35]">{artist.name}</p>
+          {hasCounts ? (
+            <p className="whitespace-nowrap pt-0.5 px-2 pb-0 overflow-hidden text-ellipsis w-full box-border text-center text-[11px] text-text-muted">
+              {artist.songCount ?? 0} 首{albumSuffix}
+            </p>
+          ) : null}
+        </li>
+      )
+    })
+  }
+
+  const renderMainBody = () => {
+    if (showIssues) {
+      return (
+        <div className="pt-3 px-4 pb-8 overflow-auto flex-1">
+          {renderIssuesContent()}
+        </div>
+      )
+    }
+    return (
+      <Scroller
+        className="flex justify-start flex-wrap content-start items-start pt-3 px-2 pb-6 flex-1 overflow-auto"
+        ref={containerRef}
+        onScroll={handleScrollerScroll}
+        initScrollTop={savedScrollTop}
+      >
+        {renderArtistGridItems()}
+      </Scroller>
+    )
+  }
 
   return (
     <>
@@ -214,79 +312,7 @@ const Artists = () => {
           异常标签{issuesTotal > 0 ? ` (${issuesTotal})` : ''}
         </span>
       </div>
-      {showIssues ? (
-        <div className="pt-3 px-4 pb-8 overflow-auto flex-1">
-          {issues.length === 0 ? (
-            <p className="whitespace-nowrap pt-4 px-2 pb-0 overflow-hidden text-ellipsis w-full box-border text-center text-xs text-text-muted">未发现疑似乱码或缺失歌手标签的曲目</p>
-          ) : issues.map(track => (
-            <div
-              key={track.id}
-              className="flex items-center justify-between gap-3 py-[11px] px-3 border-b border-border cursor-pointer transition-colors duration-150 ease-[ease] hover:bg-surface-elevated"
-              onClick={() => naviTo(ROUTES.MUSIC_EDITOR.replace(':id', track.id))}
-            >
-              <div>
-                <p className="text-sm font-medium text-text">{track.title}</p>
-                <p className="text-xs text-text-secondary mt-0.5">
-                  歌手：{track.artist || '（空）'} · 专辑：{track.album || '（空）'}
-                </p>
-              </div>
-              <span className="text-[11px] font-semibold py-[3px] px-[9px] rounded-[var(--radius-pill)] bg-warning-soft text-warning whitespace-nowrap">
-                {(track.metaIssues && track.metaIssues.length > 0 ? track.metaIssues.join(', ') : 'missing_artist')} · 去编辑
-              </span>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <Scroller className="flex justify-start flex-wrap content-start items-start pt-3 px-2 pb-6 flex-1 overflow-auto" ref={containerRef}>
-          {isDomReady ? (
-            visibleArtists.length === 0 ? (
-              <div className="w-full py-12 text-center text-sm text-text-muted">
-                {query.trim() ? '没有匹配的歌手' : '暂无歌手数据'}
-              </div>
-            ) : visibleArtists.map(artist => (
-              <li
-                style={{ width: columnWidth }}
-                className="group mb-4 flex flex-col items-center transition-transform duration-[180ms] ease-[ease] box-border cursor-pointer"
-                onClick={() => handleOpenArtist(artist)}
-                title={artist.name}
-                key={artist.artistId || artist.name}
-              >
-                <div
-                  className="relative mb-2 p-2.5 box-border"
-                  style={{
-                    width: columnWidth,
-                    height: columnWidth,
-                  }}
-                >
-                  <ArtistAvatar
-                    artist={artist}
-                    className="w-full h-full border-2 border-border transition-[transform,border-color] duration-[180ms] ease-[ease] group-hover:scale-[1.03] group-hover:border-accent"
-                    monogramTextClass="text-2xl"
-                  />
-                  <img
-                    src={require('../imgs/ic-delete.svg')}
-                    title="删除"
-                    className="absolute bottom-1 right-9 w-7 h-7 p-1.5 box-border hidden group-hover:inline-flex items-center justify-center rounded-full bg-surface border border-border text-text-secondary shadow-[var(--shadow-sm)] hover:text-danger hover:border-danger"
-                    onClick={e => handleDelete(e, artist.name)}
-                  />
-                  <img
-                    src={require('../imgs/ic-edit.svg')}
-                    title="编辑"
-                    className="absolute bottom-1 right-1 w-7 h-7 p-1.5 box-border hidden group-hover:inline-flex items-center justify-center rounded-full bg-surface border border-border text-text-secondary shadow-[var(--shadow-sm)] hover:text-accent hover:border-accent"
-                    onClick={e => handleEdit(e, artist.name)}
-                  />
-                </div>
-                <p className="whitespace-nowrap px-2 overflow-hidden text-ellipsis w-full box-border text-center text-sm font-medium text-text leading-[1.35]">{artist.name}</p>
-                {(typeof artist.songCount === 'number' || typeof artist.albumCount === 'number') ? (
-                  <p className="whitespace-nowrap pt-0.5 px-2 pb-0 overflow-hidden text-ellipsis w-full box-border text-center text-[11px] text-text-muted">
-                    {artist.songCount ?? 0} 首{(artist.albumCount ?? 0) > 0 ? ` · ${artist.albumCount} 专` : ''}
-                  </p>
-                ) : null}
-              </li>
-            ))
-          ) : null}
-        </Scroller>
-      )}
+      {renderMainBody()}
     </>
   )
 }
