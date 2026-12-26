@@ -15,10 +15,13 @@ export {
 export {
     LyricQuery,
     LyricProvider,
+    NeteaseFetchDetailedResult,
     normalizeTrackQuery,
     lrclibProvider,
     neteaseProvider,
     searchOnlineLyrics,
+    searchOnlineLyricsWithMeta,
     fetchOnlineLyric,
     fetchNeteaseLyricById,
+    fetchNeteaseLyricDetailed,
 } from './providers'

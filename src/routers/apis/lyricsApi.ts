@@ -8,21 +8,27 @@ lyricsApiRoute
     ctx.body = { status: 'ok' }
 })
 .get('/lyrics/search', async ctx => {
-    const { name, artist, album } = ctx.request.query as {
+    const { name, artist, album, withMeta } = ctx.request.query as {
         name?: string;
         artist?: string;
         album?: string;
+        withMeta?: string;
     }
     if (!name || !name.trim()) {
         ctx.status = 400
         ctx.body = { error: 'query parameter "name" is required' }
         return
     }
-    ctx.body = await lyrics.searchLyrics({
+    const query = {
         name: name.trim(),
         artist: artist?.trim(),
         album: album?.trim(),
-    })
+    }
+    if (withMeta === '1' || withMeta === 'true') {
+        ctx.body = await lyrics.searchLyricsWithMeta(query)
+        return
+    }
+    ctx.body = await lyrics.searchLyrics(query)
 })
 .get('/lyric/:id', async ctx => {
     const { id } = ctx.params
@@ -63,7 +69,12 @@ lyricsApiRoute
         }
         if (outcome.status === 'lyric_not_found') {
             ctx.status = 404
-            ctx.body = { error: 'lyric not found for provider item' }
+            ctx.body = {
+                error: 'lyric not found for provider item',
+                ...(outcome.detail ? { detail: outcome.detail } : {}),
+                ...(outcome.providerCode !== undefined ? { providerCode: outcome.providerCode } : {}),
+                ...(outcome.httpStatus !== undefined ? { upstreamStatus: outcome.httpStatus } : {}),
+            }
             return
         }
         ctx.body = outcome.lyric

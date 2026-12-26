@@ -1,14 +1,15 @@
 import { libraryModel } from '../model/libraryModel'
 import { parseLrc } from '../shareCommon/lrcParser'
-import { LyricResponse, LyricSearchResult, LyricSource } from '../types/Lyric'
+import { LyricResponse, LyricSearchResult, LyricSearchWithMetaResponse, LyricSource } from '../types/Lyric'
 import {
     deleteCachedLyric,
     extractEmbeddedLyric,
-    fetchNeteaseLyricById,
+    fetchNeteaseLyricDetailed,
     fetchOnlineLyric,
     readCachedLyric,
     readSidecarLyric,
     searchOnlineLyrics,
+    searchOnlineLyricsWithMeta,
     writeCachedLyric,
 } from '../utils/lyrics'
 
@@ -191,6 +192,18 @@ class Lyrics {
         })
     }
 
+    async searchLyricsWithMeta(params: {
+        name: string;
+        artist?: string;
+        album?: string;
+    }): Promise<LyricSearchWithMetaResponse> {
+        return searchOnlineLyricsWithMeta({
+            title: params.name,
+            artist: params.artist,
+            album: params.album,
+        })
+    }
+
     async saveLyric(musicId: string, text: string): Promise<LyricResponse | null> {
         const music = await libraryModel.getMusic(musicId)
         if (!music) {
@@ -209,18 +222,24 @@ class Lyrics {
     ): Promise<
         | { status: 'ok'; lyric: LyricResponse }
         | { status: 'music_not_found' }
-        | { status: 'lyric_not_found' }
+        | { status: 'lyric_not_found'; detail?: string; providerCode?: number; httpStatus?: number }
     > {
         const music = await libraryModel.getMusic(musicId)
         if (!music) {
             return { status: 'music_not_found' }
         }
 
-        const text = provider === 'netease'
-            ? await fetchNeteaseLyricById(providerId)
-            : null
+        const fetched = provider === 'netease'
+            ? await fetchNeteaseLyricDetailed(providerId)
+            : { lyric: null, detail: `unsupported provider: ${String(provider)}`, durationMs: 0 }
+        const text = fetched.lyric
         if (!text || !text.trim()) {
-            return { status: 'lyric_not_found' }
+            return {
+                status: 'lyric_not_found',
+                detail: fetched.detail,
+                providerCode: fetched.providerCode,
+                httpStatus: fetched.httpStatus,
+            }
         }
 
         await writeCachedLyric(music.path, text)

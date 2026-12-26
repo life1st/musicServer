@@ -1,203 +1,138 @@
-import axios from 'axios'
-import { parseLrc, formatLrcTimestamp } from '../../shareCommon/lrcParser'
-import { LyricSearchResult } from '../../types/Lyric'
+import {
+    LyricProviderDiagnostic,
+    LyricSearchResult,
+    LyricSearchWithMetaResponse,
+} from '../../types/Lyric'
+import {
+    formatAxiosError,
+    httpClient,
+    isCjkQuery,
+    isOnlineDisabled,
+    LRCLIB_BASE_URL,
+    LRCLIB_USER_AGENT,
+    LyricProvider,
+    LyricQuery,
+    mergeSyncedTranslation,
+    NeteaseFetchDetailedResult,
+    normalizeTrackQuery,
+    pickBestCandidate,
+    scoreCandidate,
+} from './providerHelpers'
 
-export interface LyricQuery {
-    title: string;
-    artist?: string;
-    album?: string;
+export {
+    LyricProvider,
+    LyricQuery,
+    NeteaseFetchDetailedResult,
+    normalizeTrackQuery,
 }
 
-export interface LyricProvider {
-    name: 'lrclib' | 'netease';
-    search(query: LyricQuery): Promise<LyricSearchResult[]>;
-    fetchBest(query: LyricQuery): Promise<string | null>;
-}
-
-const REQUEST_TIMEOUT_MS = 5000
-const httpClient = axios.create({ timeout: REQUEST_TIMEOUT_MS })
-const AUDIO_EXT_RE = /\.(mp3|flac|m4a|mp4|wav|ogg|aac|opus)$/i
-const TRACK_PREFIX_RE = /^\d{1,3}\s*[._-]\s*(.+)$/
-const ARTIST_TITLE_SPLIT_RE = /^(.+?)\s+-\s+(.+)$/
-const LRCLIB_BASE_URL = 'https://lrclib.net/api'
-const LRCLIB_USER_AGENT = 'musicServer/1.0.0 (https://github.com/life1st/musicServer)'
-
-const isOnlineDisabled = (): boolean => {
-    return process.env.MUSIC_SERVER_DISABLE_ONLINE_LYRICS === '1'
-}
-
-const normalizeCompare = (value?: string): string => {
-    return (value || '')
-        .toLowerCase()
-        .replace(/[\s\-_.,'"()[\]{}（）【】]/g, '')
-        .trim()
-}
-
-export const normalizeTrackQuery = (
-    title?: string,
-    artist?: string,
-    album?: string,
-): LyricQuery => {
-    let cleanTitle = (title || '').trim().replace(AUDIO_EXT_RE, '').trim()
-    let cleanArtist = (artist || '').trim()
-    const cleanAlbum = (album || '').trim()
-
-    const prefixMatch = TRACK_PREFIX_RE.exec(cleanTitle)
-    if (prefixMatch && prefixMatch[1].trim()) {
-        cleanTitle = prefixMatch[1].trim()
-    }
-
-    if (!cleanArtist) {
-        const splitMatch = ARTIST_TITLE_SPLIT_RE.exec(cleanTitle)
-        if (splitMatch) {
-            cleanArtist = splitMatch[1].trim()
-            cleanTitle = splitMatch[2].trim()
-        }
-    }
-
-    return {
-        title: cleanTitle,
-        artist: cleanArtist,
-        album: cleanAlbum,
-    }
-}
-
-const scoreTitleMatch = (queryTitle: string, candidateTitle: string): number => {
-    const q = normalizeCompare(queryTitle)
-    const c = normalizeCompare(candidateTitle)
-    if (!q || !c) return 0
-    if (q === c) return 100
-    if (c.includes(q) || q.includes(c)) return 65
-    return 0
-}
-
-const scoreArtistMatch = (queryArtist: string, candidateArtist: string): number => {
-    const q = normalizeCompare(queryArtist)
-    const c = normalizeCompare(candidateArtist)
-    if (!q || !c) return 0
-    if (q === c) return 50
-    if (c.includes(q) || q.includes(c)) return 30
-    return 0
-}
-
-const scoreCandidate = (query: LyricQuery, candidate: LyricSearchResult): number => {
-    const titleScore = scoreTitleMatch(query.title, candidate.trackName)
-    const artistScore = scoreArtistMatch(query.artist || '', candidate.artistName)
-    const syncedBonus = candidate.synced ? 25 : 0
-    return titleScore + artistScore + syncedBonus
-}
-
-const pickBestCandidate = (
+const searchLrclibWithDiag = async (
     query: LyricQuery,
-    candidates: LyricSearchResult[],
-): LyricSearchResult | null => {
-    let best: LyricSearchResult | null = null
-    let bestScore = -1
-
-    for (const candidate of candidates) {
-        const titleScore = scoreTitleMatch(query.title, candidate.trackName)
-        if (titleScore < 65) continue
-        const total = scoreCandidate(query, candidate)
-        if (total > bestScore) {
-            bestScore = total
-            best = candidate
+): Promise<{ items: LyricSearchResult[]; diagnostic: LyricProviderDiagnostic }> => {
+    const startedAt = Date.now()
+    if (isOnlineDisabled()) {
+        return {
+            items: [],
+            diagnostic: {
+                provider: 'lrclib',
+                ok: true,
+                count: 0,
+                durationMs: 0,
+                error: 'online lyrics disabled',
+            },
+        }
+    }
+    const normalized = normalizeTrackQuery(query.title, query.artist, query.album)
+    if (!normalized.title && !normalized.artist) {
+        return {
+            items: [],
+            diagnostic: { provider: 'lrclib', ok: true, count: 0, durationMs: 0 },
         }
     }
 
-    return best
-}
-
-const mergeSyncedTranslation = (primaryLrc: string, translatedLrc?: string): string => {
-    if (!translatedLrc || !translatedLrc.trim()) {
-        return primaryLrc
-    }
-    const primary = parseLrc(primaryLrc)
-    const translated = parseLrc(translatedLrc)
-    if (!primary.synced || !translated.synced || translated.lines.length === 0) {
-        return primaryLrc
+    const params: Record<string, string> = normalized.title
+        ? { track_name: normalized.title }
+        : { q: normalized.artist || '' }
+    if (normalized.title && normalized.artist) {
+        params.artist_name = normalized.artist
     }
 
-    const transMap = new Map<number, string>()
-    for (const line of translated.lines) {
-        const key = Math.round(line.time * 100)
-        if (!transMap.has(key)) {
-            transMap.set(key, line.text)
+    try {
+        const { data } = await httpClient.get(`${LRCLIB_BASE_URL}/search`, {
+            params,
+            headers: { 'User-Agent': LRCLIB_USER_AGENT },
+        })
+        if (!Array.isArray(data)) {
+            const detail = `unexpected lrclib search response type: ${typeof data}`
+            console.warn('[lyrics][lrclib] search invalid response:', detail)
+            return {
+                items: [],
+                diagnostic: {
+                    provider: 'lrclib',
+                    ok: false,
+                    count: 0,
+                    durationMs: Date.now() - startedAt,
+                    error: detail,
+                },
+            }
+        }
+
+        const results: LyricSearchResult[] = []
+        for (const item of data) {
+            const syncedLyrics = typeof item?.syncedLyrics === 'string' && item.syncedLyrics.trim()
+                ? item.syncedLyrics
+                : undefined
+            const plainLyrics = typeof item?.plainLyrics === 'string' && item.plainLyrics.trim()
+                ? item.plainLyrics
+                : undefined
+            if (!syncedLyrics && !plainLyrics) continue
+
+            results.push({
+                id: item.id,
+                trackName: String(item.trackName || item.name || ''),
+                artistName: String(item.artistName || ''),
+                albumName: item.albumName ? String(item.albumName) : undefined,
+                duration: typeof item.duration === 'number' ? item.duration : undefined,
+                synced: Boolean(syncedLyrics),
+                syncedLyrics,
+                plainLyrics,
+                provider: 'lrclib',
+            })
+        }
+
+        results.sort((a, b) => scoreCandidate(normalized, b) - scoreCandidate(normalized, a))
+        return {
+            items: results,
+            diagnostic: {
+                provider: 'lrclib',
+                ok: true,
+                count: results.length,
+                durationMs: Date.now() - startedAt,
+            },
+        }
+    } catch (err) {
+        const formatted = formatAxiosError(err)
+        console.warn('[lyrics][lrclib] search failed:', formatted.message)
+        return {
+            items: [],
+            diagnostic: {
+                provider: 'lrclib',
+                ok: false,
+                count: 0,
+                durationMs: Date.now() - startedAt,
+                error: formatted.message,
+                httpStatus: formatted.httpStatus,
+            },
         }
     }
-
-    const mergedLines: string[] = []
-    for (const line of primary.lines) {
-        const ts = formatLrcTimestamp(line.time)
-        mergedLines.push(`${ts}${line.text}`)
-        const key = Math.round(line.time * 100)
-        const matched =
-            transMap.get(key) ??
-            transMap.get(key - 1) ??
-            transMap.get(key + 1)
-        if (matched && matched !== line.text) {
-            mergedLines.push(`${ts}${matched}`)
-        }
-    }
-
-    return mergedLines.join('\n')
 }
 
 export const lrclibProvider: LyricProvider = {
     name: 'lrclib',
 
     async search(query: LyricQuery): Promise<LyricSearchResult[]> {
-        if (isOnlineDisabled()) {
-            return []
-        }
-        const normalized = normalizeTrackQuery(query.title, query.artist, query.album)
-        if (!normalized.title && !normalized.artist) {
-            return []
-        }
-
-        const params: Record<string, string> = normalized.title
-            ? { track_name: normalized.title }
-            : { q: normalized.artist || '' }
-        if (normalized.title && normalized.artist) {
-            params.artist_name = normalized.artist
-        }
-
-        try {
-            const { data } = await httpClient.get(`${LRCLIB_BASE_URL}/search`, {
-                params,
-                headers: { 'User-Agent': LRCLIB_USER_AGENT },
-            })
-            if (!Array.isArray(data)) {
-                return []
-            }
-
-            const results: LyricSearchResult[] = []
-            for (const item of data) {
-                const syncedLyrics = typeof item?.syncedLyrics === 'string' && item.syncedLyrics.trim()
-                    ? item.syncedLyrics
-                    : undefined
-                const plainLyrics = typeof item?.plainLyrics === 'string' && item.plainLyrics.trim()
-                    ? item.plainLyrics
-                    : undefined
-                if (!syncedLyrics && !plainLyrics) continue
-
-                results.push({
-                    id: item.id,
-                    trackName: String(item.trackName || item.name || ''),
-                    artistName: String(item.artistName || ''),
-                    albumName: item.albumName ? String(item.albumName) : undefined,
-                    duration: typeof item.duration === 'number' ? item.duration : undefined,
-                    synced: Boolean(syncedLyrics),
-                    syncedLyrics,
-                    plainLyrics,
-                    provider: 'lrclib',
-                })
-            }
-
-            results.sort((a, b) => scoreCandidate(normalized, b) - scoreCandidate(normalized, a))
-            return results
-        } catch {
-            return []
-        }
+        const { items } = await searchLrclibWithDiag(query)
+        return items
     },
 
     async fetchBest(query: LyricQuery): Promise<string | null> {
@@ -243,17 +178,20 @@ export const lrclibProvider: LyricProvider = {
     },
 }
 
-export const fetchNeteaseLyricById = async (id: string | number): Promise<string | null> => {
+export const fetchNeteaseLyricDetailed = async (
+    id: string | number,
+): Promise<NeteaseFetchDetailedResult> => {
+    const startedAt = Date.now()
     if (isOnlineDisabled()) {
-        return null
+        return { lyric: null, detail: 'online lyrics disabled', durationMs: 0 }
     }
     const cleanId = String(id ?? '').trim()
     if (!/^\d+$/.test(cleanId)) {
-        return null
+        return { lyric: null, detail: `invalid netease song id: ${cleanId}`, durationMs: 0 }
     }
 
     try {
-        const { data } = await httpClient.get('https://music.163.com/api/song/lyric', {
+        const { data, status } = await httpClient.get('https://music.163.com/api/song/lyric', {
             params: { id: cleanId, lv: 1, tv: 1 },
             headers: {
                 Referer: 'https://music.163.com/',
@@ -261,14 +199,166 @@ export const fetchNeteaseLyricById = async (id: string | number): Promise<string
             },
         })
 
+        const providerCode = typeof data?.code === 'number' ? data.code : undefined
         const primaryLrc = typeof data?.lrc?.lyric === 'string' ? data.lrc.lyric : ''
         if (!primaryLrc.trim()) {
-            return null
+            const flags = [
+                providerCode !== undefined ? `code=${providerCode}` : null,
+                typeof data?.msg === 'string' && data.msg ? `msg=${data.msg}` : null,
+                typeof data?.message === 'string' && data.message ? `message=${data.message}` : null,
+                data?.nolyric ? 'nolyric=true' : null,
+                data?.uncollected ? 'uncollected=true' : null,
+                data?.needDesc ? 'needDesc=true' : null,
+                !data?.lrc ? 'lrc=missing' : 'lrc.lyric=empty',
+            ].filter(Boolean)
+            const detail = `netease lyric empty (${flags.join(', ')})`
+            const durationMs = Date.now() - startedAt
+            console.warn('[lyrics][netease] fetchById empty:', { id: cleanId, detail, durationMs })
+            return {
+                lyric: null,
+                detail,
+                httpStatus: status,
+                providerCode,
+                durationMs,
+            }
         }
         const translatedLrc = typeof data?.tlyric?.lyric === 'string' ? data.tlyric.lyric : undefined
-        return mergeSyncedTranslation(primaryLrc, translatedLrc)
-    } catch {
-        return null
+        return {
+            lyric: mergeSyncedTranslation(primaryLrc, translatedLrc),
+            httpStatus: status,
+            providerCode,
+            durationMs: Date.now() - startedAt,
+        }
+    } catch (err) {
+        const formatted = formatAxiosError(err)
+        const durationMs = Date.now() - startedAt
+        console.warn('[lyrics][netease] fetchById failed:', {
+            id: cleanId,
+            error: formatted.message,
+            durationMs,
+        })
+        return {
+            lyric: null,
+            detail: formatted.message,
+            httpStatus: formatted.httpStatus,
+            durationMs,
+        }
+    }
+}
+
+export const fetchNeteaseLyricById = async (id: string | number): Promise<string | null> => {
+    const result = await fetchNeteaseLyricDetailed(id)
+    return result.lyric
+}
+
+const searchNeteaseWithDiag = async (
+    query: LyricQuery,
+): Promise<{ items: LyricSearchResult[]; diagnostic: LyricProviderDiagnostic }> => {
+    const startedAt = Date.now()
+    if (isOnlineDisabled()) {
+        return {
+            items: [],
+            diagnostic: {
+                provider: 'netease',
+                ok: true,
+                count: 0,
+                durationMs: 0,
+                error: 'online lyrics disabled',
+            },
+        }
+    }
+    const normalized = normalizeTrackQuery(query.title, query.artist, query.album)
+    if (!normalized.title) {
+        return {
+            items: [],
+            diagnostic: { provider: 'netease', ok: true, count: 0, durationMs: 0 },
+        }
+    }
+
+    try {
+        const keyword = [normalized.title, normalized.artist].filter(Boolean).join(' ')
+        const { data, status } = await httpClient.get('https://music.163.com/api/search/get', {
+            params: { s: keyword, type: 1, limit: 8 },
+            headers: {
+                Referer: 'https://music.163.com/',
+                'User-Agent': 'Mozilla/5.0',
+            },
+        })
+        const providerCode = typeof data?.code === 'number' ? data.code : undefined
+        if (providerCode !== undefined && providerCode !== 200) {
+            const msg = typeof data?.msg === 'string'
+                ? data.msg
+                : typeof data?.message === 'string'
+                    ? data.message
+                    : ''
+            const detail = `netease search code=${providerCode}${msg ? ` msg=${msg}` : ''}`
+            console.warn('[lyrics][netease] search error code:', { keyword, detail })
+            return {
+                items: [],
+                diagnostic: {
+                    provider: 'netease',
+                    ok: false,
+                    count: 0,
+                    durationMs: Date.now() - startedAt,
+                    error: detail,
+                    httpStatus: status,
+                    providerCode,
+                },
+            }
+        }
+
+        const songs = data?.result?.songs
+        if (!Array.isArray(songs)) {
+            return {
+                items: [],
+                diagnostic: {
+                    provider: 'netease',
+                    ok: true,
+                    count: 0,
+                    durationMs: Date.now() - startedAt,
+                    httpStatus: status,
+                    providerCode,
+                },
+            }
+        }
+
+        const items = songs.map((song: any) => ({
+            id: song.id,
+            trackName: String(song.name || ''),
+            artistName: Array.isArray(song.artists)
+                ? song.artists.map((a: any) => a?.name).filter(Boolean).join(' / ')
+                : '',
+            albumName: song.album?.name ? String(song.album.name) : undefined,
+            duration: typeof song.duration === 'number' ? song.duration / 1000 : undefined,
+            synced: false,
+            provider: 'netease' as const,
+        }))
+
+        return {
+            items,
+            diagnostic: {
+                provider: 'netease',
+                ok: true,
+                count: items.length,
+                durationMs: Date.now() - startedAt,
+                httpStatus: status,
+                providerCode,
+            },
+        }
+    } catch (err) {
+        const formatted = formatAxiosError(err)
+        console.warn('[lyrics][netease] search failed:', formatted.message)
+        return {
+            items: [],
+            diagnostic: {
+                provider: 'netease',
+                ok: false,
+                count: 0,
+                durationMs: Date.now() - startedAt,
+                error: formatted.message,
+                httpStatus: formatted.httpStatus,
+            },
+        }
     }
 }
 
@@ -276,42 +366,8 @@ export const neteaseProvider: LyricProvider = {
     name: 'netease',
 
     async search(query: LyricQuery): Promise<LyricSearchResult[]> {
-        if (isOnlineDisabled()) {
-            return []
-        }
-        const normalized = normalizeTrackQuery(query.title, query.artist, query.album)
-        if (!normalized.title) {
-            return []
-        }
-
-        try {
-            const keyword = [normalized.title, normalized.artist].filter(Boolean).join(' ')
-            const { data } = await httpClient.get('https://music.163.com/api/search/get', {
-                params: { s: keyword, type: 1, limit: 5 },
-                headers: {
-                    Referer: 'https://music.163.com/',
-                    'User-Agent': 'Mozilla/5.0',
-                },
-            })
-            const songs = data?.result?.songs
-            if (!Array.isArray(songs)) {
-                return []
-            }
-
-            return songs.map((song: any) => ({
-                id: song.id,
-                trackName: String(song.name || ''),
-                artistName: Array.isArray(song.artists)
-                    ? song.artists.map((a: any) => a?.name).filter(Boolean).join(' / ')
-                    : '',
-                albumName: song.album?.name ? String(song.album.name) : undefined,
-                duration: typeof song.duration === 'number' ? song.duration / 1000 : undefined,
-                synced: false,
-                provider: 'netease' as const,
-            }))
-        } catch {
-            return []
-        }
+        const { items } = await searchNeteaseWithDiag(query)
+        return items
     },
 
     async fetchBest(query: LyricQuery): Promise<string | null> {
@@ -337,23 +393,28 @@ export const neteaseProvider: LyricProvider = {
     },
 }
 
-export const searchOnlineLyrics = async (query: LyricQuery): Promise<LyricSearchResult[]> => {
+export const searchOnlineLyricsWithMeta = async (
+    query: LyricQuery,
+): Promise<LyricSearchWithMetaResponse> => {
     if (isOnlineDisabled()) {
-        return []
+        return {
+            items: [],
+            providers: {
+                lrclib: { provider: 'lrclib', ok: true, count: 0, durationMs: 0, error: 'online lyrics disabled' },
+                netease: { provider: 'netease', ok: true, count: 0, durationMs: 0, error: 'online lyrics disabled' },
+            },
+        }
     }
     const normalized = normalizeTrackQuery(query.title, query.artist, query.album)
-    const settled = await Promise.allSettled([
-        lrclibProvider.search(normalized),
-        neteaseProvider.search(normalized),
+    const [lrclibRes, neteaseRes] = await Promise.all([
+        searchLrclibWithDiag(normalized),
+        searchNeteaseWithDiag(normalized),
     ])
 
     const merged: LyricSearchResult[] = []
     const seen = new Set<string>()
-    for (const item of settled) {
-        if (item.status !== 'fulfilled' || !Array.isArray(item.value)) {
-            continue
-        }
-        for (const result of item.value) {
+    for (const list of [lrclibRes.items, neteaseRes.items]) {
+        for (const result of list) {
             const key = `${result.provider}:${result.id}`
             if (!seen.has(key)) {
                 seen.add(key)
@@ -363,7 +424,18 @@ export const searchOnlineLyrics = async (query: LyricQuery): Promise<LyricSearch
     }
 
     merged.sort((a, b) => scoreCandidate(normalized, b) - scoreCandidate(normalized, a))
-    return merged
+    return {
+        items: merged,
+        providers: {
+            lrclib: lrclibRes.diagnostic,
+            netease: neteaseRes.diagnostic,
+        },
+    }
+}
+
+export const searchOnlineLyrics = async (query: LyricQuery): Promise<LyricSearchResult[]> => {
+    const { items } = await searchOnlineLyricsWithMeta(query)
+    return items
 }
 
 export const fetchOnlineLyric = async (query: LyricQuery): Promise<string | null> => {
@@ -371,14 +443,16 @@ export const fetchOnlineLyric = async (query: LyricQuery): Promise<string | null
         return null
     }
 
-    const fromLrclib = await lrclibProvider.fetchBest(query)
-    if (fromLrclib && fromLrclib.trim()) {
-        return fromLrclib
-    }
+    const preferNetease = isCjkQuery(query)
+    const orderedProviders: LyricProvider[] = preferNetease
+        ? [neteaseProvider, lrclibProvider]
+        : [lrclibProvider, neteaseProvider]
 
-    const fromNetease = await neteaseProvider.fetchBest(query)
-    if (fromNetease && fromNetease.trim()) {
-        return fromNetease
+    for (const provider of orderedProviders) {
+        const result = await provider.fetchBest(query)
+        if (result && result.trim()) {
+            return result
+        }
     }
 
     return null

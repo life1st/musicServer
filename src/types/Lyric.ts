@@ -32,6 +32,8 @@ export interface LyricResponse {
     meta?: LyricMeta;
 }
 
+export type LyricProviderName = 'lrclib' | 'netease';
+
 export interface LyricSearchResult {
     id: string | number;
     trackName: string;
@@ -41,5 +43,20 @@ export interface LyricSearchResult {
     synced: boolean;
     syncedLyrics?: string;
     plainLyrics?: string;
-    provider: 'lrclib' | 'netease';
+    provider: LyricProviderName;
+}
+
+export interface LyricProviderDiagnostic {
+    provider: LyricProviderName;
+    ok: boolean;
+    count: number;
+    durationMs: number;
+    error?: string;
+    httpStatus?: number;
+    providerCode?: number;
+}
+
+export interface LyricSearchWithMetaResponse {
+    items: LyricSearchResult[];
+    providers: Record<LyricProviderName, LyricProviderDiagnostic>;
 }
