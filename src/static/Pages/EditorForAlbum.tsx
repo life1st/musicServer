@@ -2,6 +2,7 @@ import * as React from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useSetAtom, useAtomValue } from 'jotai'
 import { albumDetailState } from '../model/albumDetail'
+import { albumRefreshKeyAtom } from '../model/settings'
 import { getAlbumDetail, updateAlbumDetail } from '../API'
 import Navibar from '../Components/Navibar'
 import { Album } from '../../types/Album'
@@ -18,6 +19,7 @@ const EditorForAlbum = (props) => {
 
   const albumMeta = useAtomValue(albumDetailState)
   const setAlbumMeta = useSetAtom(albumDetailState)
+  const setAlbumRefreshKey = useSetAtom(albumRefreshKeyAtom)
   const [ meta, setMeta ] = useState<Album | null>(albumMeta)
   
   const fetchMeta = async id => {
@@ -50,6 +52,7 @@ const EditorForAlbum = (props) => {
         ..._,
         ...meta
       }))
+      setAlbumRefreshKey(k => k + 1)
       naviTo(-1)
     }
   }

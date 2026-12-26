@@ -1,10 +1,22 @@
 import { DB_DIR } from '../utils/path'
+import { computePinyin, sortAlbumDocs } from '../utils/pinyin'
 import { libraryModel } from './libraryModel'
-import { Album } from '../types/Album'
+import type { Album, AlbumSort } from '../types/Album'
 import { DEFAULT_LIMIT } from '../shareCommon/consts'
 import { NeDbRepo } from './baseRepo'
 
 export type AlbumDoc = Album & { _id?: string }
+
+const enrichAlbumSortFields = (doc: AlbumDoc, existing?: AlbumDoc, now = Date.now()): AlbumDoc => {
+    const hasDocAddedAt = typeof doc.addedAt === 'number' && Number.isFinite(doc.addedAt) && doc.addedAt > 0
+    const addedAt = hasDocAddedAt ? doc.addedAt : (existing?.addedAt ?? now)
+    return {
+        ...doc,
+        addedAt,
+        namePinyin: computePinyin(doc.name || ''),
+        artistPinyin: computePinyin(doc.albumArtist || doc.artist || ''),
+    }
+}
 
 const resolveInitialMusicIds = (musicId?: string, incomingMusicIds?: string[]): string[] => {
     if (musicId) {
@@ -19,9 +31,14 @@ const resolveInitialMusicIds = (musicId?: string, incomingMusicIds?: string[]): 
 export class AlbumModel {
     private db: NeDbRepo<AlbumDoc>
     private albumLocks = new Map<string, Promise<unknown>>()
+    private sortedCache = new Map<AlbumSort, AlbumDoc[]>()
 
     constructor(dbDir: string = DB_DIR) {
         this.db = new NeDbRepo<AlbumDoc>(dbDir, 'albumModel', ['albumId'])
+    }
+
+    private invalidateSortCache(): void {
+        this.sortedCache.clear()
     }
 
     stopAutocompaction() {
@@ -115,20 +132,47 @@ export class AlbumModel {
         return album
     }
 
+    async getAllAlbums(): Promise<AlbumDoc[]> {
+        return this.db.getAllData()
+    }
+
     async getAlbumListBy(
         condition: Record<string, any> = {},
         config: {
             pageNum?: number;
             limit?: number;
+            sort?: AlbumSort;
         } = {}
     ): Promise<AlbumDoc[]> {
-        const { pageNum = 0, limit = DEFAULT_LIMIT } = config
-        return this.db.find(condition, { skip: Math.max(0, pageNum) * Math.max(1, limit), limit })
+        const { pageNum = 0, limit = DEFAULT_LIMIT, sort = 'default' } = config
+        const safeLimit = Math.max(1, limit)
+        const skip = Math.max(0, pageNum) * safeLimit
+        const hasCondition = Object.keys(condition).length > 0
+
+        if (sort === 'default') {
+            return this.db.find(condition, { skip, limit: safeLimit })
+        }
+
+        if (hasCondition) {
+            const matched = await this.db.find(condition)
+            return sortAlbumDocs(matched, sort).slice(skip, skip + safeLimit)
+        }
+
+        let sorted = this.sortedCache.get(sort)
+        if (!sorted) {
+            const allRows = await this.db.getAllData()
+            sorted = sortAlbumDocs(allRows, sort)
+            this.sortedCache.set(sort, sorted)
+        }
+        return sorted.slice(skip, skip + safeLimit)
     }
 
     async bulkInsert(albums: Album[]): Promise<void> {
         if (!Array.isArray(albums) || albums.length === 0) return
-        await this.db.insert(albums)
+        const now = Date.now()
+        const docs = albums.map((item, idx) => enrichAlbumSortFields(item, undefined, now + idx))
+        await this.db.insert(docs)
+        this.invalidateSortCache()
     }
 
     async updateAlbum({ albumInfo, musicId }: {
@@ -155,19 +199,26 @@ export class AlbumModel {
                 if (!changed) {
                     return true
                 }
-                return (await this.db.update({ albumId }, merged)) > 0
+                const enriched = enrichAlbumSortFields(merged, existAlbum)
+                const updated = (await this.db.update({ albumId }, enriched)) > 0
+                if (updated) this.invalidateSortCache()
+                return updated
             }
 
-            const newDoc: Album = {
+            const newDoc = enrichAlbumSortFields({
                 albumId,
                 name: incoming.name || '',
                 artist: incoming.artist || '',
+                ...(incoming.albumArtist ? { albumArtist: incoming.albumArtist } : {}),
                 ...(incoming.year ? { year: incoming.year } : {}),
                 ...(incoming.coverId ? { coverId: incoming.coverId } : {}),
                 ...(incoming.coverUrl ? { coverUrl: incoming.coverUrl } : {}),
+                ...(typeof incoming.addedAt === 'number' ? { addedAt: incoming.addedAt } : {}),
                 musicIds: resolveInitialMusicIds(musicId, incoming.musicIds),
-            }
-            return (await this.db.insert(newDoc)) !== null
+            })
+            const inserted = (await this.db.insert(newDoc)) !== null
+            if (inserted) this.invalidateSortCache()
+            return inserted
         })
     }
 
@@ -177,6 +228,8 @@ export class AlbumModel {
         }
         await this.db.ensureLoaded()
         let changedCount = 0
+        const now = Date.now()
+        let insertSeq = 0
 
         for (const entry of entries) {
             const albumId = entry?.albumInfo?.albumId
@@ -191,23 +244,27 @@ export class AlbumModel {
                         false,
                     )
                     if (!changed) return false
-                    return (await this.db.update({ albumId }, merged)) > 0
+                    const enriched = enrichAlbumSortFields(merged, existAlbum, now)
+                    return (await this.db.update({ albumId }, enriched)) > 0
                 }
-                const newDoc: Album = {
+                const newDoc = enrichAlbumSortFields({
                     albumId,
                     name: entry.albumInfo.name || '',
                     artist: entry.albumInfo.artist || '',
+                    ...(entry.albumInfo.albumArtist ? { albumArtist: entry.albumInfo.albumArtist } : {}),
                     ...(entry.albumInfo.year ? { year: entry.albumInfo.year } : {}),
                     ...(entry.albumInfo.coverId ? { coverId: entry.albumInfo.coverId } : {}),
                     ...(entry.albumInfo.coverUrl ? { coverUrl: entry.albumInfo.coverUrl } : {}),
+                    ...(typeof entry.albumInfo.addedAt === 'number' ? { addedAt: entry.albumInfo.addedAt } : {}),
                     musicIds: Array.from(new Set(entry.musicIds.filter(Boolean))),
-                }
+                }, undefined, now + insertSeq++)
                 return (await this.db.insert(newDoc)) !== null
             })
             if (updated) {
                 changedCount++
             }
         }
+        if (changedCount > 0) this.invalidateSortCache()
         return changedCount
     }
 
@@ -222,7 +279,9 @@ export class AlbumModel {
             if (newMusicIds.length === musicIds.length) {
                 return false
             }
-            return (await this.db.update({ albumId }, { ...album, musicIds: newMusicIds })) > 0
+            const updated = (await this.db.update({ albumId }, { ...album, musicIds: newMusicIds })) > 0
+            if (updated) this.invalidateSortCache()
+            return updated
         })
     }
 
@@ -241,6 +300,7 @@ export class AlbumModel {
             })
             if (changed) updated++
         }
+        if (updated > 0) this.invalidateSortCache()
         return updated
     }
 
@@ -261,6 +321,7 @@ export class AlbumModel {
                 updated += await this.db.update({ albumId: doc.albumId }, { ...latest, musicIds: nextIds })
             })
         }
+        if (updated > 0) this.invalidateSortCache()
         return updated
     }
 
@@ -274,18 +335,24 @@ export class AlbumModel {
         if (emptyIds.length === 0) {
             return 0
         }
-        return this.db.remove({ _id: { $in: emptyIds } }, { multi: true })
+        const removed = await this.db.remove({ _id: { $in: emptyIds } }, { multi: true })
+        if (removed > 0) this.invalidateSortCache()
+        return removed
     }
 
     async deleteAlbum(id?: string, config?: {
         _id?: string;
     }): Promise<boolean> {
         if (id) {
-            return (await this.db.remove({ albumId: id })) > 0
+            const removed = (await this.db.remove({ albumId: id })) > 0
+            if (removed) this.invalidateSortCache()
+            return removed
         }
         const { _id } = config || {}
         if (_id) {
-            return (await this.db.remove({ _id })) > 0
+            const removed = (await this.db.remove({ _id })) > 0
+            if (removed) this.invalidateSortCache()
+            return removed
         }
         return false
     }

@@ -1,24 +1,36 @@
 import * as React from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { useAtomValue, useSetAtom } from 'jotai'
-import { albumState, albumScrollState, albumPageState } from '../model/album'
+import { useAtom, useAtomValue, useSetAtom } from 'jotai'
+import {
+  albumState,
+  albumScrollState,
+  albumPageState,
+  albumSortAtom,
+  saveAlbumSort,
+} from '../model/album'
 import { globalData } from '../model/global'
 import { albumRefreshKeyAtom } from '../model/settings'
 import { getAlbums, searchAlbum } from '../API'
-import { Album as IAlbum } from '../../types/Album'
-import { useLoadmore } from '../hooks/useLoadmore'
+import type { Album as IAlbum, AlbumSort } from '../../types/Album'
 import { useCalColumn } from '../hooks/useCalColumn'
 import { Scroller } from '../Components/Scroller'
 import Cover from '../Components/Cover'
 import { SearchInput } from '../Components/SearchInput'
+import { ALBUM_SORT_OPTIONS, LibrarySortMenu } from '../Components/LibrarySortMenu'
 import { ROUTES } from '../consts'
+import {
+  dedupeAlbumPageFetch,
+  getAlbumBucketCache,
+  setAlbumBucketCache,
+} from '../utils/albumCache'
 
-const { useRef, useMemo, useEffect, useCallback, Fragment} = React
+const { useRef, useMemo, useEffect, useCallback, useState, Fragment } = React
 
 const { origin } = window.location
 type ILocState = {
   q: string
 } | null
+
 const Album = (props: IAlbum & {
   width?: number
 }) => {
@@ -43,7 +55,7 @@ const Album = (props: IAlbum & {
       },
     }
   }, [width])
- 
+
   return (
     <div
       className="w-28 m-2 p-2 rounded-[var(--radius-md)] shrink-0 bg-surface border border-border flex flex-col items-center overflow-hidden cursor-pointer transition-[transform,border-color,box-shadow] duration-160 ease-[ease] hover:-translate-y-0.5 hover:border-accent hover:shadow-[var(--shadow-sm)]"
@@ -52,7 +64,7 @@ const Album = (props: IAlbum & {
     >
       <Cover
         style={styles.cover}
-        src={`${origin}/file/album_cover/${albumId}`} 
+        src={`${origin}/file/album_cover/${albumId}`}
         className="w-full aspect-square rounded-[var(--radius-sm)] object-cover bg-surface-elevated mb-2"
         onClick={handleLClick}
         disablePreview={true}
@@ -71,48 +83,171 @@ const Albums = () => {
   const { isWideScreen } = useAtomValue(globalData)
   const albumRefreshKey = useAtomValue(albumRefreshKeyAtom)
   const setAlbumPageState = useSetAtom(albumPageState)
+  const [{ list, curPage, loadedPages, hasMore }, setAlbumState] = useAtom(albumState)
+  const [sort, setSort] = useAtom(albumSortAtom)
+  const [loading, setLoading] = useState(false)
 
-  const fetchData = useCallback((pageNum: number) => {
-    if (searchText) {
-      return searchAlbum(searchText, pageNum)
-    } else {
-      return getAlbums(pageNum)
+  const activeKeyRef = useRef('')
+  const reqIdRef = useRef(0)
+  const loadingRef = useRef(false)
+  const curPageRef = useRef<number | null>(curPage)
+  const loadedPagesRef = useRef<number[]>(loadedPages)
+  const listRef = useRef<IAlbum[]>(list)
+
+  curPageRef.current = curPage
+  loadedPagesRef.current = loadedPages
+  listRef.current = list
+
+  const fetchPage = useCallback(async (
+    page: number,
+    targetSearch: string,
+    targetSort: AlbumSort,
+    targetRefreshKey: number,
+    options?: { background?: boolean },
+  ) => {
+    const isBackground = Boolean(options?.background)
+    if (!isBackground && page > 0) {
+      if (loadingRef.current || loadedPagesRef.current.includes(page)) {
+        return
+      }
     }
-  }, [searchText])
 
-  const loadDep = `${searchText}::${albumRefreshKey}`
-  const { list, loadNextPage, hasMore, loading, curPage } = useLoadmore({fetchData, listState: albumState}, loadDep)
+    const reqId = ++reqIdRef.current
+    if (!isBackground) {
+      loadingRef.current = true
+      setLoading(true)
+    }
+
+    const activeKey = `${targetSearch}::${targetRefreshKey}::${targetSort}`
+    const dedupeKey = `${activeKey}::${page}`
+    try {
+      const data = await dedupeAlbumPageFetch(dedupeKey, async () => {
+        const resp = targetSearch
+          ? await searchAlbum(targetSearch, page)
+          : await getAlbums(page, targetSort)
+        if (resp?.status === 200 && Array.isArray(resp.data)) {
+          return resp.data
+        }
+        return null
+      })
+
+      if (reqId !== reqIdRef.current || activeKeyRef.current !== activeKey) {
+        return
+      }
+
+      if (Array.isArray(data)) {
+        const prevList = page === 0 ? [] : listRef.current
+        const prevLoadedPages = page === 0 ? [] : loadedPagesRef.current
+        const nextLoadedPages = prevLoadedPages.includes(page)
+          ? prevLoadedPages
+          : prevLoadedPages.concat(page)
+        const nextList = page === 0 ? data : prevList.concat(data)
+        const nextHasMore = data.length > 0
+
+        setAlbumState({
+          list: nextList,
+          curPage: page,
+          loadedPages: nextLoadedPages,
+          hasMore: nextHasMore,
+        })
+
+        if (!targetSearch) {
+          setAlbumBucketCache(targetSort, {
+            list: nextList,
+            curPage: page,
+            loadedPages: nextLoadedPages,
+            hasMore: nextHasMore,
+            refreshKey: targetRefreshKey,
+            fetchedAt: Date.now(),
+          })
+        }
+      } else if (page === 0 && !isBackground) {
+        setAlbumState({
+          list: [],
+          curPage: null,
+          loadedPages: [],
+          hasMore: false,
+        })
+      }
+    } catch (err) {
+      if (reqId === reqIdRef.current) {
+        console.warn('[Albums] failed to fetch page:', page, err)
+      }
+    } finally {
+      if (!isBackground && reqId === reqIdRef.current) {
+        loadingRef.current = false
+        setLoading(false)
+      }
+    }
+  }, [setAlbumState])
+
+  useEffect(() => {
+    const nextActiveKey = `${searchText}::${albumRefreshKey}::${sort}`
+    activeKeyRef.current = nextActiveKey
+
+    if (!searchText) {
+      const cached = getAlbumBucketCache(sort, albumRefreshKey)
+      if (cached) {
+        setAlbumState({
+          list: cached.entry.list,
+          curPage: cached.entry.curPage,
+          loadedPages: cached.entry.loadedPages,
+          hasMore: cached.entry.hasMore,
+        })
+        loadingRef.current = false
+        setLoading(false)
+        if (!cached.fresh) {
+          void fetchPage(0, '', sort, albumRefreshKey, { background: true })
+        }
+        return
+      }
+    }
+
+    void fetchPage(0, searchText, sort, albumRefreshKey)
+  }, [albumRefreshKey, fetchPage, searchText, setAlbumState, sort])
 
   const containerRef = useRef<HTMLElement>(null)
   const location = useLocation()
+
+  const handleSearch = useCallback((val: string) => {
+    setAlbumScroll(0)
+    setAlbumPageState(state => ({
+      ...state,
+      searchText: val,
+    }))
+  }, [setAlbumPageState, setAlbumScroll])
+
   useEffect(() => {
     const state = location.state as ILocState
     const notRefresh = list.length > 0
     if (state?.q && notRefresh) {
       handleSearch(state.q)
     }
-  }, [location])
+  }, [location, handleSearch, list.length])
 
-  const handleSearch = async (val: string) => {
-    setAlbumPageState(state => ({
-      ...state,
-      searchText: val
-    }))
-  }
-  const handleClearSearch = async () => {
+  const handleClearSearch = useCallback(() => {
     handleSearch('')
-  }
+  }, [handleSearch])
+
+  const handleSortChange = useCallback((nextSort: AlbumSort) => {
+    saveAlbumSort(nextSort)
+    setAlbumScroll(0)
+    setSort(nextSort)
+  }, [setAlbumScroll, setSort])
+
   const handleReachEnd = () => {
     if (!loading && hasMore) {
-      loadNextPage((curPage || 0) + 1, { deps: [loadDep] })
+      const nextPage = typeof curPageRef.current === 'number' ? curPageRef.current + 1 : 0
+      void fetchPage(nextPage, searchText, sort, albumRefreshKey)
     }
   }
+
   const BASE_WIDTH = isWideScreen ? 160 : 116
   const MIN_COLUMN = 3
   const { columnWidth, isDomReady } = useCalColumn({
     baseWidth: BASE_WIDTH,
     minColumn: MIN_COLUMN,
-    containerRef
+    containerRef,
   })
 
   const uniqueAlbums = useMemo(() => {
@@ -135,6 +270,14 @@ const Albums = () => {
         placeholder="搜索专辑..."
         onSearch={handleSearch}
         onClear={handleClearSearch}
+        rightNode={(
+          <LibrarySortMenu
+            value={sort}
+            options={ALBUM_SORT_OPTIONS}
+            align="right"
+            onChange={handleSortChange}
+          />
+        )}
       />
       <Scroller
         onScroll={setAlbumScroll}
@@ -146,7 +289,7 @@ const Albums = () => {
         ref={containerRef}
       >
         { isDomReady ? uniqueAlbums.map(album => (
-          <li key={album.albumId} className="flex-none self-stretch overflow-hidden" style={{width: columnWidth}}>
+          <li key={album.albumId} className="flex-none self-stretch overflow-hidden" style={{ width: columnWidth }}>
             <Album {...album} width={columnWidth} />
           </li>
         )) : null }

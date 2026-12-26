@@ -1,4 +1,5 @@
 import pinyin from 'pinyinlite'
+import type { Album, AlbumSort } from '../types/Album'
 import type { LibrarySort, Music } from '../types/Music'
 
 export const VALID_LIBRARY_SORTS: ReadonlySet<LibrarySort> = new Set<LibrarySort>([
@@ -15,6 +16,10 @@ export const parseLibrarySort = (raw: unknown): LibrarySort => {
         return val as LibrarySort
     }
     return 'default'
+}
+
+export const parseAlbumSort = (raw: unknown): AlbumSort => {
+    return parseLibrarySort(raw)
 }
 
 export const computePinyin = (text: string): string => {
@@ -121,6 +126,79 @@ export const sortMusicDocs = <T extends Music>(docs: T[], sort: LibrarySort): T[
             const titleCmp = compareNonEmptyAsc(getTitleKey(a), getTitleKey(b))
             if (titleCmp !== 0) return titleCmp
             return (a.id || '').localeCompare(b.id || '')
+        })
+    }
+
+    return docs.slice()
+}
+
+const getAlbumTimestamp = (doc: Pick<Album, 'addedAt'>): number => {
+    if (typeof doc.addedAt === 'number' && Number.isFinite(doc.addedAt)) {
+        return doc.addedAt
+    }
+    return 0
+}
+
+export const sortAlbumDocs = <T extends Album>(docs: T[], sort: AlbumSort): T[] => {
+    if (sort === 'default' || docs.length <= 1) {
+        return docs.slice()
+    }
+
+    if (sort === 'latest') {
+        return docs.slice().sort((a, b) => {
+            const diff = getAlbumTimestamp(b) - getAlbumTimestamp(a)
+            if (diff !== 0) return diff
+            return (a.albumId || '').localeCompare(b.albumId || '')
+        })
+    }
+
+    const nameKeyCache = new Map<string, string>()
+    const getNameKey = (doc: T): string => {
+        if (doc.namePinyin) return doc.namePinyin
+        const cached = nameKeyCache.get(doc.albumId)
+        if (cached !== undefined) return cached
+        const computed = computePinyin(doc.name || '')
+        nameKeyCache.set(doc.albumId, computed)
+        return computed
+    }
+
+    if (sort === 'pinyin') {
+        return docs.slice().sort((a, b) => {
+            const cmp = compareNonEmptyAsc(getNameKey(a), getNameKey(b))
+            if (cmp !== 0) return cmp
+            return (a.albumId || '').localeCompare(b.albumId || '')
+        })
+    }
+
+    if (sort === 'artist') {
+        const artistKeyCache = new Map<string, string>()
+        const getArtistKey = (doc: T): string => {
+            if (doc.artistPinyin) return doc.artistPinyin
+            const cached = artistKeyCache.get(doc.albumId)
+            if (cached !== undefined) return cached
+            const computed = computePinyin(doc.albumArtist || doc.artist || '')
+            artistKeyCache.set(doc.albumId, computed)
+            return computed
+        }
+
+        return docs.slice().sort((a, b) => {
+            const artistCmp = compareNonEmptyAsc(getArtistKey(a), getArtistKey(b))
+            if (artistCmp !== 0) return artistCmp
+            const yearDiff = parseYearNumber(b.year) - parseYearNumber(a.year)
+            if (yearDiff !== 0) return yearDiff
+            const nameCmp = compareNonEmptyAsc(getNameKey(a), getNameKey(b))
+            if (nameCmp !== 0) return nameCmp
+            return (a.albumId || '').localeCompare(b.albumId || '')
+        })
+    }
+
+    if (sort === 'year') {
+        return docs.slice().sort((a, b) => {
+            const diff = parseYearNumber(b.year) - parseYearNumber(a.year)
+            if (diff !== 0) return diff
+            const nameCmp = compareNonEmptyAsc(getNameKey(a), getNameKey(b))
+            if (nameCmp !== 0) return nameCmp
+            return (a.albumId || '').localeCompare(b.albumId || '')
         })
     }
 

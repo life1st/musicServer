@@ -1,4 +1,7 @@
 import { Music } from './Music'
+
+export type AlbumSort = 'default' | 'latest' | 'pinyin' | 'artist' | 'year'
+
 export interface Album {
     albumId: string;
     name: string;
@@ -7,6 +10,9 @@ export interface Album {
     artistIds?: string[];
     isCompilation?: boolean;
     year?: string;
+    addedAt?: number;
+    namePinyin?: string;
+    artistPinyin?: string;
     musicIds: string[];
     coverId?: string;
     coverUrl?: string;

@@ -4,6 +4,7 @@ import { libraryTasks } from '../../controller/libraryTasks'
 import { excludeProps } from '../../utils/obj'
 import { albumCoverFileHandler } from '../file'
 import { parsePagination, sanitizeSearchQuery } from '../../utils/security'
+import { parseAlbumSort } from '../../utils/pinyin'
 
 const albumApiRoute = new Router()
 
@@ -41,7 +42,8 @@ albumApiRoute
 .get('/album_list/:pageNum', async ctx => {
   const { page, limit } = parsePagination(ctx.params.pageNum, ctx.request.query.limit)
   const artist = sanitizeSearchQuery(ctx.request.query.artist) || undefined
-  const albumlist = await album.getAlbumList({ pageNum: page, artist, limit })
+  const sort = parseAlbumSort(ctx.request.query.sort)
+  const albumlist = await album.getAlbumList({ pageNum: page, artist, limit, sort })
   ctx.body = albumlist.map(item => excludeProps(item, ['_id', 'musicIds']))
 })
 .get('/search_album', async ctx => {

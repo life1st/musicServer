@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { Album } from '../../types/Album'
+import type { Album, AlbumSort } from '../../types/Album'
 import type { LibrarySort, Music } from '../../types/Music'
 import type { LibraryTask, PrunePreview, TaskKind } from '../../types/libraryTask'
 
@@ -126,10 +126,10 @@ export const deleteMusic = (id: string) => {
     return axios.delete(url)
 }
 
-export const getAlbums = (pageNum: number = 0) => {
+export const getAlbums = (pageNum: number = 0, sort: AlbumSort = 'default') => {
     const url = `/api/album_list/${pageNum}`
 
-    return axios.get(url)
+    return axios.get<Album[]>(url, sort !== 'default' ? { params: { sort } } : undefined)
 }
 
 export const getAlbumDetail = (id: string, needSongs = true) => {

@@ -24,6 +24,7 @@
     "test:coverage": "vitest run --coverage",
     "check:size": "node scripts/checkFileSize.mjs",
     "semantics": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/semanticPipeline.ts",
+    "backfill:albums": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/backfillAlbumMeta.ts",
     "benchmark": "NODE_ENV=test ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/benchmark.ts"
   },
   "dependencies": {

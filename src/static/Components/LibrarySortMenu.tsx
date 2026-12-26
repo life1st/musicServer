@@ -18,8 +18,19 @@ export const LIBRARY_SORT_OPTIONS: LibrarySortOption[] = [
   { value: 'year', label: '按年份', desc: '按发行年份由新到旧' },
 ]
 
-export const getLibrarySortOption = (sort: LibrarySort): LibrarySortOption => {
-  return LIBRARY_SORT_OPTIONS.find(opt => opt.value === sort) ?? LIBRARY_SORT_OPTIONS[0]
+export const ALBUM_SORT_OPTIONS: LibrarySortOption[] = [
+  { value: 'default', label: '默认', desc: '按专辑默认顺序' },
+  { value: 'latest', label: '添加时间', desc: '按添加时间由新到旧' },
+  { value: 'pinyin', label: '专辑名', desc: '按专辑名拼音 A → Z' },
+  { value: 'artist', label: '歌手名', desc: '按歌手拼音 A → Z' },
+  { value: 'year', label: '发行年份', desc: '按发行年份由新到旧' },
+]
+
+export const getLibrarySortOption = (
+  sort: LibrarySort,
+  options: LibrarySortOption[] = LIBRARY_SORT_OPTIONS,
+): LibrarySortOption => {
+  return options.find(opt => opt.value === sort) ?? options[0]
 }
 
 export const SortRuleIcon: React.FC<{ sort: LibrarySort; className?: string }> = ({
@@ -73,13 +84,19 @@ export const SortRuleIcon: React.FC<{ sort: LibrarySort; className?: string }> =
 interface LibrarySortMenuProps {
   value: LibrarySort;
   onChange: (next: LibrarySort) => void;
+  options?: LibrarySortOption[];
+  align?: 'left' | 'right';
 }
 
-export const LibrarySortMenu: React.FC<LibrarySortMenuProps> = ({ value, onChange }) => {
+export const LibrarySortMenu: React.FC<LibrarySortMenuProps> = ({
+  value,
+  onChange,
+  options = LIBRARY_SORT_OPTIONS,
+  align = 'left',
+}) => {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement | null>(null)
-  const current = getLibrarySortOption(value)
-  const isCustomSort = value !== 'default'
+  const current = getLibrarySortOption(value, options)
 
   useEffect(() => {
     if (!open) return
@@ -117,23 +134,20 @@ export const LibrarySortMenu: React.FC<LibrarySortMenuProps> = ({ value, onChang
         aria-haspopup="menu"
         aria-expanded={open}
         title={`排序：${current.label}`}
-        className={cls(
-          'h-8 px-2.5 rounded-[var(--radius-pill)] border inline-flex items-center gap-1.5 cursor-pointer text-xs font-medium transition-colors duration-150 ease-[ease]',
-          isCustomSort
-            ? 'border-accent/40 bg-accent-soft text-accent hover:bg-accent-soft'
-            : 'border-transparent bg-transparent text-text-secondary hover:bg-surface-elevated hover:text-text',
-        )}
+        className="w-8 h-8 rounded-[var(--radius-pill)] border border-transparent bg-transparent text-text-secondary inline-flex items-center justify-center cursor-pointer transition-colors duration-150 ease-[ease] hover:bg-surface-elevated hover:text-text"
       >
-        <SortRuleIcon sort={value} className="w-[16px] h-[16px] shrink-0" />
-        {isCustomSort ? <span className="leading-none">{current.label}</span> : null}
+        <SortRuleIcon sort={value} className="w-[17px] h-[17px] shrink-0" />
       </button>
 
       {open ? (
         <div
           role="menu"
-          className="absolute left-0 top-[calc(100%+6px)] z-40 min-w-[200px] py-1.5 rounded-[var(--radius-md)] bg-surface border border-border shadow-[var(--shadow-md)]"
+          className={cls(
+            'absolute top-[calc(100%+6px)] z-40 min-w-[200px] py-1.5 rounded-[var(--radius-md)] bg-surface border border-border shadow-[var(--shadow-md)]',
+            align === 'right' ? 'right-0' : 'left-0',
+          )}
         >
-          {LIBRARY_SORT_OPTIONS.map(option => {
+          {options.map(option => {
             const active = option.value === value
             return (
               <button

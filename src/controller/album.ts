@@ -4,7 +4,7 @@ import { DEFAULT_LIMIT } from '../shareCommon/consts'
 import { albumModel, AlbumModel } from '../model/albumModel'
 import { libraryModel } from '../model/libraryModel'
 import { Music } from '../types/Music'
-import { Album as IAlbum } from '../types/Album'
+import type { Album as IAlbum, AlbumSort } from '../types/Album'
 import { genAlbumInfo, resolveAlbumArtistSummary } from '../utils/album'
 import { genCoverInfo } from '../utils/cover'
 import { escapeRegExp, sanitizeSearchQuery } from '../utils/security'
@@ -87,12 +87,13 @@ export class Album {
         return this.model.getAlbum(albumId, config)
     }
 
-    async getAlbumList({ pageNum = 0, artist, name, needSongs, limit = DEFAULT_LIMIT }: {
+    async getAlbumList({ pageNum = 0, artist, name, needSongs, limit = DEFAULT_LIMIT, sort = 'default' }: {
         pageNum?: number;
         name?: string;
         artist?: string;
         needSongs?: boolean;
         limit?: number;
+        sort?: AlbumSort;
     }) {
         const condition: Record<string, any> = {}
         const safeArtist = sanitizeSearchQuery(artist)
@@ -103,7 +104,7 @@ export class Album {
         if (safeName) {
             condition.name = { $regex: new RegExp(escapeRegExp(safeName), 'i') }
         }
-        const albums = await this.model.getAlbumListBy(condition, { pageNum, limit })
+        const albums = await this.model.getAlbumListBy(condition, { pageNum, limit, sort })
         if (needSongs) {
             return await Promise.all(albums.map(async item => ({
                 ...item,
