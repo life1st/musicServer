@@ -8,7 +8,6 @@ import { UPLOAD_TMP_DIR } from '../utils/path'
 import { uploader } from '../utils/uploadUtil'
 import { artistUtil } from '../utils/artists'
 import {
-    ensureTranscodedToFile,
     getInFlightTranscode,
     getTranscodeCachePath,
     getValidCachedTranscodeStat,
@@ -118,8 +117,7 @@ const musicFileHandler = async ctx => {
             return
         } else {
             const inFlight = getInFlightTranscode(cachePath)
-            const isInitialFullStream = !rangeHeader || rangeHeader.trim() === 'bytes=0-'
-            if (!inFlight && isInitialFullStream) {
+            if (!inFlight) {
                 try {
                     const session = await startStreamingTranscodeAndCache(music.path, cachePath)
                     ctx.status = 200
@@ -131,6 +129,9 @@ const musicFileHandler = async ctx => {
                     ctx.res.once('close', cleanup)
                     ctx.res.once('error', cleanup)
                     session.stream.once('error', cleanup)
+                    if (ctx.req.destroyed || ctx.res.destroyed || ctx.res.writableEnded) {
+                        cleanup()
+                    }
                     ctx.body = session.stream
                     return
                 } catch (err) {
@@ -138,7 +139,7 @@ const musicFileHandler = async ctx => {
                 }
             } else {
                 try {
-                    await (inFlight || ensureTranscodedToFile(music.path, cachePath, fileStat.mtimeMs))
+                    await inFlight
                     const readyStat = await getValidCachedTranscodeStat(cachePath, fileStat.mtimeMs)
                     if (readyStat) {
                         targetPath = cachePath
