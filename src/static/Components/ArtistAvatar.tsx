@@ -8,20 +8,21 @@ import {
 } from '../utils/artistHelpers'
 
 interface ArtistAvatarProps {
-  artist: Pick<WebArtistItem, 'name' | 'cover' | 'fallbackAlbumId'>;
+  artist: Pick<WebArtistItem, 'name' | 'cover' | 'fallbackAlbumId'> & { coverFetchedAt?: number };
   className?: string;
   monogramTextClass?: string;
   previewable?: boolean;
 }
 
 const resolveArtistAvatarSrc = (
-  artist: Pick<WebArtistItem, 'cover' | 'fallbackAlbumId'>,
+  artist: Pick<WebArtistItem, 'cover' | 'fallbackAlbumId'> & { coverFetchedAt?: number },
 ): string => {
+  const version = artist.coverFetchedAt ? `?v=${artist.coverFetchedAt}` : ''
   if (artist.cover) {
-    return `/file/artist_cover/${encodeURIComponent(artist.cover)}`
+    return `/file/artist_cover/${encodeURIComponent(artist.cover)}${version}`
   }
   if (artist.fallbackAlbumId) {
-    return `/file/album_cover/${encodeURIComponent(artist.fallbackAlbumId)}`
+    return `/file/album_cover/${encodeURIComponent(artist.fallbackAlbumId)}${version}`
   }
   return ''
 }

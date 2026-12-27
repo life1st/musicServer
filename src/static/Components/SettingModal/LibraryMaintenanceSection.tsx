@@ -54,6 +54,10 @@ interface LibraryMaintenanceSectionProps {
   onPruneLibrary: () => void
   onRebuildAlbums: () => void
   onRebuildArtists: () => void
+  onFetchAlbumCovers: () => void
+  onFetchArtistCovers: () => void
+  fetchingAlbumCovers: boolean
+  fetchingArtistCovers: boolean
   onOpenSemantics: () => void
 }
 
@@ -84,6 +88,10 @@ export const LibraryMaintenanceSection: React.FC<LibraryMaintenanceSectionProps>
   onPruneLibrary,
   onRebuildAlbums,
   onRebuildArtists,
+  onFetchAlbumCovers,
+  onFetchArtistCovers,
+  fetchingAlbumCovers,
+  fetchingArtistCovers,
   onOpenSemantics,
 }) => (
   <section className="flex flex-col gap-2">
@@ -204,6 +212,31 @@ export const LibraryMaintenanceSection: React.FC<LibraryMaintenanceSectionProps>
                 ? '重建中...'
                 : '执行重建'}
             </button>
+          </div>
+
+          <div className={ROW_CLS}>
+            <div className={ROW_INFO_CLS}>
+              <span className={ROW_LABEL_CLS}>批量补全缺失封面</span>
+              <span className={ROW_DESC_CLS}>后台并发抓取缺失的专辑封面或歌手头像（不阻塞扫描）</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                className={BTN_SECONDARY}
+                disabled={fetchingAlbumCovers}
+                onClick={onFetchAlbumCovers}
+              >
+                {fetchingAlbumCovers ? '提交中...' : '专辑封面'}
+              </button>
+              <button
+                type="button"
+                className={BTN_SECONDARY}
+                disabled={fetchingArtistCovers}
+                onClick={onFetchArtistCovers}
+              >
+                {fetchingArtistCovers ? '提交中...' : '歌手头像'}
+              </button>
+            </div>
           </div>
 
           <div className={ROW_CLS}>

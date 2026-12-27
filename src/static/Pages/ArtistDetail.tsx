@@ -6,6 +6,7 @@ import Navibar from '../Components/Navibar'
 import Cover from '../Components/Cover'
 import ArtistAvatar from '../Components/ArtistAvatar'
 import ArtistMergeModal from '../Components/ArtistMergeModal'
+import CoverPickerModal from '../Components/CoverPickerModal'
 import Songlist from '../Components/Songlist'
 import { EndFix } from '../Components/Scroller'
 import { ROUTES } from '../consts'
@@ -33,6 +34,7 @@ const ArtistDetail = () => {
   const naviTo = useNavigate()
   const setPlaying = useSetAtom(playingState)
   const artistRefreshKey = useAtomValue(artistRefreshKeyAtom)
+  const setArtistRefreshKey = useSetAtom(artistRefreshKeyAtom)
 
   const preloadedArtist = (location.state as { artist?: WebArtistItem } | null)?.artist ?? null
 
@@ -42,6 +44,7 @@ const ArtistDetail = () => {
   const [refreshingCover, setRefreshingCover] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [mergeOpen, setMergeOpen] = useState(false)
+  const [coverPickerOpen, setCoverPickerOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement | null>(null)
 
   const fetchDetail = useCallback(async (silent = false) => {
@@ -174,6 +177,21 @@ const ArtistDetail = () => {
         </button>
         {menuOpen && (
           <div className="absolute right-0 top-10 min-w-[160px] rounded-[var(--radius-md)] bg-surface border border-border shadow-[var(--shadow-md)] overflow-hidden z-30">
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false)
+                setCoverPickerOpen(true)
+              }}
+              className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] font-medium text-text bg-transparent border-none border-b border-border cursor-pointer transition-colors hover:bg-surface-elevated"
+            >
+              <svg className="w-4 h-4 text-text-secondary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="2" />
+                <circle cx="8.5" cy="8.5" r="1.5" />
+                <path d="M21 15l-5-5L5 21" />
+              </svg>
+              <span>搜索 / 更换头像</span>
+            </button>
             <button
               type="button"
               disabled={refreshingCover}
@@ -354,6 +372,20 @@ const ArtistDetail = () => {
         sourceArtist={artist}
         onClose={() => setMergeOpen(false)}
         onMerged={handleMerged}
+      />
+
+      <CoverPickerModal
+        open={coverPickerOpen}
+        mode="artist"
+        targetId={detail?.artist?.artistId || preloadedArtist?.artistId || artist.name}
+        initialQuery={artist.name}
+        onClose={() => setCoverPickerOpen(false)}
+        onApplied={(updated) => {
+          if (updated) {
+            setDetail(prev => prev ? { ...prev, artist: updated } : prev)
+            setArtistRefreshKey(k => k + 1)
+          }
+        }}
       />
     </div>
   )

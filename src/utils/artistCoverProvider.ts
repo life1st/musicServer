@@ -1,12 +1,17 @@
-import axios from 'axios'
 import { artistUtil, Artist } from './artists'
 import { normalizeArtistKey } from './artistParser'
+import {
+    CJK_RE,
+    COVER_MISS_COOLDOWN_MS,
+    coverHttpClient,
+    detectImageExtension,
+    downloadValidatedImage,
+    type CoverCandidate,
+    type CoverQueueStatus,
+    type ValidImageExt,
+} from './coverProviderShared'
 
-const REQUEST_TIMEOUT_MS = 6000
-const MIN_IMAGE_BYTES = 1024
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024
-export const COVER_MISS_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000
-const CJK_RE = /[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/
+export { COVER_MISS_COOLDOWN_MS, detectImageExtension, downloadValidatedImage }
 
 const NETEASE_PLACEHOLDER_PATTERNS = [
     '5639395138885805',
@@ -14,28 +19,11 @@ const NETEASE_PLACEHOLDER_PATTERNS = [
     'default_avatar',
 ]
 
-const httpClient = axios.create({
-    timeout: REQUEST_TIMEOUT_MS,
-    headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; musicServer/1.0)',
-    },
-})
-
 export const isOnlineArtistCoverDisabled = (): boolean => {
-    return process.env.MUSIC_SERVER_DISABLE_ONLINE_ARTISTS === '1'
-}
-
-export const detectImageExtension = (buf: Buffer): '.jpg' | '.png' | '.webp' | null => {
-    if (!buf || buf.length < 12) return null
-    if (buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF) return '.jpg'
-    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) return '.png'
-    if (
-        buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46 &&
-        buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50
-    ) {
-        return '.webp'
-    }
-    return null
+    return (
+        process.env.MUSIC_SERVER_DISABLE_ONLINE_ARTISTS === '1' ||
+        process.env.MUSIC_SERVER_DISABLE_ONLINE_COVERS === '1'
+    )
 }
 
 const isPlaceholderUrl = (url: string): boolean => {
@@ -53,94 +41,131 @@ const scoreArtistNameMatch = (query: string, candidate: string): number => {
     return 0
 }
 
-export const searchNeteaseArtistCoverUrl = async (artistName: string): Promise<string | null> => {
+export const searchNeteaseArtistCandidates = async (
+    artistName: string,
+    limit = 6,
+): Promise<CoverCandidate[]> => {
+    if (!artistName.trim()) return []
     try {
-        const resp = await httpClient.get('https://music.163.com/api/search/get/web', {
-            params: {
-                s: artistName,
-                type: 100,
-                limit: 5,
-            },
-            headers: {
-                Referer: 'https://music.163.com/',
-            },
+        const resp = await coverHttpClient.get('https://music.163.com/api/search/get/web', {
+            params: { s: artistName, type: 100, limit },
+            headers: { Referer: 'https://music.163.com/' },
         })
         const artists = resp.data?.result?.artists
-        if (!Array.isArray(artists) || artists.length === 0) return null
+        if (!Array.isArray(artists) || artists.length === 0) return []
 
-        let bestUrl: string | null = null
-        let bestScore = 0
+        const results: CoverCandidate[] = []
         for (const item of artists) {
-            const name = String(item?.name || '')
+            const name = String(item?.name || '').trim()
             const aliasList: string[] = Array.isArray(item?.alias) ? item.alias : []
             const score = Math.max(
                 scoreArtistNameMatch(artistName, name),
                 ...aliasList.map(al => scoreArtistNameMatch(artistName, String(al || ''))),
             )
-            const url = String(item?.picUrl || item?.img1v1Url || '')
-            if (score >= 70 && score > bestScore && !isPlaceholderUrl(url)) {
-                bestScore = score
-                bestUrl = url.replace(/^http:\/\//i, 'https://')
-            }
+            const rawUrl = String(item?.picUrl || item?.img1v1Url || '')
+            if (isPlaceholderUrl(rawUrl)) continue
+            const imageUrl = rawUrl.replace(/^http:\/\//i, 'https://')
+            results.push({
+                id: `netease:${item?.id || imageUrl}`,
+                provider: 'netease',
+                title: name || artistName,
+                subtitle: aliasList.length > 0 ? aliasList.slice(0, 2).join(' / ') : undefined,
+                imageUrl,
+                previewUrl: `${imageUrl}?param=300y300`,
+                score,
+            })
         }
-        return bestUrl
+        return results
     } catch {
-        return null
+        return []
     }
+}
+
+export const searchDeezerArtistCandidates = async (
+    artistName: string,
+    limit = 6,
+): Promise<CoverCandidate[]> => {
+    if (!artistName.trim()) return []
+    try {
+        const resp = await coverHttpClient.get('https://api.deezer.com/search/artist', {
+            params: { q: artistName, limit },
+        })
+        const artists = resp.data?.data
+        if (!Array.isArray(artists) || artists.length === 0) return []
+
+        const results: CoverCandidate[] = []
+        for (const item of artists) {
+            const name = String(item?.name || '').trim()
+            const score = scoreArtistNameMatch(artistName, name)
+            const imageUrl = String(item?.picture_xl || item?.picture_big || item?.picture_medium || '')
+            if (isPlaceholderUrl(imageUrl)) continue
+            const previewUrl = String(item?.picture_medium || item?.picture_big || imageUrl)
+            results.push({
+                id: `deezer:${item?.id || imageUrl}`,
+                provider: 'deezer',
+                title: name || artistName,
+                imageUrl,
+                previewUrl,
+                width: item?.picture_xl ? 1000 : 500,
+                height: item?.picture_xl ? 1000 : 500,
+                score,
+            })
+        }
+        return results
+    } catch {
+        return []
+    }
+}
+
+export const searchNeteaseArtistCoverUrl = async (artistName: string): Promise<string | null> => {
+    const list = await searchNeteaseArtistCandidates(artistName, 5)
+    const best = list.filter(c => c.score >= 70).sort((a, b) => b.score - a.score)[0]
+    return best ? best.imageUrl : null
 }
 
 export const searchDeezerArtistCoverUrl = async (artistName: string): Promise<string | null> => {
-    try {
-        const resp = await httpClient.get('https://api.deezer.com/search/artist', {
-            params: {
-                q: artistName,
-                limit: 5,
-            },
-        })
-        const artists = resp.data?.data
-        if (!Array.isArray(artists) || artists.length === 0) return null
-
-        let bestUrl: string | null = null
-        let bestScore = 0
-        for (const item of artists) {
-            const name = String(item?.name || '')
-            const score = scoreArtistNameMatch(artistName, name)
-            const url = String(item?.picture_xl || item?.picture_big || item?.picture_medium || '')
-            if (score >= 70 && score > bestScore && !isPlaceholderUrl(url)) {
-                bestScore = score
-                bestUrl = url
-            }
-        }
-        return bestUrl
-    } catch {
-        return null
-    }
+    const list = await searchDeezerArtistCandidates(artistName, 5)
+    const best = list.filter(c => c.score >= 70).sort((a, b) => b.score - a.score)[0]
+    return best ? best.imageUrl : null
 }
 
-export const downloadValidatedImage = async (
-    url: string,
-): Promise<{ buffer: Buffer; ext: '.jpg' | '.png' | '.webp' } | null> => {
-    try {
-        const resp = await httpClient.get(url, {
-            responseType: 'arraybuffer',
-            maxContentLength: MAX_IMAGE_BYTES,
-            maxBodyLength: MAX_IMAGE_BYTES,
-        })
-        const buf = Buffer.from(resp.data)
-        if (buf.length < MIN_IMAGE_BYTES || buf.length > MAX_IMAGE_BYTES) {
-            return null
+export const searchArtistCoverCandidates = async (params: {
+    artistName: string;
+    limitPerProvider?: number;
+}): Promise<CoverCandidate[]> => {
+    const artistName = (params.artistName || '').trim()
+    if (!artistName) return []
+    const limit = params.limitPerProvider ?? 6
+
+    const settled = await Promise.allSettled([
+        searchNeteaseArtistCandidates(artistName, limit),
+        searchDeezerArtistCandidates(artistName, limit),
+    ])
+
+    const seen = new Set<string>()
+    const merged: CoverCandidate[] = []
+    for (const res of settled) {
+        if (res.status !== 'fulfilled') continue
+        for (const cand of res.value) {
+            if (!cand.imageUrl || seen.has(cand.imageUrl)) continue
+            seen.add(cand.imageUrl)
+            merged.push(cand)
         }
-        const ext = detectImageExtension(buf)
-        if (!ext) return null
-        return { buffer: buf, ext }
-    } catch {
-        return null
     }
+
+    const preferNetease = CJK_RE.test(artistName)
+    merged.sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score
+        if (a.provider === b.provider) return 0
+        if (preferNetease) return a.provider === 'netease' ? -1 : 1
+        return a.provider === 'deezer' ? -1 : 1
+    })
+    return merged
 }
 
 export const fetchOnlineArtistCover = async (
     artistName: string,
-): Promise<{ buffer: Buffer; ext: '.jpg' | '.png' | '.webp'; provider: 'netease' | 'deezer' } | null> => {
+): Promise<{ buffer: Buffer; ext: ValidImageExt; provider: 'netease' | 'deezer' } | null> => {
     if (isOnlineArtistCoverDisabled() || !artistName.trim()) {
         return null
     }
@@ -172,6 +197,23 @@ class ArtistCoverFetcher {
     private queuedSet = new Set<string>()
     private running = 0
     private readonly concurrency = 2
+    private stats = {
+        totalEnqueued: 0,
+        completed: 0,
+        succeeded: 0,
+        failed: 0,
+    }
+
+    getStatus(): CoverQueueStatus {
+        return {
+            queued: this.queue.length,
+            running: this.running,
+            totalEnqueued: this.stats.totalEnqueued,
+            completed: this.stats.completed,
+            succeeded: this.stats.succeeded,
+            failed: this.stats.failed,
+        }
+    }
 
     shouldFetch(artist: Artist, force = false): boolean {
         if (isOnlineArtistCoverDisabled()) return false
@@ -191,6 +233,7 @@ class ArtistCoverFetcher {
             if (this.queuedSet.has(artist.artistId)) continue
             this.queuedSet.add(artist.artistId)
             this.queue.push(artist.artistId)
+            this.stats.totalEnqueued++
             added++
         }
         this.pump()
@@ -222,7 +265,15 @@ class ArtistCoverFetcher {
             const artistId = this.queue.shift()!
             this.running++
             void this.refreshOne(artistId, false)
-                .catch(() => false)
+                .then(ok => {
+                    this.stats.completed++
+                    if (ok) this.stats.succeeded++
+                    else this.stats.failed++
+                })
+                .catch(() => {
+                    this.stats.completed++
+                    this.stats.failed++
+                })
                 .finally(() => {
                     this.queuedSet.delete(artistId)
                     this.running--

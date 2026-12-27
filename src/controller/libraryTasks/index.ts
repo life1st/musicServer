@@ -7,6 +7,8 @@ import {
     type RebuildArtistsOptions,
 } from '../../utils/artists'
 import { artistCoverFetcher } from '../../utils/artistCoverProvider'
+import { albumCoverFetcher } from '../../utils/albumCoverProvider'
+import { albumModel } from '../../model/albumModel'
 import { SseEventHub } from '../../utils/sseHub'
 import type {
     LibraryTask,
@@ -372,24 +374,14 @@ export class LibraryTaskExecutor {
         const deletedAlbums = res.deleteAlbumsCount ?? 0
         const errors: TaskError[] = (res.errors || []).slice(-MAX_TASK_ERRORS)
         task.errors = errors
-        task.summary = {
-            count,
-            total: count,
-            deletedAlbums,
-            failed: errors.length,
-            durationMs: Date.now() - task.startedAt,
-        }
-        task.progress = {
-            done: count,
-            total: task.progress.total > 0 ? task.progress.total : count,
-        }
-        this.emitLog(
-            task,
-            aborted ? 'warn' : 'info',
-            aborted
-                ? `专辑索引重建已中止（已处理 ${count} 首）`
-                : `专辑索引重建完成（${count} 首，清理空专辑 ${deletedAlbums} 个${errors.length > 0 ? `，${errors.length} 失败` : ''}）`,
-        )
+        const queuedCovers = aborted ? 0 : albumCoverFetcher.enqueueMissing(await albumModel.getAllAlbums())
+        task.summary = { count, total: count, deletedAlbums, queuedCovers, failed: errors.length, durationMs: Date.now() - task.startedAt }
+        task.progress = { done: count, total: task.progress.total > 0 ? task.progress.total : count }
+        const errSuffix = errors.length > 0 ? `，${errors.length} 失败` : ''
+        const doneMsg = aborted
+            ? `专辑索引重建已中止（已处理 ${count} 首）`
+            : `专辑索引重建完成（${count} 首，清理空专辑 ${deletedAlbums} 个，后台刮削 ${queuedCovers} 个封面${errSuffix}）`
+        this.emitLog(task, aborted ? 'warn' : 'info', doneMsg)
         return aborted ? 'aborted' : 'done'
     }
 

@@ -1,6 +1,10 @@
 import Router from '@koa/router'
 import { artistUtil } from '../../utils/artists'
-import { artistCoverFetcher } from '../../utils/artistCoverProvider'
+import {
+  artistCoverFetcher,
+  searchArtistCoverCandidates,
+} from '../../utils/artistCoverProvider'
+import { downloadValidatedImage, isAllowedCoverImageUrl } from '../../utils/coverProviderShared'
 import { libraryTasks } from '../../controller/libraryTasks'
 
 const artistsApiRoute = new Router()
@@ -60,7 +64,10 @@ artistsApiRoute
 .post('/artists/fetch-covers', async ctx => {
   const artists = await artistUtil.getArtists()
   const queued = artistCoverFetcher.enqueueMissing(artists)
-  ctx.body = { status: true, queued }
+  ctx.body = { status: true, queued, queue: artistCoverFetcher.getStatus() }
+})
+.get('/artists/fetch-covers/status', async ctx => {
+  ctx.body = artistCoverFetcher.getStatus()
 })
 .post('/artists/merge', async ctx => {
   const { source, target, writeFileMeta } = (ctx.request.body || {}) as {
@@ -144,6 +151,71 @@ artistsApiRoute
     return
   }
   ctx.body = detail
+})
+.get('/artist/:idOrName/cover-candidates', async ctx => {
+  const decoded = decodeParam(ctx.params.idOrName)
+  if (!decoded) {
+    ctx.throw(400, 'invalid artist identifier encoding')
+    return
+  }
+  const artist = await artistUtil.getArtistByIdOrName(decoded)
+  if (!artist) {
+    ctx.status = 404
+    ctx.body = { error: 'artist not found' }
+    return
+  }
+  const customQuery = typeof ctx.query.q === 'string' ? ctx.query.q.trim() : ''
+  const query = customQuery || artist.name
+  const candidates = await searchArtistCoverCandidates({ artistName: query })
+  ctx.body = { query, candidates }
+})
+.post('/artist/:idOrName/cover', async ctx => {
+  const decoded = decodeParam(ctx.params.idOrName)
+  if (!decoded) {
+    ctx.throw(400, 'invalid artist identifier encoding')
+    return
+  }
+  const artist = await artistUtil.getArtistByIdOrName(decoded)
+  if (!artist) {
+    ctx.status = 404
+    ctx.body = { status: false, error: 'artist not found' }
+    return
+  }
+  const { imageUrl, covername } = (ctx.request.body || {}) as {
+    imageUrl?: string;
+    covername?: string;
+  }
+  if (!imageUrl && !covername) {
+    ctx.status = 400
+    ctx.body = { status: false, error: 'imageUrl or covername is required' }
+    return
+  }
+
+  let ok = false
+  if (covername) {
+    ok = await artistUtil.updateArtist({ artistId: artist.artistId, covername })
+  } else if (imageUrl) {
+    if (!isAllowedCoverImageUrl(imageUrl)) {
+      ctx.status = 400
+      ctx.body = { status: false, error: 'unsupported cover image host' }
+      return
+    }
+    const downloaded = await downloadValidatedImage(imageUrl, { enforceAllowlist: true })
+    if (!downloaded) {
+      ctx.status = 400
+      ctx.body = { status: false, error: 'failed to download valid cover image' }
+      return
+    }
+    ok = await artistUtil.setArtistCoverFromBuffer({
+      artistIdOrName: artist.artistId,
+      buffer: downloaded.buffer,
+      ext: downloaded.ext,
+      source: 'manual',
+    })
+  }
+
+  const updated = await artistUtil.getArtistByIdOrName(artist.artistId)
+  ctx.body = { status: ok, artist: updated }
 })
 .post('/artist/:idOrName/refresh-cover', async ctx => {
   const decoded = decodeParam(ctx.params.idOrName)

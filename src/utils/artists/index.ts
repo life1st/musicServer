@@ -272,7 +272,7 @@ export class ArtistsUtil {
         artistIdOrName: string;
         buffer: Buffer;
         ext?: string;
-        source: 'local' | 'online';
+        source: 'local' | 'online' | 'manual';
     }): Promise<boolean> {
         const ok = await setArtistCoverFromBuffer(this.createCoverContext(), params)
         if (ok) this.invalidateDetailCache({ keepIndex: true })

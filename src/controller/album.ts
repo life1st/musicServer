@@ -1,14 +1,19 @@
 import { createReadStream } from 'fs'
 import fs from 'fs/promises'
+import path from 'path'
 import { DEFAULT_LIMIT } from '../shareCommon/consts'
 import { albumModel, AlbumModel } from '../model/albumModel'
 import { libraryModel } from '../model/libraryModel'
 import { Music } from '../types/Music'
-import type { Album as IAlbum, AlbumSort } from '../types/Album'
+import type { Album as IAlbum, AlbumCoverSource, AlbumSort } from '../types/Album'
 import { genAlbumInfo, resolveAlbumArtistSummary } from '../utils/album'
-import { genCoverInfo } from '../utils/cover'
+import { genCoverInfo, saveCoverFile, writeAlbumDirCover } from '../utils/cover'
+import { getFileId } from '../utils/file'
+import { UPLOAD_TMP_DIR } from '../utils/path'
 import { getMusicTimestamp } from '../utils/pinyin'
-import { escapeRegExp, sanitizeSearchQuery } from '../utils/security'
+import { escapeRegExp, isPathInsideDir, sanitizeSearchQuery } from '../utils/security'
+import { detectImageExtension, type ValidImageExt } from '../utils/coverProviderShared'
+import { ALLOWED_IMAGE_EXTENSIONS } from '../utils/uploadUtil'
 import type { TaskError } from '../types/libraryTask'
 
 const MAX_COVER_CACHE = 300
@@ -86,6 +91,89 @@ export class Album {
 
     async getAlbum(albumId: string, config: { needSongs?: boolean } = {}) {
         return this.model.getAlbum(albumId, config)
+    }
+
+    async getAllAlbums() {
+        return this.model.getAllAlbums()
+    }
+
+    async markCoverMiss(albumId: string) {
+        return this.model.updateAlbumCoverMeta(albumId, { coverMissAt: Date.now() })
+    }
+
+    async applyCoverFromBuffer(params: {
+        albumId: string;
+        buffer: Buffer;
+        ext?: ValidImageExt;
+        source: AlbumCoverSource;
+        overwriteDir?: boolean;
+    }): Promise<IAlbum | null> {
+        const { albumId, buffer, source } = params
+        if (!albumId || !buffer || buffer.length === 0) return null
+        const existing = await this.model.getAlbum(albumId, { needSongs: true })
+        if (!existing) return null
+        if (existing.coverSource === 'manual' && source !== 'manual') {
+            return null
+        }
+
+        const ext = params.ext || detectImageExtension(buffer) || '.jpg'
+        const savedPath = await saveCoverFile(buffer, albumId, { overwrite: true })
+        if (!savedPath) return null
+
+        const coverId = await getFileId(buffer)
+        const now = Date.now()
+
+        const firstTrackPath = existing.songs?.find(s => Boolean(s?.path))?.path
+        if (firstTrackPath) {
+            const albumDir = path.dirname(firstTrackPath)
+            await writeAlbumDirCover(albumDir, buffer, ext, {
+                overwrite: params.overwriteDir ?? (source === 'manual'),
+            })
+        }
+
+        const updated = await this.model.updateAlbumCoverMeta(albumId, {
+            coverId,
+            coverUrl: savedPath,
+            coverSource: source,
+            coverFetchedAt: now,
+            coverMissAt: null,
+        })
+        if (updated) {
+            this.album2Cover.delete(albumId)
+        }
+        return updated
+    }
+
+    async applyCoverFromUpload(albumId: string, covername: string): Promise<IAlbum | null> {
+        if (!albumId || !covername || path.basename(covername) !== covername) return null
+        const ext = path.extname(covername).toLowerCase()
+        if (!ALLOWED_IMAGE_EXTENSIONS.has(ext)) return null
+
+        const coverTmpPath = path.resolve(UPLOAD_TMP_DIR, covername)
+        if (!isPathInsideDir(UPLOAD_TMP_DIR, coverTmpPath)) return null
+
+        let buffer: Buffer
+        try {
+            buffer = await fs.readFile(coverTmpPath)
+        } catch {
+            return null
+        }
+        const detectedExt = detectImageExtension(buffer)
+        if (!detectedExt) return null
+
+        const updated = await this.applyCoverFromBuffer({
+            albumId,
+            buffer,
+            ext: detectedExt,
+            source: 'manual',
+            overwriteDir: true,
+        })
+        if (updated) {
+            try {
+                await fs.unlink(coverTmpPath)
+            } catch {}
+        }
+        return updated
     }
 
     async getAlbumList({ pageNum = 0, artist, name, needSongs, limit = DEFAULT_LIMIT, sort = 'default' }: {

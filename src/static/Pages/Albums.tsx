@@ -9,7 +9,7 @@ import {
 import { librarySortAtom, saveLibrarySort } from '../model/library'
 import { globalData } from '../model/global'
 import { albumRefreshKeyAtom } from '../model/settings'
-import { getAlbums, searchAlbum } from '../API'
+import { buildAlbumCoverSrc, getAlbums, searchAlbum } from '../API'
 import type { Album as IAlbum, AlbumSort } from '../../types/Album'
 import { useCalColumn } from '../hooks/useCalColumn'
 import { Scroller } from '../Components/Scroller'
@@ -33,7 +33,7 @@ type ILocState = {
 const Album = (props: IAlbum & {
   width?: number
 }) => {
-  const { name, albumId, width } = props
+  const { name, albumId, coverId, coverFetchedAt, width } = props
   const naviTo = useNavigate()
   const handleLClick = () => {
     naviTo(ROUTES.ALBUM_DETAIL.replace(':albumId', albumId))
@@ -63,7 +63,7 @@ const Album = (props: IAlbum & {
     >
       <Cover
         style={styles.cover}
-        src={`${origin}/file/album_cover/${albumId}`}
+        src={buildAlbumCoverSrc({ albumId, coverId, coverFetchedAt }, origin)}
         className="w-full aspect-square rounded-[var(--radius-sm)] object-cover bg-surface-elevated mb-2"
         onClick={handleLClick}
         disablePreview={true}

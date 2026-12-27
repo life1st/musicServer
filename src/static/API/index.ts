@@ -153,3 +153,4 @@ export const searchAlbum = (q: string, pageNum: number = 0, sort: AlbumSort = 'd
 }
 
 export * from './lyricsApi'
+export * from './coverApi'

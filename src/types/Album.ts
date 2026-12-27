@@ -1,6 +1,7 @@
 import { Music } from './Music'
 
 export type AlbumSort = 'default' | 'latest' | 'pinyin' | 'artist' | 'year'
+export type AlbumCoverSource = 'embedded' | 'local' | 'online' | 'manual'
 
 export interface Album {
     albumId: string;
@@ -16,5 +17,8 @@ export interface Album {
     musicIds: string[];
     coverId?: string;
     coverUrl?: string;
+    coverSource?: AlbumCoverSource;
+    coverFetchedAt?: number;
+    coverMissAt?: number;
     songs?: Music[];
 }

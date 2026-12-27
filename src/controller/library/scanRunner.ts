@@ -9,6 +9,7 @@ import { libraryModel } from '../../model/libraryModel'
 import { albumModel } from '../../model/albumModel'
 import { artistUtil } from '../../utils/artists'
 import { artistCoverFetcher } from '../../utils/artistCoverProvider'
+import { albumCoverFetcher } from '../../utils/albumCoverProvider'
 import type { PrunePreview } from '../../types/libraryTask'
 import { computePruneCandidates, executePrune } from './prune'
 import { collectQueueItems, createBatchPersister, runConcurrentParsing } from './scanPipeline'
@@ -274,6 +275,7 @@ export class ScanRunner {
                     this.emitStatus(true)
                     const rebuildStats = await artistUtil.rebuildFromLibrary({ dirArtistCovers: artistCovers })
                     artistCoverFetcher.enqueueMissing(await artistUtil.getArtists())
+                    albumCoverFetcher.enqueueMissing(await albumModel.getAllAlbums())
                     if (wroteLibrary) await libraryModel.compactDatafile()
                     if (wroteAlbums) await albumModel.compactDatafile()
                     this.emitLog(

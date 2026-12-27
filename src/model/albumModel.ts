@@ -86,10 +86,11 @@ export class AlbumModel {
         for (const key of Object.keys(incoming) as Array<keyof Album>) {
             if ((key as string) === '_id' || key === 'musicIds' || key === 'songs') continue
             const val = incoming[key]
-            if (key === 'coverId' || key === 'coverUrl') {
-                if (typeof val === 'string' && val.trim()) {
-                    if ((isExplicitEdit || !existAlbum[key]) && existAlbum[key] !== val) {
-                        merged[key] = val
+            if (key === 'coverId' || key === 'coverUrl' || key === 'coverSource' || key === 'coverFetchedAt') {
+                if (val !== undefined && val !== null && val !== '') {
+                    const isProtected = !isExplicitEdit && existAlbum.coverSource === 'manual'
+                    if (!isProtected && (isExplicitEdit || !existAlbum[key]) && existAlbum[key] !== val) {
+                        ;(merged as any)[key] = val
                         changed = true
                     }
                 }
@@ -436,6 +437,37 @@ export class AlbumModel {
         const removed = await this.db.remove({ _id: { $in: emptyIds } }, { multi: true })
         if (removed > 0) this.invalidateSortCache()
         return removed
+    }
+
+    async updateAlbumCoverMeta(
+        albumId: string,
+        patch: {
+            coverId?: string;
+            coverUrl?: string;
+            coverSource?: Album['coverSource'];
+            coverFetchedAt?: number;
+            coverMissAt?: number | null;
+        },
+    ): Promise<AlbumDoc | null> {
+        if (!albumId) return null
+        return this.withAlbumLock(albumId, async () => {
+            const existAlbum = await this.db.findOne({ albumId })
+            if (!existAlbum) return null
+            const nextDoc: AlbumDoc = { ...existAlbum }
+            if (patch.coverId !== undefined) nextDoc.coverId = patch.coverId
+            if (patch.coverUrl !== undefined) nextDoc.coverUrl = patch.coverUrl
+            if (patch.coverSource !== undefined) nextDoc.coverSource = patch.coverSource
+            if (patch.coverFetchedAt !== undefined) nextDoc.coverFetchedAt = patch.coverFetchedAt
+            if (patch.coverMissAt === null) {
+                delete nextDoc.coverMissAt
+            } else if (patch.coverMissAt !== undefined) {
+                nextDoc.coverMissAt = patch.coverMissAt
+            }
+            const query = existAlbum._id ? { _id: existAlbum._id } : { albumId }
+            await this.db.update(query, nextDoc)
+            this.invalidateSortCache()
+            return nextDoc
+        })
     }
 
     async deleteAlbum(id?: string, config?: {

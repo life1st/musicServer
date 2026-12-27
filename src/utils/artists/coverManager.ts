@@ -68,7 +68,7 @@ export const setArtistCoverFromBuffer = async (
         artistIdOrName: string;
         buffer: Buffer;
         ext?: string;
-        source: 'local' | 'online';
+        source: 'local' | 'online' | 'manual';
     },
 ): Promise<boolean> => {
     await ctx.ready
@@ -80,7 +80,7 @@ export const setArtistCoverFromBuffer = async (
     )
     if (index < 0) return false
     const target = ctx.artists[index]
-    if (target.coverSource === 'manual') {
+    if (target.coverSource === 'manual' && params.source !== 'manual') {
         return false
     }
 

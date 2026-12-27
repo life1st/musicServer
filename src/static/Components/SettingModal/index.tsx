@@ -6,6 +6,8 @@ import { useAtom, useAtomValue, useStore } from 'jotai'
 import { ROUTES } from '../../consts'
 import {
   abortLibraryTask,
+  batchFetchAlbumCoversApi,
+  batchFetchArtistCoversApi,
   getPrunePreview,
   startLibraryTask,
   type LibraryTask,
@@ -239,6 +241,43 @@ export const SettingModal: React.FC = () => {
     }
   }
 
+  const [fetchingAlbumCovers, setFetchingAlbumCovers] = useState(false)
+  const [fetchingArtistCovers, setFetchingArtistCovers] = useState(false)
+
+  const handleFetchAlbumCovers = async () => {
+    if (fetchingAlbumCovers) return
+    setFetchingAlbumCovers(true)
+    try {
+      const resp = await batchFetchAlbumCoversApi()
+      const queued = Number(resp.data?.queued ?? 0)
+      toast({
+        text: queued > 0 ? `已加入后台抓取队列：${queued} 张专辑封面` : '当前没有待补全的专辑封面',
+        type: 'info',
+      })
+    } catch {
+      toast({ text: '触发批量补全专辑封面失败', type: 'error' })
+    } finally {
+      setFetchingAlbumCovers(false)
+    }
+  }
+
+  const handleFetchArtistCovers = async () => {
+    if (fetchingArtistCovers) return
+    setFetchingArtistCovers(true)
+    try {
+      const resp = await batchFetchArtistCoversApi()
+      const queued = Number(resp.data?.queued ?? 0)
+      toast({
+        text: queued > 0 ? `已加入后台抓取队列：${queued} 位歌手头像` : '当前没有待补全的歌手头像',
+        type: 'info',
+      })
+    } catch {
+      toast({ text: '触发批量补全歌手头像失败', type: 'error' })
+    } finally {
+      setFetchingArtistCovers(false)
+    }
+  }
+
   const handleSaveIdentity = () => {
     writeStorage(USER_ID_KEY, userId)
     toast({ text: '用户标识已保存' })
@@ -315,6 +354,10 @@ export const SettingModal: React.FC = () => {
             onPruneLibrary={() => void openDestructiveConfirm('prune')}
             onRebuildAlbums={() => void startTask('rebuild_albums')}
             onRebuildArtists={() => void startTask('rebuild_artists')}
+            onFetchAlbumCovers={() => void handleFetchAlbumCovers()}
+            onFetchArtistCovers={() => void handleFetchArtistCovers()}
+            fetchingAlbumCovers={fetchingAlbumCovers}
+            fetchingArtistCovers={fetchingArtistCovers}
             onOpenSemantics={handleOpenSemantics}
           />
 
