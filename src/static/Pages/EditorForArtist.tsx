@@ -62,22 +62,34 @@ const EditorForArtist = (props) => {
       }
     })
   }
+  const submitButton = (
+    <button
+      type="button"
+      disabled={!covername}
+      className="h-8 px-3.5 border-none rounded-[var(--radius-pill)] bg-accent text-white text-xs font-semibold cursor-pointer inline-flex items-center justify-center transition-[opacity,transform] duration-[150ms,100ms] ease-[ease] hover:opacity-[0.92] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
+      onClick={handleSubmit}
+    >
+      Submit
+    </button>
+  )
+
   return (
-    <div>
-      <Navibar />
-      <p>
-        <input type="text" value={artist.name} onChange={handleInput} />
-      </p>
-      <p>
-        <Cover
-          defaultSrc={require('../imgs/ic-artist-default.svg')}
-          src={artist.cover}
-          disablePreview={true}
-          className="w-28 h-28 rounded-[var(--radius-md)] object-cover bg-surface-elevated border border-border"
-        />
-        <input type="file" onChange={handleUpload} />
-      </p>
-      <button onClick={handleSubmit}>Submit</button>
+    <div className="flex flex-1 min-h-0 flex-col overflow-hidden bg-bg">
+      <Navibar title={artist.name || '编辑歌手'} rightNode={submitButton} />
+      <div className="flex-1 overflow-x-hidden overflow-y-auto pt-[14px] px-4 pb-6 flex flex-col gap-3">
+        <p>
+          <input type="text" value={artist.name} onChange={handleInput} />
+        </p>
+        <p>
+          <Cover
+            defaultSrc={require('../imgs/ic-artist-default.svg')}
+            src={artist.cover}
+            disablePreview={true}
+            className="w-28 h-28 rounded-[var(--radius-md)] object-cover bg-surface-elevated border border-border"
+          />
+          <input type="file" onChange={handleUpload} />
+        </p>
+      </div>
     </div>
   )
 }

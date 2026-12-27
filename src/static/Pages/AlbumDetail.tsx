@@ -5,7 +5,7 @@ import { useInViewport } from 'ahooks'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { albumDetailState } from '../model/albumDetail'
 import { playingState } from '../model/playing'
-import { albumRefreshKeyAtom } from '../model/settings'
+import { albumRefreshKeyAtom, libraryRefreshKeyAtom } from '../model/settings'
 import { Album } from '../../types/Album'
 import { buildAlbumCoverSrc, getAlbumDetail } from '../API'
 import Navibar from '../Components/Navibar'
@@ -23,6 +23,8 @@ const AlbumDetail = (props) => {
   const albumDetail = useAtomValue(albumDetailState)
   const setAlbumDetail = useSetAtom(albumDetailState)
   const setPlaying = useSetAtom(playingState)
+  const albumRefreshKey = useAtomValue(albumRefreshKeyAtom)
+  const libraryRefreshKey = useAtomValue(libraryRefreshKeyAtom)
   const setAlbumRefreshKey = useSetAtom(albumRefreshKeyAtom)
   const [coverPickerOpen, setCoverPickerOpen] = useState(false)
   const naviTo = useNavigate()
@@ -46,20 +48,31 @@ const AlbumDetail = (props) => {
   const handleEdit = () => {
     naviTo(ROUTES.ALBUM_EDITOR.replace(':id', albumDetail?.albumId))
   }
-  const fetchData = async (albumId) => {
-    const { status, data } = await getAlbumDetail(albumId)
-    if (status === 200 && typeof data !== 'string') {
-      setAlbumDetail({
-        ...data,
-        songs: data.songs.sort((a, b) => parseTrackNumber(a.trackNumber) - parseTrackNumber(b.trackNumber))
-      })
-    }
-  }
   useEffect(() => {
-    if (albumId !== albumDetail?.albumId) {
-      fetchData(albumId)
+    if (!albumId) return
+    let cancelled = false
+    const fetchData = async () => {
+      try {
+        const { status, data } = await getAlbumDetail(albumId)
+        if (cancelled) return
+        if (status === 200 && data && typeof data === 'object') {
+          const sortedSongs = Array.isArray(data.songs)
+            ? [...data.songs].sort((a, b) => parseTrackNumber(a.trackNumber) - parseTrackNumber(b.trackNumber))
+            : []
+          setAlbumDetail({
+            ...data,
+            songs: sortedSongs,
+          })
+        }
+      } catch {
+        // ignore fetch failure
+      }
     }
-  }, [albumId])
+    void fetchData()
+    return () => {
+      cancelled = true
+    }
+  }, [albumId, albumRefreshKey, libraryRefreshKey, setAlbumDetail])
 
   const titleRef = useRef<HTMLParagraphElement>(null)
   const [ titleInView ] = useInViewport(titleRef)

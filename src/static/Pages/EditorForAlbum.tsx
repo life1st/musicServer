@@ -5,6 +5,8 @@ import { albumDetailState } from '../model/albumDetail'
 import { albumRefreshKeyAtom } from '../model/settings'
 import { getAlbumDetail, updateAlbumDetail } from '../API'
 import Navibar from '../Components/Navibar'
+import { loading } from '../Components/ModalBox/Loading'
+import { toast } from '../Components/ModalBox/Toast'
 import { Album } from '../../types/Album'
 
 const { useEffect, useState } = React
@@ -20,22 +22,33 @@ const EditorForAlbum = (props) => {
   const albumMeta = useAtomValue(albumDetailState)
   const setAlbumMeta = useSetAtom(albumDetailState)
   const setAlbumRefreshKey = useSetAtom(albumRefreshKeyAtom)
-  const [ meta, setMeta ] = useState<Album | null>(albumMeta)
-  
-  const fetchMeta = async id => {
-    const { status, data } = await getAlbumDetail(id)
-    if (status === 200) {
-      setAlbumMeta(data)
-      setMeta(data)
-    }
-  }
+  const [ meta, setMeta ] = useState<Album | null>(() => (albumMeta?.albumId === id ? albumMeta : null))
+  const [ saving, setSaving ] = useState(false)
 
   const handleBack = () => { naviTo(-1) }
   useEffect(() => {
-    if (!albumMeta || albumMeta.albumId !== id) {
-      fetchMeta(id)
+    if (!id) return
+    if (albumMeta && albumMeta.albumId === id) {
+      setMeta(albumMeta)
+      return
     }
-  }, [id])
+    let cancelled = false
+    const fetchMeta = async () => {
+      try {
+        const { status, data } = await getAlbumDetail(id)
+        if (!cancelled && status === 200 && data && typeof data === 'object') {
+          setAlbumMeta(data)
+          setMeta(data)
+        }
+      } catch {
+        // ignore fetch failure
+      }
+    }
+    void fetchMeta()
+    return () => {
+      cancelled = true
+    }
+  }, [id, albumMeta, setAlbumMeta])
 
   const handleChange = (key: string) => e => {
     const val = e.target.value
@@ -44,16 +57,25 @@ const EditorForAlbum = (props) => {
   }
 
   const handleUpdate = async () => {
-    if (!meta) return
-    const {status, data} = await updateAlbumDetail(meta.albumId, meta)
-    console.log(data, meta)
-    if (status === 200) {
-      setAlbumMeta(_ => ({
-        ..._,
-        ...meta
-      }))
-      setAlbumRefreshKey(k => k + 1)
-      naviTo(-1)
+    if (saving || !meta) return
+    setSaving(true)
+    const handleLoadingFinish = loading({ text: 'saving...' })
+    try {
+      const { status, data } = await updateAlbumDetail(meta.albumId, meta)
+      console.log(data, meta)
+      if (status === 200) {
+        setAlbumMeta(prev => (prev ? { ...prev, ...meta } : meta))
+        setAlbumRefreshKey(k => k + 1)
+        toast({ text: 'save success' })
+        naviTo(-1)
+      } else {
+        toast({ text: 'save failed' })
+      }
+    } catch {
+      toast({ text: 'save failed' })
+    } finally {
+      handleLoadingFinish()
+      setSaving(false)
     }
   }
 
@@ -74,23 +96,28 @@ const EditorForAlbum = (props) => {
     return <input type="text" value={value} className={itemValueCls} onChange={handleChange(key)} />
   }
 
+  const updateButton = (
+    <button
+      type="button"
+      disabled={saving || !meta}
+      className="h-8 px-3.5 border-none rounded-[var(--radius-pill)] bg-accent text-white text-xs font-semibold cursor-pointer inline-flex items-center justify-center transition-[opacity,transform] duration-[150ms,100ms] ease-[ease] hover:opacity-[0.92] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
+      onClick={handleUpdate}
+    >
+      {saving ? 'Saving...' : 'Update'}
+    </button>
+  )
+
   return (
     <div className="flex flex-1 min-h-0 flex-col overflow-hidden bg-bg">
-        <Navibar onBack={handleBack} />
-        <div className="flex-1 overflow-x-hidden overflow-y-auto pt-[14px] px-4 pb-6 flex flex-col gap-2.5">
-          {meta ? Object.keys(meta).map(key => (
-            <div key={key} className="flex justify-start items-center gap-3 py-2.5 px-[14px] bg-surface border border-border rounded-[var(--radius-md)]">
-              <p className="flex-[0_0_84px] text-[13px] font-medium text-text-secondary">{key}</p>
-              {renderMetaVal(key)}
-            </div>
-          )) : null }
-          <button
-            className="flex-none mt-3 mx-4 mb-5 h-[42px] border-none rounded-[var(--radius-md)] bg-accent text-white text-sm font-semibold cursor-pointer transition-[opacity,transform] duration-[150ms,100ms] ease-[ease] hover:opacity-[0.92] active:scale-[0.99]"
-            onClick={handleUpdate}
-          >
-            Update
-          </button>
-        </div>
+      <Navibar onBack={handleBack} title={meta?.name || '编辑专辑'} rightNode={updateButton} />
+      <div className="flex-1 overflow-x-hidden overflow-y-auto pt-[14px] px-4 pb-6 flex flex-col gap-2.5">
+        {meta ? Object.keys(meta).map(key => (
+          <div key={key} className="flex justify-start items-center gap-3 py-2.5 px-[14px] bg-surface border border-border rounded-[var(--radius-md)]">
+            <p className="flex-[0_0_84px] text-[13px] font-medium text-text-secondary">{key}</p>
+            {renderMetaVal(key)}
+          </div>
+        )) : null }
+      </div>
     </div>
   )
 }
