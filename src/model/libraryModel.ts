@@ -154,7 +154,11 @@ export class LibraryModel {
         if (!id || !music?.id?.trim()) {
             return false
         }
-        let existMusic = await this.db.findOne({ id })
+        const { _id: incomingDocId, ...musicPayload } = music as MusicDoc
+        let existMusic = incomingDocId ? await this.db.findOne({ _id: incomingDocId }) : null
+        if (!existMusic) {
+            existMusic = await this.db.findOne({ id })
+        }
         if (!existMusic && music.id !== id) {
             existMusic = await this.db.findOne({ id: music.id })
         }
@@ -164,12 +168,12 @@ export class LibraryModel {
         const baseDoc: MusicDoc = existMusic
             ? {
                 ...existMusic,
-                ...music,
-                extraInfo: music.extraInfo ?? existMusic.extraInfo ?? {},
+                ...musicPayload,
+                extraInfo: musicPayload.extraInfo ?? existMusic.extraInfo ?? {},
             }
             : {
-                ...music,
-                extraInfo: music.extraInfo ?? {},
+                ...musicPayload,
+                extraInfo: musicPayload.extraInfo ?? {},
             }
         const nextDoc = enrichSortFields(baseDoc, existMusic ?? undefined)
         nextDoc.keyword = genMusicKeyword(nextDoc)
@@ -225,12 +229,13 @@ export class LibraryModel {
         let insertSeq = 0
         for (const track of tracks) {
             if (!track?.id || !track?.path) continue
-            const existDoc = existingById.get(track.id) ?? existingByPath.get(track.path)
+            const { _id: _ignoredDocId, ...trackPayload } = track as MusicDoc
+            const existDoc = existingById.get(trackPayload.id) ?? existingByPath.get(trackPayload.path)
             if (existDoc && existDoc._id) {
                 const nextDoc = enrichSortFields({
                     ...existDoc,
-                    ...track,
-                    extraInfo: track.extraInfo ?? existDoc.extraInfo ?? {},
+                    ...trackPayload,
+                    extraInfo: trackPayload.extraInfo ?? existDoc.extraInfo ?? {},
                 }, existDoc, now)
                 nextDoc.keyword = genMusicKeyword(nextDoc)
                 if (existDoc.id !== nextDoc.id) existingById.delete(existDoc.id)
@@ -249,8 +254,8 @@ export class LibraryModel {
             }
 
             const newDoc = enrichSortFields({
-                ...track,
-                extraInfo: track.extraInfo ?? {},
+                ...trackPayload,
+                extraInfo: trackPayload.extraInfo ?? {},
             }, undefined, now + insertSeq++)
             newDoc.keyword = genMusicKeyword(newDoc)
 

@@ -84,7 +84,7 @@ export class AlbumModel {
         let changed = false
 
         for (const key of Object.keys(incoming) as Array<keyof Album>) {
-            if (key === 'musicIds' || key === 'songs') continue
+            if ((key as string) === '_id' || key === 'musicIds' || key === 'songs') continue
             const val = incoming[key]
             if (key === 'coverId' || key === 'coverUrl') {
                 if (typeof val === 'string' && val.trim()) {
@@ -296,7 +296,8 @@ export class AlbumModel {
                     return true
                 }
                 const enriched = enrichAlbumSortFields(merged, existAlbum)
-                const updated = (await this.db.update({ albumId }, enriched)) > 0
+                const query = existAlbum._id ? { _id: existAlbum._id } : { albumId }
+                const updated = (await this.db.update(query, enriched)) > 0
                 if (updated) this.invalidateSortCache()
                 return updated
             }
@@ -341,7 +342,8 @@ export class AlbumModel {
                     )
                     if (!changed) return false
                     const enriched = enrichAlbumSortFields(merged, existAlbum, now)
-                    return (await this.db.update({ albumId }, enriched)) > 0
+                    const query = existAlbum._id ? { _id: existAlbum._id } : { albumId }
+                    return (await this.db.update(query, enriched)) > 0
                 }
                 const newDoc = enrichAlbumSortFields({
                     albumId,
