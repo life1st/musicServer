@@ -4,7 +4,7 @@ import { createWriteStream } from 'fs'
 import fs from 'fs/promises'
 import path from 'path'
 import { PassThrough } from 'stream'
-import { MUSIC_DIR, TRANSCODE_CACHE_DIR } from './path'
+import { MUSIC_DIR, resolveTranscodeCacheDir } from './path'
 
 export const LOSSLESS_EXTENSIONS = new Set([
     '.flac',
@@ -57,7 +57,7 @@ export const getTranscodeCachePath = (
     options?: { musicDir?: string; cacheDir?: string }
 ): string => {
     const musicDir = path.resolve(options?.musicDir || MUSIC_DIR)
-    const cacheDir = path.resolve(options?.cacheDir || TRANSCODE_CACHE_DIR)
+    const cacheDir = path.resolve(options?.cacheDir || resolveTranscodeCacheDir())
     const resolvedSource = path.resolve(sourcePath)
 
     const rel = path.relative(musicDir, resolvedSource)

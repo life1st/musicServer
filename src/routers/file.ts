@@ -7,6 +7,7 @@ import { album } from '../controller/album'
 import { UPLOAD_TMP_DIR } from '../utils/path'
 import { uploader } from '../utils/uploadUtil'
 import { artistUtil } from '../utils/artists'
+import { isRawCoverQuery, resolveCoverFile } from '../utils/coverOptimize'
 import {
     getInFlightTranscode,
     getTranscodeCachePath,
@@ -206,35 +207,53 @@ const musicFileHandler = async ctx => {
     ctx.body = stream
 }
 
-const albumCoverFileHandler = async ctx => {
-    const { albumId } = ctx.params
-    const stream = await album.getCover(albumId)
-    if (!stream) {
+const serveCoverFile = async (ctx: any, coverPath: string | null) => {
+    if (!coverPath) {
         ctx.status = 404
         return
     }
-    bindResponseStreamCleanup(ctx, stream)
-    ctx.set('content-type', 'image/jpeg')
+    const rawRequested = isRawCoverQuery(ctx.query?.raw ?? ctx.query?.original)
+    const resolved = await resolveCoverFile(coverPath, { raw: rawRequested })
+    if (!resolved) {
+        ctx.status = 404
+        return
+    }
+
+    const etag = `W/"${resolved.stat.size}-${Math.floor(resolved.stat.mtimeMs)}"`
+    ctx.set('Content-Type', resolved.contentType)
     ctx.set('Cache-Control', `max-age=${COVER_CACHE_MAX_AGE_SECONDS}`)
+    ctx.set('ETag', etag)
+    ctx.set('Last-Modified', resolved.stat.mtime.toUTCString())
+    ctx.set('X-Cover-Cache', resolved.cacheStatus)
+
+    if (ctx.fresh) {
+        ctx.status = 304
+        return
+    }
+
+    ctx.set('Content-Length', String(resolved.stat.size))
+    const stream = createReadStream(resolved.filePath)
+    bindResponseStreamCleanup(ctx, stream)
     ctx.body = stream
+}
+
+const albumCoverFileHandler = async ctx => {
+    const { albumId } = ctx.params
+    const coverPath = await album.getCoverPath(albumId)
+    await serveCoverFile(ctx, coverPath)
+}
+
+const artistCoverFileHandler = async ctx => {
+    const { name } = ctx.params
+    const coverPath = await artistUtil.getCoverPath(name)
+    await serveCoverFile(ctx, coverPath)
 }
 
 fileRoute
 .get('/music/:id', musicFileHandler)
 .head('/music/:id', musicFileHandler)
 .get('/album_cover/:albumId', albumCoverFileHandler)
-.get('/artist_cover/:name', async ctx => {
-    const { name } = ctx.params
-    const stream = await artistUtil.getCover(name)
-    if (!stream) {
-        ctx.status = 404
-        return
-    }
-    bindResponseStreamCleanup(ctx, stream)
-    ctx.set('content-type', 'image/jpeg')
-    ctx.set('Cache-Control', `max-age=${COVER_CACHE_MAX_AGE_SECONDS}`)
-    ctx.body = stream
-})
+.get('/artist_cover/:name', artistCoverFileHandler)
 .post('/cover', async ctx => {
     try {
         const result = await uploader({
@@ -253,4 +272,4 @@ fileRoute
         ctx.body = { success: false, msg: 'upload failed.' }
     }
 })
-export { fileRoute, musicFileHandler, albumCoverFileHandler }
+export { fileRoute, musicFileHandler, albumCoverFileHandler, artistCoverFileHandler }

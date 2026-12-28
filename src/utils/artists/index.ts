@@ -12,6 +12,7 @@ import {
 import { computePinyin, safeDecode } from './helpers'
 import { loadArtistStore, writeArtistStoreAtomic } from './store'
 import {
+    getArtistCoverPath,
     getArtistCoverStream,
     markArtistCoverMiss,
     setArtistCoverFromBuffer,
@@ -226,6 +227,10 @@ export class ArtistsUtil {
         const detail = await fetchArtistDetailFromIndex(artist, index.get(artist.artistId))
         this.setCachedDetail(artist.artistId, detail)
         return detail
+    }
+
+    async getCoverPath(coverName?: string) {
+        return getArtistCoverPath(this.createCoverContext(), coverName)
     }
 
     async getCover(coverName?: string) {

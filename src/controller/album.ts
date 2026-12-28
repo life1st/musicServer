@@ -65,7 +65,7 @@ export class Album {
         }
     }
 
-    async getCover(albumId: string) {
+    async getCoverPath(albumId: string): Promise<string | null> {
         let coverUrl = this.album2Cover.get(albumId)
         if (!coverUrl) {
             const found = await this.model.getAlbum(albumId)
@@ -80,13 +80,18 @@ export class Album {
             try {
                 const stat = await fs.stat(coverUrl)
                 if (stat.isFile()) {
-                    return createReadStream(coverUrl)
+                    return coverUrl
                 }
             } catch {
                 this.album2Cover.delete(albumId)
             }
         }
         return null
+    }
+
+    async getCover(albumId: string) {
+        const coverPath = await this.getCoverPath(albumId)
+        return coverPath ? createReadStream(coverPath) : null
     }
 
     async getAlbum(albumId: string, config: { needSongs?: boolean } = {}) {

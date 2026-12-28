@@ -20,10 +20,10 @@ export interface ArtistCoverContext {
     markDirty: () => void;
 }
 
-export const getArtistCoverStream = async (
+export const getArtistCoverPath = async (
     ctx: ArtistCoverContext,
     coverName?: string,
-): Promise<ReadStream | null> => {
+): Promise<string | null> => {
     await ctx.ready
     if (!coverName || coverName === 'undefined' || coverName === 'null') {
         return null
@@ -37,7 +37,7 @@ export const getArtistCoverStream = async (
         const albumId = albumFallbackMatch[1]
         const albumCoverPath = path.resolve(ctx.coverDir, `${albumId}.jpg`)
         if (isPathInsideDir(ctx.coverDir, albumCoverPath) && await fileExists(albumCoverPath)) {
-            return createReadStream(albumCoverPath)
+            return albumCoverPath
         }
         return null
     }
@@ -55,11 +55,19 @@ export const getArtistCoverStream = async (
             continue
         }
         if (await fileExists(coverPath)) {
-            return createReadStream(coverPath)
+            return coverPath
         }
     }
 
     return null
+}
+
+export const getArtistCoverStream = async (
+    ctx: ArtistCoverContext,
+    coverName?: string,
+): Promise<ReadStream | null> => {
+    const coverPath = await getArtistCoverPath(ctx, coverName)
+    return coverPath ? createReadStream(coverPath) : null
 }
 
 export const setArtistCoverFromBuffer = async (
